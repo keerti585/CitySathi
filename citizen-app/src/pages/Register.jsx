@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import { Link } from "react-router-dom";
+import { Eye, EyeOff, UserRound, Mail, Phone, LockKeyhole } from "lucide-react";
 import AuthLayout from "./AuthLayout";
 
 function Register() {
@@ -12,9 +13,7 @@ function Register() {
 
         const form = event.currentTarget;
 
-        if (
-            form.password.value !== form.confirmPassword.value
-        ) {
+        if (form.password.value !== form.confirmPassword.value) {
             alert("Passwords do not match!");
             return;
         }
@@ -24,7 +23,8 @@ function Register() {
 
     return (
         <AuthLayout mode="register">
-            <h2>Create Your Account</h2>
+            <h2 className="auth-heading">Create Your Account</h2>
+
             <p className="card-description">
                 Be a part of the change. Register to track and manage civic issues.
             </p>
@@ -33,7 +33,7 @@ function Register() {
                 <div className="field">
                     <label htmlFor="fullName">Full Name *</label>
                     <div className="input-wrap">
-                        <span className="input-icon">♙</span>
+                        <UserRound className="input-icon" size={19} />
                         <input
                             id="fullName"
                             name="fullName"
@@ -48,7 +48,7 @@ function Register() {
                 <div className="field">
                     <label htmlFor="registerEmail">Email Address *</label>
                     <div className="input-wrap">
-                        <span className="input-icon">✉</span>
+                        <Mail className="input-icon" size={19} />
                         <input
                             id="registerEmail"
                             name="email"
@@ -63,13 +63,15 @@ function Register() {
                 <div className="field">
                     <label htmlFor="phone">Phone Number *</label>
                     <div className="input-wrap">
-                        <span className="input-icon">☎</span>
+                        <Phone className="input-icon" size={19} />
                         <input
                             id="phone"
                             name="phone"
                             type="tel"
                             placeholder="Enter your phone number"
                             autoComplete="tel"
+                            pattern="[0-9]{10}"
+                            title="Enter a 10-digit phone number"
                             required
                         />
                     </div>
@@ -78,7 +80,7 @@ function Register() {
                 <div className="field">
                     <label htmlFor="registerPassword">Password *</label>
                     <div className="input-wrap">
-                        <span className="input-icon">♙</span>
+                        <LockKeyhole className="input-icon" size={19} />
                         <input
                             id="registerPassword"
                             name="password"
@@ -88,12 +90,14 @@ function Register() {
                             minLength={8}
                             required
                         />
+
                         <button
                             className="password-toggle"
                             type="button"
                             onClick={() => setShowPassword(!showPassword)}
+                            aria-label={showPassword ? "Hide password" : "Show password"}
                         >
-                            {showPassword ? "Hide" : "Show"}
+                            {showPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                         </button>
                     </div>
                 </div>
@@ -101,7 +105,7 @@ function Register() {
                 <div className="field">
                     <label htmlFor="confirmPassword">Confirm Password *</label>
                     <div className="input-wrap">
-                        <span className="input-icon">♙</span>
+                        <LockKeyhole className="input-icon" size={19} />
                         <input
                             id="confirmPassword"
                             name="confirmPassword"
@@ -111,14 +115,16 @@ function Register() {
                             minLength={8}
                             required
                         />
+
                         <button
                             className="password-toggle"
                             type="button"
-                            onClick={() =>
-                                setShowConfirmPassword(!showConfirmPassword)
+                            onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                            aria-label={
+                                showConfirmPassword ? "Hide confirm password" : "Show confirm password"
                             }
                         >
-                            {showConfirmPassword ? "Hide" : "Show"}
+                            {showConfirmPassword ? <EyeOff size={20} /> : <Eye size={20} />}
                         </button>
                     </div>
                 </div>
@@ -126,8 +132,14 @@ function Register() {
                 <label className="terms-option">
                     <input type="checkbox" required />
                     <span>
-                        I agree to the <a className="text-link" href="#terms">Terms of Service</a>
-                        {" "}and <a className="text-link" href="#privacy">Privacy Policy</a>.
+                        I agree to the{" "}
+                        <a className="text-link" href="#terms">
+                            Terms of Service
+                        </a>{" "}
+                        and{" "}
+                        <a className="text-link" href="#privacy">
+                            Privacy Policy
+                        </a>.
                     </span>
                 </label>
 
