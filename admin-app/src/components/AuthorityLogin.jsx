@@ -1,5 +1,4 @@
 import { useState } from "react";
-
 import {
   Mail,
   LockKeyhole,
@@ -8,28 +7,21 @@ import {
   ArrowRight,
   ShieldCheck,
   ClipboardList,
-  UserRoundCog,
   MapPin,
-  ChartNoAxesColumnIncreasing,
-  Shield,
+  Users,
 } from "lucide-react";
 
-import "../App.css";
+import "./AuthorityLogin.css";
 
 function AuthorityLogin() {
   const [showPassword, setShowPassword] = useState(false);
-
   const [rememberMe, setRememberMe] = useState(true);
-
   const [email, setEmail] = useState("");
-
   const [password, setPassword] = useState("");
-
   const [error, setError] = useState("");
 
   const handleLogin = (event) => {
     event.preventDefault();
-
     setError("");
 
     if (!email.trim() || !password) {
@@ -37,271 +29,162 @@ function AuthorityLogin() {
       return;
     }
 
-    // Connect this form to your FastAPI login endpoint later.
-    setError(
-      "Login API is not connected yet. Please connect the backend."
-    );
+    setError("Login API is not connected yet. Please connect the backend.");
+  };
+
+  const handleForgotPassword = () => {
+    setError("Please contact your system administrator to reset your password.");
   };
 
   return (
-    <main className="authority-page">
+    <div className="auth-page">
+      {/* LOGO: top-left corner, same as the citizen app */}
+      <header className="brand-header">
+        <a href="/" className="brand">
+          <img
+            src="/images/civicconnect-logo.png"
+            alt="CivicConnect"
+            className="brand-logo"
+          />
+        </a>
+      </header>
 
-      {/* LEFT SECTION */}
-
-      <section className="hero-section">
-
-<div
-  className="hero-background"
-  role="img"
-  aria-label="Green city park with a lake and skyline"
-/>
-        <div className="hero-content">
-
-          {/* BRAND LOGO */}
-
-          <div className="brand">
-
-            <img
-              src="/images/civicconnect-logo.png"
-              alt="CivicConnect Logo"
-              className="brand-logo"
-            />
-
-          </div>
-
-          {/* MAIN HEADING */}
-
-          <div className="hero-heading">
-
+      <main className="auth-layout">
+        {/* LEFT: BRANDING AND CITY ILLUSTRATION */}
+        <section className="hero-section">
+          <div className="hero-copy">
             <h1>
               Smarter Cities
               <br />
-              Need Active <span>Authorities</span>
+              Need Active <span className="gold">Authorities.</span>
             </h1>
 
             <p>
-              Access complaints, assign departments,
-              <br className="desktop-break" />
-              track progress and build a cleaner, safer
-              <br className="desktop-break" />
-              and better city.
+              Access complaints, assign departments, track progress and build a
+              cleaner, safer and better city.
             </p>
-
           </div>
 
-          {/* FEATURE LIST */}
+          <div className="hero-visual">
+            <img
+              src="/images/civic-city.png"
+              alt="Illustration of a clean green city beside a lake"
+              className="hero-image"
+            />
 
-          <div className="features-grid">
-
-            <div className="feature-item">
-
-              <div className="feature-icon">
-                <ClipboardList size={27} />
+            <div className="feature-list">
+              <div className="feature">
+                <span className="feature-icon">
+                  <ClipboardList size={24} />
+                </span>
+                <div>
+                  <h3>View &amp; Analyze</h3>
+                  <p>Real-time complaints</p>
+                </div>
               </div>
 
-              <div>
-                <h3>View &amp; Analyze</h3>
-                <p>Real-time complaints</p>
+              <div className="feature">
+                <span className="feature-icon">
+                  <MapPin size={24} />
+                </span>
+                <div>
+                  <h3>Track Progress</h3>
+                  <p>From submission to resolution</p>
+                </div>
               </div>
 
+              <div className="feature">
+                <span className="feature-icon">
+                  <Users size={24} />
+                </span>
+                <div>
+                  <h3>Assign &amp; Manage</h3>
+                  <p>To respective departments</p>
+                </div>
+              </div>
             </div>
-
-            <div className="feature-item">
-
-              <div className="feature-icon">
-                <UserRoundCog size={28} />
-              </div>
-
-              <div>
-                <h3>Assign &amp; Manage</h3>
-                <p>To respective departments</p>
-              </div>
-
-            </div>
-
-            <div className="feature-item">
-
-              <div className="feature-icon">
-                <MapPin size={27} />
-              </div>
-
-              <div>
-                <h3>Track Progress</h3>
-                <p>From submission to resolution</p>
-              </div>
-
-            </div>
-
-            <div className="feature-item">
-
-              <div className="feature-icon">
-                <ChartNoAxesColumnIncreasing size={28} />
-              </div>
-
-              <div>
-                <h3>Make Data-Driven</h3>
-                <p>Decisions for a better city</p>
-              </div>
-
-            </div>
-
           </div>
+        </section>
 
-        </div>
-
-        {/* BOTTOM SLOGAN */}
-
-        <div className="hero-bottom">
-
-          <p>
-            Better Management
-            <span>→</span>
-            Cleaner City
-            <span>→</span>
-            Happier Citizens
-          </p>
-
-        </div>
-
-      </section>
-
-
-      {/* RIGHT SECTION */}
-
-      <section className="login-section">
-
-        <div className="login-card">
-
-          {/* OFFICER ICON */}
-
+        {/* RIGHT: AUTHORITY LOGIN */}
+        <section className="auth-card">
           <div className="officer-icon">
-
             <div className="officer-circle">
-              <ShieldCheck size={78} strokeWidth={1.5} />
+              <ShieldCheck strokeWidth={1.6} />
             </div>
-
             <div className="officer-badge">
-              <ShieldCheck size={25} />
+              <ShieldCheck />
             </div>
-
           </div>
 
+          <h2 className="auth-heading">
+            Authority <span className="gold">Login</span>
+          </h2>
 
-          {/* LOGIN HEADING */}
+          <p className="card-description">Access your officer dashboard</p>
 
-          <div className="login-heading">
-
-            <h2>
-              Authority <span>Login</span>
-            </h2>
-
-            <p>Access your officer dashboard</p>
-
-          </div>
-
-
-          {/* LOGIN FORM */}
-
-          <form
-            className="login-form"
-            onSubmit={handleLogin}
-          >
-
-            {/* EMAIL / OFFICER ID */}
-
-            <div className="input-box">
-
-              <Mail size={25} />
-
-              <input
-                type="text"
-                placeholder="Email / Officer ID"
-                value={email}
-                onChange={(event) =>
-                  setEmail(event.target.value)
-                }
-                autoComplete="username"
-                aria-label="Email or Officer ID"
-              />
-
+          <form className="auth-form" onSubmit={handleLogin}>
+            <div className="field">
+              <label htmlFor="officer-email">Email / Officer ID</label>
+              <div className="input-wrap">
+                <Mail className="input-icon" size={21} aria-hidden="true" />
+                <input
+                  id="officer-email"
+                  type="text"
+                  placeholder="Enter your email or Officer ID"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="username"
+                  aria-label="Email or Officer ID"
+                  required
+                />
+              </div>
             </div>
 
+            <div className="field">
+              <label htmlFor="officer-password">Password</label>
+              <div className="input-wrap">
+                <LockKeyhole className="input-icon" size={21} aria-hidden="true" />
+                <input
+                  id="officer-password"
+                  type={showPassword ? "text" : "password"}
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(event) => setPassword(event.target.value)}
+                  autoComplete="current-password"
+                  aria-label="Password"
+                  required
+                />
 
-            {/* PASSWORD */}
-
-            <div className="input-box">
-
-              <LockKeyhole size={25} />
-
-              <input
-                type={showPassword ? "text" : "password"}
-                placeholder="Password"
-                value={password}
-                onChange={(event) =>
-                  setPassword(event.target.value)
-                }
-                autoComplete="current-password"
-                aria-label="Password"
-              />
-
-              <button
-                type="button"
-                className="password-toggle"
-                onClick={() =>
-                  setShowPassword(!showPassword)
-                }
-                aria-label={
-                  showPassword
-                    ? "Hide password"
-                    : "Show password"
-                }
-              >
-
-                {showPassword ? (
-                  <Eye size={23} />
-                ) : (
-                  <EyeOff size={23} />
-                )}
-
-              </button>
-
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword((visible) => !visible)}
+                  aria-label={showPassword ? "Hide password" : "Show password"}
+                >
+                  {showPassword ? <Eye size={20} /> : <EyeOff size={20} />}
+                </button>
+              </div>
             </div>
-
-
-            {/* REMEMBER ME AND FORGOT PASSWORD */}
 
             <div className="login-options">
-
               <label className="remember-option">
-
                 <input
                   type="checkbox"
                   checked={rememberMe}
-                  onChange={(event) =>
-                    setRememberMe(event.target.checked)
-                  }
+                  onChange={(event) => setRememberMe(event.target.checked)}
                 />
-
                 <span>Remember me</span>
-
               </label>
 
               <button
                 type="button"
                 className="forgot-button"
-                onClick={() => {
-                  setError(
-                    "Please contact your system administrator to reset your password."
-                  );
-                }}
+                onClick={handleForgotPassword}
               >
                 Forgot password?
               </button>
-
             </div>
-
-
-            {/* ERROR MESSAGE */}
 
             {error && (
               <p className="login-error" role="alert">
@@ -309,82 +192,40 @@ function AuthorityLogin() {
               </p>
             )}
 
-
-            {/* LOGIN BUTTON */}
-
-            <button
-              type="submit"
-              className="login-button"
-            >
-
-              <ArrowRight size={27} />
-
+            <button type="submit" className="primary-button">
               <span>Login</span>
-
+              <ArrowRight size={21} />
             </button>
-
           </form>
 
-
-          {/* DIVIDER */}
-
-          <div className="divider">
-
-            <span></span>
-
-            <p>or</p>
-
-            <span></span>
-
-          </div>
-
-
-          {/* SECURITY NOTICE */}
-
           <div className="security-notice">
-
             <div className="security-icon">
-              <Shield size={36} fill="currentColor" />
+              <ShieldCheck />
             </div>
-
             <div>
-
               <h3>Authorized personnel only</h3>
-
-              <p>
-                Secure access for city officials and
-                department staff.
-              </p>
-
+              <p>Secure access for city officials and department staff.</p>
             </div>
-
           </div>
-
-
-          {/* FOOTER */}
 
           <footer className="login-footer">
-
-            <div className="city-line">
-              <span>♜</span>
-              <span>♜</span>
-              <span>♜</span>
-              <span>♜</span>
-              <span>♜</span>
-            </div>
-
-            <p>
-              CivicConnect <span>•</span> Safe Cities
-              <span>•</span> Stronger Communities
-            </p>
-
+            CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
+            Communities
           </footer>
+        </section>
+      </main>
 
-        </div>
-
-      </section>
-
-    </main>
+      {/* BOTTOM SLOGAN */}
+      <div className="slogan-band">
+        <p>
+          Better Management
+          <span>→</span>
+          Cleaner City
+          <span>→</span>
+          Happier Citizens
+        </p>
+      </div>
+    </div>
   );
 }
 
