@@ -1,0 +1,557 @@
+/* ============ CivicConnect Administrator Settings page ============ */
+/* Builds on the shared shell in AdministratorDashboard.css (sidebar, header,
+   cards, buttons, modal and design tokens). Page-specific rules are prefixed
+   with st-. The table-density rules at the bottom are global on purpose. */
+
+.st-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* ---------------- Layout ---------------- */
+
+.st-layout {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.st-tabs {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 12px;
+}
+
+.ad-root .st-tab {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ad-text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ad-root .st-tab:hover {
+  background: #eef4e3;
+}
+
+.ad-root .st-tab:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 1px;
+}
+
+.ad-root .st-tab.st-tab-active,
+.ad-root .st-tab.st-tab-active:hover {
+  background: var(--ad-sidebar);
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--ad-gold);
+}
+
+.st-panel {
+  min-width: 0;
+}
+
+.st-panel [role="tabpanel"][hidden] {
+  display: none;
+}
+
+/* ---------------- Section content ---------------- */
+
+.st-section-head h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.st-section-head p {
+  margin-top: 4px;
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+.st-local-note {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 12px 0 16px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ad-muted);
+}
+
+.st-note {
+  margin: 12px 0 16px;
+  padding: 10px 12px;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.st-note-warn {
+  border-color: #e2c98a;
+  background: #fdf6dd;
+  color: #6f5d16;
+}
+
+.st-note-info {
+  border-color: #b9d5c3;
+  background: #eef7ef;
+  color: #1d5a3b;
+}
+
+.st-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px 16px;
+}
+
+.st-form-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  max-width: 460px;
+}
+
+.st-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.st-field label,
+.st-fieldset legend {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.ad-root .st-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  color: var(--ad-text);
+  font-size: 13px;
+  font-family: inherit;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ad-root .st-input:hover:not(:disabled) {
+  border-color: #c4d3b4;
+}
+
+.ad-root .st-input:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 1px;
+  border-color: var(--ad-gold);
+}
+
+.ad-root .st-input:disabled {
+  background: #f3f5ea;
+  color: var(--ad-muted);
+  cursor: not-allowed;
+}
+
+.ad-root .st-input[aria-invalid="true"] {
+  border-color: #b23a30;
+  background: #fffafa;
+}
+
+.st-required {
+  color: #b23a30;
+}
+
+.st-hint,
+.st-error {
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.st-hint {
+  color: var(--ad-muted);
+}
+
+.st-error {
+  color: #b23a30;
+  font-weight: 600;
+}
+
+.st-form-alert {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid #efc1bb;
+  border-radius: 9px;
+  background: #fdecea;
+  color: #8f2c24;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.st-actions {
+  flex-wrap: wrap;
+  margin-top: 20px;
+}
+
+.ad-root .st-actions .st-reset {
+  margin-right: auto;
+}
+
+.ad-root .st-actions button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------- Password ---------------- */
+
+.st-password {
+  position: relative;
+}
+
+.ad-root .st-password .st-input {
+  padding-right: 42px;
+}
+
+.ad-root .st-eye {
+  position: absolute;
+  top: 0;
+  right: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 0 9px 9px 0;
+  background: transparent;
+  color: var(--ad-muted);
+  cursor: pointer;
+}
+
+.ad-root .st-eye:hover {
+  color: var(--ad-text);
+}
+
+.ad-root .st-eye:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: -2px;
+}
+
+.st-rules {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 12px;
+  padding: 8px 12px;
+  background: #f3f7e8;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+.st-rule-ok {
+  color: #1d6b43;
+  font-weight: 600;
+}
+
+/* ---------------- Switches ---------------- */
+
+.st-switch-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #fff;
+}
+
+.st-switch-list > li + li {
+  border-top: 1px solid #edf1e2;
+}
+
+.st-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+}
+
+.st-switch-row-off {
+  background: #f7f7ee;
+}
+
+.st-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  font-size: 13px;
+}
+
+.st-switch-text small {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ad-muted);
+}
+
+.st-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: #e6e8dd;
+  color: #5b6a60;
+  font-size: 10px;
+  font-weight: 600;
+  vertical-align: middle;
+}
+
+.ad-root .st-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex-shrink: 0;
+  width: 42px;
+  height: 24px;
+  margin: 0;
+  border-radius: 999px;
+  background: #c9d3bd;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.ad-root .st-switch::after {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(15, 74, 49, 0.3);
+  transition: transform 0.15s ease;
+}
+
+.ad-root .st-switch:checked {
+  background: #2f8f5b;
+}
+
+.ad-root .st-switch:checked::after {
+  transform: translateX(18px);
+}
+
+.ad-root .st-switch:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 2px;
+}
+
+.ad-root .st-switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------- Density radios ---------------- */
+
+.st-fieldset {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.st-fieldset legend {
+  padding: 0;
+  margin-bottom: 4px;
+}
+
+.st-radio-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.st-radio {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 13px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.st-radio:hover {
+  border-color: #c4d3b4;
+}
+
+.st-radio-on {
+  border-color: var(--ad-gold);
+  background: #fdf9e8;
+}
+
+.st-radio:focus-within {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 1px;
+}
+
+.st-radio input {
+  margin-top: 3px;
+  accent-color: #1d6b43;
+}
+
+.st-radio span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.st-radio small {
+  font-size: 11px;
+  color: var(--ad-muted);
+}
+
+/* ---------------- About + danger zone ---------------- */
+
+.st-about {
+  margin-top: 14px;
+}
+
+.ad-modal .st-dd-wide,
+.st-about .st-dd-wide {
+  grid-column: 1 / -1;
+}
+
+.st-danger-zone {
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px solid #efc1bb;
+  border-radius: 10px;
+  background: #fffafa;
+}
+
+.st-danger-zone h3 {
+  margin: 0 0 4px;
+  font-size: 13px;
+  color: #8f2c24;
+}
+
+.st-danger-zone p {
+  margin-bottom: 10px;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ad-muted);
+}
+
+.ad-root .st-danger-btn,
+.st-danger-btn {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: #b23a30;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.st-danger-btn:hover {
+  background: #98302a;
+}
+
+.st-danger-btn:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 2px;
+}
+
+.st-confirm-text {
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---------------- Responsive ---------------- */
+
+@media (max-width: 860px) {
+  .st-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .st-tabs {
+    flex-direction: row;
+    overflow-x: auto;
+    padding: 6px;
+  }
+
+  .ad-root .st-tab {
+    width: auto;
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .ad-root .st-tab.st-tab-active,
+  .ad-root .st-tab.st-tab-active:hover {
+    box-shadow: inset 0 -3px 0 var(--ad-gold);
+  }
+}
+
+@media (max-width: 640px) {
+  .st-form-grid,
+  .st-radio-row,
+  .st-rules {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .st-switch-row {
+    align-items: flex-start;
+  }
+
+  .ad-root .st-actions .st-reset {
+    margin-right: 0;
+  }
+}
+
+/* ============ Table density (global) ============ */
+/* Settings sets data-density="compact" | "comfortable" on <html>. Comfortable
+   keeps every table exactly as it was; compact only tightens the cell padding.
+   This file is always bundled because App.jsx imports the settings page. */
+
+[data-density="compact"] .ad-table th,
+[data-density="compact"] .ad-table td,
+[data-density="compact"] .ac-table th,
+[data-density="compact"] .ac-table td,
+[data-density="compact"] .ct-table th,
+[data-density="compact"] .ct-table td,
+[data-density="compact"] .rs-table th,
+[data-density="compact"] .rs-table td {
+  padding-top: 5px;
+  padding-bottom: 5px;
+}

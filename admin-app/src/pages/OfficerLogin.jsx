@@ -1,19 +1,20 @@
 import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import {
   Mail,
   LockKeyhole,
   Eye,
   EyeOff,
   ArrowRight,
+  ArrowLeft,
   ShieldCheck,
-  ClipboardList,
-  MapPin,
-  Users,
+  User,
 } from "lucide-react";
 
-import "./AuthorityLogin.css";
+import "./OfficerLogin.css";
 
-function AuthorityLogin() {
+function OfficerLogin() {
+  const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [email, setEmail] = useState("");
@@ -25,7 +26,7 @@ function AuthorityLogin() {
     setError("");
 
     if (!email.trim() || !password) {
-      setError("Please enter your Email / Officer ID and password.");
+      setError("Please enter your Email ID and password.");
       return;
     }
 
@@ -38,7 +39,7 @@ function AuthorityLogin() {
 
   return (
     <div className="auth-page">
-      {/* LOGO: top-left corner, same as the citizen app */}
+      {/* LOGO: top-left corner */}
       <header className="brand-header">
         <a href="/" className="brand">
           <img
@@ -54,14 +55,14 @@ function AuthorityLogin() {
         <section className="hero-section">
           <div className="hero-copy">
             <h1>
-              Smarter Cities
+              Serve Your City.
               <br />
-              Need Active <span className="gold">Authorities.</span>
+              <span className="gold">Make a Difference.</span>
             </h1>
 
             <p>
-              Access complaints, assign departments, track progress and build a
-              cleaner, safer and better city.
+              Access your assigned complaints, update status and help build a
+              cleaner, safer city.
             </p>
           </div>
 
@@ -71,71 +72,38 @@ function AuthorityLogin() {
               alt="Illustration of a clean green city beside a lake"
               className="hero-image"
             />
-
-            <div className="feature-list">
-              <div className="feature">
-                <span className="feature-icon">
-                  <ClipboardList size={24} />
-                </span>
-                <div>
-                  <h3>View &amp; Analyze</h3>
-                  <p>Real-time complaints</p>
-                </div>
-              </div>
-
-              <div className="feature">
-                <span className="feature-icon">
-                  <MapPin size={24} />
-                </span>
-                <div>
-                  <h3>Track Progress</h3>
-                  <p>From submission to resolution</p>
-                </div>
-              </div>
-
-              <div className="feature">
-                <span className="feature-icon">
-                  <Users size={24} />
-                </span>
-                <div>
-                  <h3>Assign &amp; Manage</h3>
-                  <p>To respective departments</p>
-                </div>
-              </div>
-            </div>
           </div>
         </section>
 
-        {/* RIGHT: AUTHORITY LOGIN */}
+        {/* RIGHT: OFFICER LOGIN */}
         <section className="auth-card">
           <div className="officer-icon">
             <div className="officer-circle">
-              <ShieldCheck strokeWidth={1.6} />
+              <User strokeWidth={1.6} />
             </div>
             <div className="officer-badge">
               <ShieldCheck />
             </div>
           </div>
 
-          <h2 className="auth-heading">
-            Authority <span className="gold">Login</span>
-          </h2>
+          <h2 className="auth-heading">Officer Login</h2>
 
-          <p className="card-description">Access your officer dashboard</p>
+          <p className="card-description">Access your officer portal.</p>
 
           <form className="auth-form" onSubmit={handleLogin}>
             <div className="field">
-              <label htmlFor="officer-email">Email / Officer ID</label>
+              <label htmlFor="officer-email">Email ID</label>
               <div className="input-wrap">
                 <Mail className="input-icon" size={21} aria-hidden="true" />
                 <input
                   id="officer-email"
                   type="text"
-                  placeholder="Enter your email or Officer ID"
+                  inputMode="email"
+                  placeholder="Enter your email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   autoComplete="username"
-                  aria-label="Email or Officer ID"
+                  aria-label="Email ID"
                   required
                 />
               </div>
@@ -203,10 +171,19 @@ function AuthorityLogin() {
               <ShieldCheck />
             </div>
             <div>
-              <h3>Authorized personnel only</h3>
-              <p>Secure access for city officials and department staff.</p>
+              <h3>Authorized Officer Only</h3>
+              <p>Secure access to your assigned complaints.</p>
             </div>
           </div>
+
+          <button
+            type="button"
+            className="back-button"
+            onClick={() => navigate("/")}
+          >
+            <ArrowLeft size={18} aria-hidden="true" />
+            <span>Back to Portal</span>
+          </button>
 
           <footer className="login-footer">
             CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
@@ -214,19 +191,8 @@ function AuthorityLogin() {
           </footer>
         </section>
       </main>
-
-      {/* BOTTOM SLOGAN */}
-      <div className="slogan-band">
-        <p>
-          Better Management
-          <span>→</span>
-          Cleaner City
-          <span>→</span>
-          Happier Citizens
-        </p>
-      </div>
     </div>
   );
 }
 
-export default AuthorityLogin;
+export default OfficerLogin;

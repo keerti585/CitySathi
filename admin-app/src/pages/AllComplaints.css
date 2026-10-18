@@ -1,0 +1,314 @@
+/* ============ CivicConnect All Complaints page ============ */
+/* Builds on the shared shell in AdministratorDashboard.css (sidebar, header,
+   cards, badges, modal, buttons, design tokens). Only page-specific rules live here. */
+
+.ac-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.ad-root .ad-link-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+/* ---------------- Filters ---------------- */
+
+.ac-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(130px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.ac-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ac-field label,
+.ac-rows label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.ac-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  color: var(--ad-muted);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ac-search-box:hover {
+  border-color: #c4d3b4;
+}
+
+.ac-search-box:focus-within {
+  border-color: var(--ad-gold);
+  box-shadow: 0 0 0 2px rgba(212, 166, 42, 0.25);
+}
+
+.ad-root .ac-search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ad-text);
+  font-size: 13px;
+}
+
+.ad-root .ac-search-box input:focus-visible {
+  outline: 0;
+}
+
+.ad-root .ac-field select,
+.ad-root .ac-rows select {
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  color: var(--ad-text);
+  font-size: 13px;
+}
+
+.ad-root .ac-field select:hover,
+.ad-root .ac-rows select:hover {
+  border-color: #c4d3b4;
+}
+
+/* ---------------- Results ---------------- */
+
+.ac-results {
+  scroll-margin-top: 12px;
+}
+
+.ac-results-head {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.ac-summary {
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+.ac-table-wrap {
+  overflow-x: auto;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ac-table-wrap:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 2px;
+}
+
+.ac-table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.ac-table th {
+  text-align: left;
+  padding: 10px 12px;
+  background: #eef3e1;
+  color: var(--ad-muted);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ac-table td {
+  padding: 10px 12px;
+  border-top: 1px solid #edf1e2;
+  white-space: nowrap;
+}
+
+.ac-table tbody tr {
+  transition: background 0.12s ease;
+}
+
+.ac-table tbody tr:hover,
+.ac-table tbody tr:focus-within {
+  background: #f8faef;
+}
+
+.ac-type {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+/* ---------------- Empty state ---------------- */
+
+.ac-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--ad-muted);
+  background: #fff;
+  border: 1px dashed var(--ad-border);
+  border-radius: 10px;
+}
+
+.ac-empty h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ad-text);
+}
+
+.ac-empty p {
+  max-width: 380px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.ac-empty .ad-secondary-btn {
+  margin-top: 6px;
+}
+
+/* ---------------- Pagination ---------------- */
+
+.ac-pagination-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.ac-rows {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ad-root .ac-rows select {
+  width: auto;
+  min-width: 64px;
+  height: 34px;
+}
+
+.ac-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ac-pages {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.ad-root .ac-page-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 34px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--ad-border);
+  border-radius: 8px;
+  background: #fff;
+  color: var(--ad-text);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.ad-root .ac-page-btn:hover:not(:disabled) {
+  background: #eef4e3;
+  border-color: #b9d5c3;
+}
+
+.ad-root .ac-page-btn.ac-page-current,
+.ad-root .ac-page-btn.ac-page-current:hover {
+  background: var(--ad-sidebar);
+  border-color: var(--ad-sidebar);
+  color: #fff;
+  box-shadow: inset 0 -2px 0 var(--ad-gold);
+}
+
+.ad-root .ac-page-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ac-ellipsis {
+  min-width: 20px;
+  text-align: center;
+  color: var(--ad-muted);
+}
+
+/* ---------------- Responsive ---------------- */
+
+@media (max-width: 1000px) {
+  .ac-filters {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ac-field-search {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .ac-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ac-pagination-bar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ac-rows {
+    justify-content: space-between;
+  }
+
+  .ac-pagination {
+    justify-content: center;
+  }
+
+  .ac-page-step span {
+    display: none;
+  }
+}
+
+@media (max-width: 400px) {
+  .ac-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

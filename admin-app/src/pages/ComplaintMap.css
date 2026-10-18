@@ -1,0 +1,553 @@
+/* ============ CivicConnect Complaint Map page ============ */
+/* Builds on the shared shell in AdministratorDashboard.css (sidebar, header,
+   cards, stat cards, badges, buttons and design tokens). Only page-specific
+   rules live here. Leaflet's own stylesheet is imported in ComplaintMap.jsx. */
+
+.ad-root .cm-stat-static,
+.ad-root .cm-stat-static:hover {
+  transform: none;
+  box-shadow: 0 2px 8px rgba(15, 74, 49, 0.05);
+  cursor: default;
+}
+
+.cm-content {
+  min-width: 0;
+}
+
+.cm-head {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.ad-root .cm-head .ad-link-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+/* ---------------- Filters ---------------- */
+
+.cm-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(130px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+
+.cm-filters.cm-filters-3 {
+  grid-template-columns: minmax(220px, 2fr) repeat(2, minmax(130px, 1fr));
+}
+
+.cm-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.cm-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.cm-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  color: var(--ad-muted);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.cm-search-box:hover {
+  border-color: #c4d3b4;
+}
+
+.cm-search-box:focus-within {
+  border-color: var(--ad-gold);
+  box-shadow: 0 0 0 2px rgba(212, 166, 42, 0.25);
+}
+
+.ad-root .cm-search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ad-text);
+  font-size: 13px;
+}
+
+.ad-root .cm-search-box input:focus-visible {
+  outline: 0;
+}
+
+.ad-root .cm-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 8px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  color: var(--ad-text);
+  font-size: 13px;
+  transition: border-color 0.15s ease;
+}
+
+.ad-root .cm-input:hover {
+  border-color: #c4d3b4;
+}
+
+.cm-summary {
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+/* ---------------- Workspace layout ---------------- */
+
+/* min-width: 0 on every grid child lets the map shrink instead of pushing
+   past the sidebar, so the two can never overlap. */
+.cm-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 340px;
+  gap: 16px;
+  align-items: start;
+  min-width: 0;
+}
+
+.cm-map-card,
+.cm-side {
+  min-width: 0;
+}
+
+.cm-side {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.cm-map-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ---------------- Normal / Satellite toggle ---------------- */
+
+.cm-toggle {
+  display: inline-flex;
+  padding: 3px;
+  background: #eef3e1;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+}
+
+.ad-root .cm-toggle-btn {
+  height: 30px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ad-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ad-root .cm-toggle-btn:hover {
+  background: #e1ebd0;
+  color: var(--ad-text);
+}
+
+.ad-root .cm-toggle-btn.cm-toggle-active,
+.ad-root .cm-toggle-btn.cm-toggle-active:hover {
+  background: var(--ad-sidebar);
+  color: #fff;
+  box-shadow: inset 0 -2px 0 var(--ad-gold);
+}
+
+.ad-root .cm-fit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+}
+
+.ad-root .cm-fit-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* ---------------- Map ---------------- */
+
+/* isolation keeps Leaflet's internal z-indexes (panes 200-700, controls 800+)
+   inside the map, so it never paints over the sidebar drawer, header menus
+   or modals. */
+.cm-map-shell {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--ad-border);
+  border-radius: 12px;
+  background: #dfe9d3;
+}
+
+/* Leaflet needs a real height on its container. */
+.cm-map {
+  width: 100%;
+  height: 560px;
+}
+
+.ad-root .cm-map.leaflet-container {
+  font-family: inherit;
+  background: #dfe9d3;
+}
+
+.cm-map:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: -2px;
+}
+
+.cm-map-empty {
+  position: absolute;
+  left: 50%;
+  bottom: 28px;
+  transform: translateX(-50%);
+  z-index: 500;
+  width: min(420px, calc(100% - 32px));
+  padding: 12px 14px;
+  background: rgba(253, 253, 247, 0.96);
+  border: 1px solid var(--ad-border);
+  border-left: 4px solid var(--ad-gold);
+  border-radius: 10px;
+  box-shadow: 0 6px 18px rgba(15, 74, 49, 0.18);
+  font-size: 12px;
+  line-height: 1.45;
+  pointer-events: none;
+}
+
+.cm-map-empty strong {
+  display: block;
+  margin-bottom: 3px;
+  font-size: 13px;
+}
+
+.cm-map-empty p {
+  color: var(--ad-muted);
+}
+
+/* ---------------- Markers ---------------- */
+
+.cm-marker-wrap {
+  background: transparent;
+  border: 0;
+}
+
+.cm-marker {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, 0.45);
+  background: #7a8a80;
+  transition: transform 0.12s ease;
+}
+
+.cm-marker-wrap:hover .cm-marker {
+  transform: scale(1.12);
+}
+
+.cm-status-pending {
+  background: #d4a62a;
+}
+
+.cm-status-progress {
+  background: #2a7381;
+}
+
+.cm-status-resolved {
+  background: #2f8f5b;
+}
+
+.cm-status-unknown {
+  background: #7a8a80;
+}
+
+.cm-marker.cm-priority-high {
+  box-shadow: 0 0 0 3px rgba(178, 58, 48, 0.9), 0 1px 5px rgba(0, 0, 0, 0.45);
+}
+
+.cm-marker.cm-marker-selected {
+  box-shadow: 0 0 0 4px rgba(212, 166, 42, 0.95), 0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.cm-marker.cm-priority-high.cm-marker-selected {
+  box-shadow: 0 0 0 3px rgba(178, 58, 48, 0.95), 0 0 0 6px rgba(212, 166, 42, 0.95),
+    0 2px 8px rgba(0, 0, 0, 0.55);
+}
+
+.leaflet-marker-icon:focus-visible .cm-marker {
+  outline: 3px solid var(--ad-gold);
+  outline-offset: 2px;
+}
+
+/* ---------------- Popup ---------------- */
+
+.cm-popup {
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ad-text);
+}
+
+.cm-popup p {
+  margin: 2px 0 0;
+}
+
+.cm-popup-title {
+  display: block;
+  margin-bottom: 4px;
+  font-size: 14px;
+  color: #1d6b43;
+}
+
+.cm-popup-label {
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+/* ---------------- Legend ---------------- */
+
+.cm-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  margin-top: 12px;
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+.cm-legend ul {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+}
+
+.cm-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cm-key {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #7a8a80;
+  box-shadow: 0 0 0 1px #c9d4bc;
+}
+
+.cm-key.cm-key-lg {
+  width: 18px;
+  height: 18px;
+}
+
+.cm-key.cm-key-sm {
+  width: 11px;
+  height: 11px;
+}
+
+.cm-key.cm-status-pending {
+  background: #d4a62a;
+}
+
+.cm-key.cm-status-progress {
+  background: #2a7381;
+}
+
+.cm-key.cm-status-resolved {
+  background: #2f8f5b;
+}
+
+.cm-key.cm-priority-high {
+  background: #7a8a80;
+  box-shadow: 0 0 0 3px rgba(178, 58, 48, 0.9);
+}
+
+.cm-key.cm-priority-medium,
+.cm-key.cm-priority-low {
+  background: #7a8a80;
+}
+
+/* ---------------- Details + lists ---------------- */
+
+.cm-hint {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ad-muted);
+}
+
+.cm-details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+}
+
+.cm-details dt {
+  margin-bottom: 2px;
+  font-size: 11px;
+  color: var(--ad-muted);
+}
+
+.cm-details dd {
+  font-size: 13px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.cm-details-wide {
+  grid-column: 1 / -1;
+}
+
+.cm-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 360px;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.cm-unmapped-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.cm-unmapped-grid > li {
+  min-width: 0;
+}
+
+.ad-root .cm-list-item {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: 100%;
+  height: 100%;
+  padding: 9px 11px;
+  text-align: left;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.ad-root .cm-list-item:hover {
+  background: #f3f7e8;
+  border-color: #b9d5c3;
+}
+
+.ad-root .cm-list-item.cm-list-item-active {
+  background: #fdf6dd;
+  border-color: var(--ad-gold);
+  box-shadow: 0 0 0 2px rgba(212, 166, 42, 0.25);
+}
+
+.cm-list-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.cm-list-desc {
+  font-size: 12px;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.cm-list-meta {
+  font-size: 11px;
+  color: var(--ad-muted);
+}
+
+.cm-list-problem {
+  font-size: 11px;
+  font-weight: 600;
+  color: #8a6a10;
+}
+
+.ad-root .cm-more {
+  margin-top: 10px;
+}
+
+/* ---------------- Responsive ---------------- */
+
+@media (max-width: 1100px) {
+  .cm-workspace {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cm-map {
+    height: 460px;
+  }
+
+  .cm-filters,
+  .cm-filters.cm-filters-3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cm-field-search {
+    grid-column: 1 / -1;
+  }
+
+  .cm-list {
+    max-height: 320px;
+  }
+}
+
+@media (max-width: 640px) {
+  .cm-map {
+    height: 360px;
+  }
+
+  .cm-map-controls {
+    width: 100%;
+  }
+
+  .cm-toggle {
+    flex: 1 1 auto;
+  }
+
+  .ad-root .cm-toggle-btn {
+    flex: 1 1 50%;
+  }
+
+  .cm-filters,
+  .cm-filters.cm-filters-3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cm-details {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .cm-unmapped-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

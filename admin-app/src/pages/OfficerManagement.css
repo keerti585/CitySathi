@@ -1,0 +1,548 @@
+/* ============ CivicConnect Officer Management page ============ */
+/* Builds on the shared shell in AdministratorDashboard.css (sidebar, header,
+   cards, stat cards, badges, modal, buttons and design tokens). Only
+   page-specific rules live here. */
+
+.om-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Non-interactive stat card: no hover lift */
+.ad-root .om-stat-static,
+.ad-root .om-stat-static:hover {
+  transform: none;
+  box-shadow: 0 2px 8px rgba(15, 74, 49, 0.05);
+  cursor: default;
+}
+
+/* ---------------- Directory header ---------------- */
+
+.om-directory-head {
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-bottom: 6px;
+}
+
+.om-directory-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ad-root .om-add-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.om-demo-note {
+  margin-bottom: 12px;
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+/* ---------------- Filters ---------------- */
+
+.om-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 2fr) repeat(2, minmax(150px, 1fr)) auto;
+  gap: 12px;
+  align-items: end;
+}
+
+.om-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.om-field label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ad-muted);
+}
+
+.om-search-box {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  color: var(--ad-muted);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.om-search-box:hover {
+  border-color: #c4d3b4;
+}
+
+.om-search-box:focus-within {
+  border-color: var(--ad-gold);
+  box-shadow: 0 0 0 2px rgba(212, 166, 42, 0.25);
+}
+
+.ad-root .om-search-box input {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--ad-text);
+  font-size: 13px;
+}
+
+.ad-root .om-search-box input:focus-visible {
+  outline: 0;
+}
+
+.ad-root .om-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 10px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  color: var(--ad-text);
+  font-size: 13px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ad-root .om-input:hover {
+  border-color: #c4d3b4;
+}
+
+.ad-root .om-input:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 1px;
+  border-color: var(--ad-gold);
+}
+
+.ad-root .om-input[aria-invalid="true"] {
+  border-color: #b23a30;
+  background: #fffafa;
+}
+
+.ad-root .om-clear-btn {
+  align-self: end;
+  height: 38px;
+  white-space: nowrap;
+}
+
+.ad-root .om-clear-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+  text-decoration: none;
+}
+
+.om-summary {
+  margin: 12px 0;
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+/* ---------------- Officer cards ---------------- */
+
+.om-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+}
+
+.om-grid > li {
+  min-width: 0;
+}
+
+.om-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: 100%;
+  padding: 14px;
+  background: #fff;
+  border: 1px solid var(--ad-border);
+  border-radius: 12px;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.om-card:hover,
+.om-card:focus-within {
+  border-color: #b9d5c3;
+  box-shadow: 0 6px 16px rgba(15, 74, 49, 0.1);
+}
+
+.om-card-inactive {
+  background: #f7f7ee;
+}
+
+.om-card-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.om-card-name {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.om-card h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.om-officer-id {
+  font-size: 11px;
+  font-weight: 600;
+  color: #1d6b43;
+}
+
+.om-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 50%;
+  background: var(--ad-sidebar);
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px var(--ad-gold);
+}
+
+.om-avatar-lg {
+  width: 46px;
+  height: 46px;
+  font-size: 15px;
+}
+
+.om-card-inactive .om-avatar {
+  background: #8a9a90;
+  box-shadow: 0 0 0 2px #fff, 0 0 0 3px #d6dccb;
+}
+
+.om-badge-inactive {
+  background: #e6e8dd;
+  color: #5b6a60;
+}
+
+.om-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 12px;
+}
+
+.om-meta li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.om-meta svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: var(--ad-muted);
+}
+
+.om-card a,
+.om-modal-link,
+.ad-modal a {
+  color: inherit;
+  text-decoration: none;
+}
+
+.om-card a:hover,
+.ad-modal a:hover {
+  color: #1d6b43;
+  text-decoration: underline;
+}
+
+.om-card a:focus-visible,
+.ad-modal a:focus-visible {
+  outline: 2px solid var(--ad-gold);
+  outline-offset: 2px;
+  border-radius: 3px;
+}
+
+.om-assigned {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 8px 10px;
+  background: #f3f7e8;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+.om-assigned strong {
+  font-size: 20px;
+  line-height: 1;
+  color: var(--ad-text);
+}
+
+.om-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid #edf1e2;
+}
+
+.ad-root .om-btn-warn {
+  border-color: #e2c98a;
+  background: #fbf3dc;
+  color: #8a6a10;
+}
+
+.ad-root .om-btn-warn:hover {
+  background: #f5e8bd;
+}
+
+.ad-root .om-danger-btn {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 9px;
+  background: #b23a30;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.ad-root .om-danger-btn:hover {
+  background: #98302a;
+}
+
+/* ---------------- Empty state ---------------- */
+
+.om-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 36px 16px;
+  text-align: center;
+  color: var(--ad-muted);
+  background: #fff;
+  border: 1px dashed var(--ad-border);
+  border-radius: 10px;
+}
+
+.om-empty h3 {
+  margin: 0;
+  font-size: 15px;
+  color: var(--ad-text);
+}
+
+.om-empty p {
+  max-width: 380px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.om-empty .ad-secondary-btn {
+  margin-top: 6px;
+}
+
+/* ---------------- Modals ---------------- */
+
+.ad-root .ad-modal.om-modal-wide {
+  max-width: 560px;
+}
+
+.om-details-title {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.om-details-sub {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #1d6b43;
+}
+
+.om-wrap {
+  overflow-wrap: anywhere;
+}
+
+.om-dd-note {
+  font-size: 11px;
+  font-weight: 400;
+  color: var(--ad-muted);
+}
+
+.om-assigned-list {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  background: #f3f7e8;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+}
+
+.om-assigned-list h3 {
+  margin: 0 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.om-assigned-list ul {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.om-assigned-list li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.om-assigned-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--ad-muted);
+  overflow-wrap: anywhere;
+}
+
+.om-assigned-empty,
+.om-assigned-more {
+  font-size: 12px;
+  color: var(--ad-muted);
+}
+
+.om-assigned-more {
+  margin-top: 8px;
+}
+
+.om-details-actions {
+  flex-wrap: wrap;
+}
+
+.om-confirm-text {
+  margin-bottom: 16px;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* ---------------- Form ---------------- */
+
+.om-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 14px;
+}
+
+.om-field-wide {
+  grid-column: 1 / -1;
+}
+
+.om-required {
+  color: #b23a30;
+}
+
+.om-hint,
+.om-error {
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.om-hint {
+  color: var(--ad-muted);
+}
+
+.om-error {
+  color: #b23a30;
+  font-weight: 600;
+}
+
+.om-form-alert {
+  margin-bottom: 12px;
+  padding: 8px 12px;
+  border: 1px solid #efc1bb;
+  border-radius: 9px;
+  background: #fdecea;
+  color: #8f2c24;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.om-form-note {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px dashed var(--ad-gold);
+  border-radius: 9px;
+  background: #fdf6dd;
+  color: #7a6820;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.om-form-actions {
+  margin-top: 16px;
+}
+
+/* ---------------- Responsive ---------------- */
+
+@media (max-width: 1000px) {
+  .om-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .om-field-search {
+    grid-column: 1 / -1;
+  }
+
+  .ad-root .om-clear-btn {
+    justify-self: start;
+    height: auto;
+    padding: 4px;
+  }
+}
+
+@media (max-width: 640px) {
+  .om-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .om-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .om-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .om-details-actions .ad-secondary-btn,
+  .om-details-actions .ad-primary-btn {
+    flex: 1 1 auto;
+  }
+}
