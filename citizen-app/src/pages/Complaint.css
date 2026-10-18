@@ -1,0 +1,106 @@
+.complaint-page {
+  min-height: 100vh;
+  padding: 35px 20px;
+  box-sizing: border-box;
+  background: #f5f4e9;
+  color: #174e3d;
+  font-family: Arial, sans-serif;
+}
+
+.complaint-card {
+  max-width: 650px;
+  margin: 0 auto;
+  padding: 32px;
+  background: #ffffff;
+  border: 1px solid #e5e4d9;
+  border-radius: 16px;
+  box-sizing: border-box;
+}
+
+.back-btn {
+  padding: 8px 0;
+  margin-bottom: 20px;
+  background: transparent;
+  border: none;
+  color: #174e3d;
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.complaint-card h1 {
+  margin: 0 0 8px;
+}
+
+.form-subtitle {
+  color: #73796e;
+  margin-bottom: 28px;
+  line-height: 1.5;
+}
+
+.complaint-card form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.complaint-card label {
+  margin-top: 10px;
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.complaint-card input,
+.complaint-card select,
+.complaint-card textarea {
+  width: 100%;
+  padding: 12px;
+  box-sizing: border-box;
+  border: 1px solid #d5d9cf;
+  border-radius: 8px;
+  background: #fff;
+  color: #174e3d;
+  font: inherit;
+}
+
+.complaint-card input:focus,
+.complaint-card select:focus,
+.complaint-card textarea:focus {
+  outline: 2px solid #9eb7a6;
+  border-color: #174e3d;
+}
+
+.complaint-card textarea {
+  resize: vertical;
+}
+
+.selected-photo {
+  margin: 0;
+  color: #53705d;
+  font-size: 13px;
+}
+
+.submit-btn {
+  margin-top: 20px;
+  padding: 14px;
+  border: none;
+  border-radius: 8px;
+  background: #174e3d;
+  color: #fff;
+  font-size: 16px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.submit-btn:hover {
+  background: #23664f;
+}
+
+@media (max-width: 480px) {
+  .complaint-page {
+    padding: 20px 12px;
+  }
+
+  .complaint-card {
+    padding: 22px 16px;
+  }
+}
