@@ -1,5 +1,7 @@
 
 import { useNavigate } from "react-router-dom";
+
+import civicconnectLogo from "../assets/civicconnect-logo.jpeg";
 import "./Dashboard.css";
 
 function Dashboard() {
@@ -18,7 +20,7 @@ function Dashboard() {
   
 <div className="brand">
   <img
-    src="/images/civicconnect-logo.png"
+    src={civicconnectLogo}
     alt="CivicConnect logo"
     className="brand-logo"
   />
@@ -114,76 +116,80 @@ function Dashboard() {
 
        
 
+        
         {/* Report issue cards */}
         <section className="report-issues-section">
           <div className="section-heading">
             <div>
               <p className="eyebrow">TAKE ACTION</p>
               <h2>What would you like to report?</h2>
-              <p>Select an issue to start your complaint.</p>
+              <p className="section-description">
+              </p>
             </div>
           </div>
 
           <div className="issue-cards">
-            <button
-              type="button"
-              className="issue-card"
-              onClick={() => openComplaint("Pothole")}
-            >
+            {/* Pothole card */}
+            <div className="issue-card">
               <img
                 src="/images/pothole.jpg"
                 alt="Damaged road with a pothole"
                 className="issue-image"
               />
-              <div className="image-overlay">
-                <div>
-                  <span className="issue-category">ROAD SAFETY</span>
-                  <h3>Report Pothole</h3>
-                  <p>Help make roads safer.</p>
-                </div>
-                <span className="issue-arrow">→</span>
-              </div>
-            </button>
 
-            <button
-              type="button"
-              className="issue-card"
-              onClick={() => openComplaint("Garbage")}
-            >
+              <div className="issue-card-content">
+                <span className="issue-category">
+                  ROAD SAFETY
+                </span>
+
+                <button
+                  type="button"
+                  className="report-issue-button"
+                  onClick={() => openComplaint("Pothole")}
+                >
+                </button>
+              </div>
+            </div>
+
+            {/* Garbage card */}
+            <div className="issue-card">
               <img
                 src="/images/garbage.jpg"
                 alt="Garbage that needs to be collected"
                 className="issue-image"
               />
-              <div className="image-overlay">
-                <div>
-                  <span className="issue-category">CLEANLINESS</span>
-                  <h3>Report Garbage</h3>
-                  <p>Keep our surroundings clean.</p>
-                </div>
-                <span className="issue-arrow">→</span>
-              </div>
-            </button>
 
-            <button
-              type="button"
-              className="issue-card"
-              onClick={() => openComplaint("Streetlight")}
-            >
+              <div className="issue-card-content">
+                <span className="issue-category">CLEANLINESS</span>
+
+                <button
+                  type="button"
+                  className="report-issue-button"
+                  onClick={() => openComplaint("Garbage")}
+                >
+                </button>
+              </div>
+            </div>
+
+            {/* Streetlight card */}
+            <div className="issue-card">
               <img
                 src="/images/streetlight.jpg"
                 alt="Streetlight illuminating a road"
                 className="issue-image"
               />
-              <div className="image-overlay">
-                <div>
-                  <span className="issue-category">PUBLIC SAFETY</span>
-                  <h3>Report Streetlight</h3>
-                  <p>Help keep streets illuminated.</p>
-                </div>
-                <span className="issue-arrow">→</span>
+
+              <div className="issue-card-content">
+                <span className="issue-category"> PUBLIC SAFETY</span>
+
+                <button
+                  type="button"
+                  className="report-issue-button"
+                  onClick={() => openComplaint("Streetlight")}
+                >
+                </button>
               </div>
-            </button>
+            </div>
           </div>
         </section>
 

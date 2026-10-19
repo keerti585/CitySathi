@@ -103,7 +103,7 @@ body {
   background: transparent;
   color: var(--cc-white);
   font-family: inherit;
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
   text-align: left;
   cursor: pointer;
@@ -716,4 +716,14 @@ body {
   max-height: 100%;
   object-fit: cover;
   background: transparent;
+}
+
+/* Remove hover effects from issue images */
+.issue-card .issue-image {
+  transition: none;
+  transform: none;
+}
+
+.issue-card:hover .issue-image {
+  transform: none;
 }

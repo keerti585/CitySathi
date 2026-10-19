@@ -1,3 +1,4 @@
+
 .complaint-page {
   min-height: 100vh;
   padding: 35px 20px;
@@ -15,6 +16,7 @@
   border: 1px solid #e5e4d9;
   border-radius: 16px;
   box-sizing: border-box;
+  box-shadow: 0 6px 24px rgba(23, 78, 61, 0.06);
 }
 
 .back-btn {
@@ -27,8 +29,13 @@
   font-size: 14px;
 }
 
+.back-btn:hover {
+  color: #c7a65b;
+}
+
 .complaint-card h1 {
   margin: 0 0 8px;
+  font-size: 28px;
 }
 
 .form-subtitle {
@@ -43,13 +50,14 @@
   gap: 10px;
 }
 
-.complaint-card label {
+.complaint-card form > label {
+  display: block;
   margin-top: 10px;
   font-weight: 600;
   font-size: 14px;
 }
 
-.complaint-card input,
+.complaint-card input:not([type="file"]),
 .complaint-card select,
 .complaint-card textarea {
   width: 100%;
@@ -73,11 +81,189 @@
   resize: vertical;
 }
 
-.selected-photo {
-  margin: 0;
-  color: #53705d;
-  font-size: 13px;
+/* Optional and required labels */
+
+.optional-label {
+  color: #73796e;
+  font-size: 0.85rem;
+  font-weight: 400;
 }
+
+.required-mark {
+  color: #c0392b;
+  margin-left: 3px;
+}
+
+.field-hint {
+  color: #73796e;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  margin-top: -8px;
+  margin-bottom: 16px;
+}
+
+/* Photo upload section */
+
+.photo-section-label {
+  display: block;
+  margin-top: 16px;
+  margin-bottom: 4px;
+  color: #174e3d;
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.photo-section-label span {
+  color: #73796e;
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/* Dashed outer upload box */
+
+.photo-upload-box {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 24px 20px;
+  margin: 0 0 16px;
+  border: 2px dashed #b8cdbd;
+  border-radius: 14px;
+  background: #f8faf6;
+  text-align: center;
+  transition: border-color 0.2s ease;
+}
+
+.photo-upload-box:hover {
+  border-color: #174e3d;
+}
+
+.photo-box-title {
+  margin: 0 0 6px;
+  color: #174e3d;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.photo-box-subtitle {
+  margin: 0 0 22px;
+  color: #73796e;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* Two photo option cards */
+
+.photo-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  width: 100%;
+}
+
+.photo-option {
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: 150px;
+  padding: 20px 12px;
+  margin: 0 !important;
+  border: 1px solid #dce6dc;
+  border-radius: 12px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  cursor: pointer;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease,
+    transform 0.2s ease,
+    box-shadow 0.2s ease;
+}
+
+.photo-option:hover {
+  border-color: #174e3d;
+  background: #edf4ed;
+  box-shadow: 0 5px 14px rgba(23, 78, 61, 0.08);
+  transform: translateY(-2px);
+}
+
+/* Circular icons */
+
+.photo-icon {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #e8f0e9;
+  font-size: 25px;
+}
+
+.photo-option-title {
+  color: #174e3d;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.photo-option small {
+  color: #73796e;
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+/* Supported file hint */
+
+.photo-hint {
+  margin: 18px 0 0;
+  color: #888;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* Selected image preview */
+
+.photo-preview {
+  margin-top: 20px;
+  padding-top: 18px;
+  border-top: 1px solid #e2e9df;
+}
+
+.photo-preview img {
+  display: block;
+  width: 100%;
+  max-width: 260px;
+  max-height: 220px;
+  margin: 0 auto;
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+.photo-preview p {
+  margin: 12px 0;
+  color: #174e3d;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.remove-photo-btn {
+  padding: 9px 16px;
+  border: none;
+  border-radius: 8px;
+  background: #f8e8e5;
+  color: #a12d25;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.remove-photo-btn:hover {
+  background: #f2d8d3;
+}
+
+/* Submit button */
 
 .submit-btn {
   margin-top: 20px;
@@ -89,11 +275,14 @@
   font-size: 16px;
   font-weight: 600;
   cursor: pointer;
+  transition: background 0.2s ease;
 }
 
 .submit-btn:hover {
   background: #23664f;
 }
+
+/* Responsive layout */
 
 @media (max-width: 480px) {
   .complaint-page {
@@ -103,4 +292,243 @@
   .complaint-card {
     padding: 22px 16px;
   }
+
+  .complaint-card h1 {
+    font-size: 24px;
+  }
+
+  .photo-upload-box {
+    padding: 18px 12px;
+  }
+
+  .photo-options {
+    grid-template-columns: 1fr;
+    gap: 12px;
+  }
+
+  .photo-option {
+    min-height: 130px;
+  }
+}
+
+
+/* Current location sharing box */
+
+.location-box {
+  padding: 18px;
+  margin: 0 0 8px;
+  border: 1px solid #dce6dc;
+  border-radius: 12px;
+  background: #f8faf6;
+}
+
+.location-heading {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.location-pin {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: #e8f0e9;
+  font-size: 23px;
+}
+
+.location-title {
+  margin: 0 0 5px;
+  color: #174e3d;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.location-subtitle {
+  margin: 0;
+  color: #73796e;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.share-location-btn {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  min-height: 46px;
+  padding: 12px 16px;
+  border: none;
+  border-radius: 9px;
+  background: #174e3d;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.2s ease, transform 0.2s ease;
+}
+
+.share-location-btn:hover:not(:disabled) {
+  background: #23664f;
+  transform: translateY(-1px);
+}
+
+.share-location-btn:disabled {
+  opacity: 0.7;
+  cursor: wait;
+}
+
+.location-status {
+  margin: 12px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.location-success {
+  color: #237447;
+}
+
+.location-loading {
+  color: #73796e;
+}
+
+.location-error {
+  color: #b42318;
+}
+
+.location-spinner {
+  width: 15px;
+  height: 15px;
+  border: 2px solid #ffffff70;
+  border-top-color: #ffffff;
+  border-radius: 50%;
+  animation: location-spin 0.7s linear infinite;
+}
+
+@keyframes location-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 480px) {
+  .location-box {
+    padding: 14px;
+  }
+
+  .location-heading {
+    align-items: flex-start;
+  }
+}
+
+.photo-location-prompt {
+  margin-top: 22px;
+  padding: 20px 16px;
+  border: 1px solid #dce6dc;
+  border-radius: 12px;
+  background: #edf4ed;
+  text-align: center;
+}
+
+.prompt-icon {
+  font-size: 28px;
+  margin-bottom: 8px;
+}
+
+.photo-location-prompt h3 {
+  margin: 0 0 8px;
+  color: #174e3d;
+  font-size: 16px;
+}
+
+.photo-location-prompt > p {
+  color: #73796e;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.photo-location-prompt .share-location-btn {
+  margin-top: 14px;
+}
+
+.skip-location-btn {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  color: #174e3d;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.skip-location-btn:hover {
+  color: #23664f;
+}
+
+/* Location prompt inside the photo upload section */
+.photo-location-prompt {
+  margin-top: 22px;
+  padding: 22px;
+  background: #f5f4e9;
+  border: 1px solid #d7e3d8;
+  border-radius: 14px;
+  text-align: center;
+}
+
+.prompt-icon {
+  font-size: 30px;
+  margin-bottom: 8px;
+}
+
+.photo-location-prompt h3 {
+  margin: 0 0 8px;
+  color: #174e3d;
+  font-size: 18px;
+}
+
+.photo-location-prompt > p {
+  color: #66736a;
+  font-size: 14px;
+  line-height: 1.5;
+  margin: 0 0 16px;
+}
+
+.photo-location-prompt .share-location-btn {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.photo-location-prompt .location-status {
+  overflow-wrap: anywhere;
+  margin-top: 12px;
+}
+
+.skip-location-btn {
+  display: block;
+  margin: 12px auto 0;
+  padding: 9px 12px;
+  border: none;
+  background: transparent;
+  color: #174e3d;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skip-location-btn:hover {
+  text-decoration: underline;
+}
+
+.skip-location-btn:focus-visible,
+.photo-location-prompt button:focus-visible {
+  outline: 2px solid #c7a65b;
+  outline-offset: 3px;
 }
