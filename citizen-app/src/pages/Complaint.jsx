@@ -17,7 +17,6 @@ function Complaint() {
   const [locationStatus, setLocationStatus] = useState("");
   const [isLocating, setIsLocating] = useState(false);
 
-  // Create and clean up the selected photo preview URL.
   useEffect(() => {
     if (!photo) {
       setPhotoPreview("");
@@ -30,7 +29,7 @@ function Complaint() {
     return () => URL.revokeObjectURL(previewUrl);
   }, [photo]);
 
-  // Fetch the citizen's current GPS coordinates.
+  // Share current GPS location.
   function handleShareLocation() {
     if (!navigator.geolocation) {
       setLocationStatus(
@@ -59,13 +58,11 @@ function Complaint() {
 
         if (error.code === error.PERMISSION_DENIED) {
           message =
-            "Location permission denied. Allow location access in your browser settings.";
+            "Location permission denied. Enter your location manually.";
         } else if (error.code === error.POSITION_UNAVAILABLE) {
-          message =
-            "Your current location is unavailable. Please try again.";
+          message = "Your location is unavailable. Please try again.";
         } else if (error.code === error.TIMEOUT) {
-          message =
-            "Location request timed out. Please try again.";
+          message = "Location request timed out. Please try again.";
         }
 
         setLocationStatus(message);
@@ -79,7 +76,7 @@ function Complaint() {
     );
   }
 
-  // Handle image selection from either input.
+  // Select an image.
   function handlePhotoChange(event) {
     const selectedPhoto = event.target.files?.[0];
 
@@ -90,14 +87,20 @@ function Complaint() {
         return;
       }
 
+      // Limit image size for this prototype.
+      if (selectedPhoto.size > 5 * 1024 * 1024) {
+        alert("Please select an image smaller than 5 MB.");
+        event.target.value = "";
+        return;
+      }
+
       setPhoto(selectedPhoto);
     }
 
-    // Allow selecting the same file again.
     event.target.value = "";
   }
 
-  // Validate the form before submission.
+  // Save complaint to localStorage.
   function handleSubmit(event) {
     event.preventDefault();
 
@@ -111,9 +114,39 @@ function Complaint() {
       return;
     }
 
-    alert(
-      "Complaint form tested successfully! Backend integration comes later."
-    );
+    try {
+      const savedData = JSON.parse(
+        localStorage.getItem("complaints") || "[]"
+      );
+
+      if (!Array.isArray(savedData)) {
+        throw new Error("Invalid complaint storage.");
+      }
+
+      const newComplaint = {
+        id: `CMP-${Date.now()}`,
+        issueType: issueType || "Not specified",
+        location: location.trim(),
+        description: description.trim(),
+        photoName: photo.name,
+        status: "Pending",
+        createdAt: new Date().toISOString(),
+      };
+
+      savedData.unshift(newComplaint);
+
+      localStorage.setItem(
+        "complaints",
+        JSON.stringify(savedData)
+      );
+
+      alert("Complaint submitted successfully!");
+
+      navigate("/my-reports");
+    } catch (error) {
+      console.error("Error saving complaint:", error);
+      alert("Unable to save the complaint. Please try again.");
+    }
   }
 
   return (
@@ -134,7 +167,7 @@ function Complaint() {
         </p>
 
         <form onSubmit={handleSubmit}>
-          {/* Optional Issue Type */}
+          {/* Optional issue type */}
           <label htmlFor="issueType">
             Issue Type <span className="optional-label">(Optional)</span>
           </label>
@@ -148,11 +181,10 @@ function Complaint() {
             <option value="Pothole">Pothole</option>
             <option value="Garbage">Garbage</option>
             <option value="Streetlight">Streetlight</option>
-            
           </select>
 
-          {/* Location Sharing */}
-          <label htmlFor="location">Location</label>
+          {/* Location sharing */}
+          <label>Location</label>
 
           <div className="location-box">
             <div className="location-heading">
@@ -195,12 +227,12 @@ function Complaint() {
             )}
           </div>
 
-          <label htmlFor="location">
+          <label htmlFor="locationDetails">
             Location Details
           </label>
 
           <input
-            id="location"
+            id="locationDetails"
             type="text"
             value={location}
             onChange={(event) => {
@@ -211,8 +243,7 @@ function Complaint() {
             required
           />
 
-
-          {/* Upload or Capture Photo */}
+          {/* Photo upload */}
           <label className="photo-section-label">
             Upload or Capture Photo <span>(Required)</span>
           </label>
@@ -227,14 +258,9 @@ function Complaint() {
             </p>
 
             <div className="photo-options">
-              <label
-                htmlFor="uploadPhoto"
-                className="photo-option"
-              >
+              <label htmlFor="uploadPhoto" className="photo-option">
                 <div className="photo-icon">📁</div>
-                <span className="photo-option-title">
-                  Upload Image
-                </span>
+                <span className="photo-option-title">Upload Image</span>
                 <small>Choose from your device</small>
               </label>
 
@@ -246,14 +272,9 @@ function Complaint() {
                 onChange={handlePhotoChange}
               />
 
-              <label
-                htmlFor="capturePhoto"
-                className="photo-option"
-              >
+              <label htmlFor="capturePhoto" className="photo-option">
                 <div className="photo-icon">📷</div>
-                <span className="photo-option-title">
-                  Capture Photo
-                </span>
+                <span className="photo-option-title">Capture Photo</span>
                 <small>Take a new picture</small>
               </label>
 
@@ -269,10 +290,7 @@ function Complaint() {
 
             {photo ? (
               <div className="photo-preview">
-                <img
-                  src={photoPreview}
-                  alt="Selected complaint"
-                />
+                <img src={photoPreview} alt="Selected complaint" />
 
                 <p>Selected: {photo.name}</p>
 
@@ -286,14 +304,15 @@ function Complaint() {
               </div>
             ) : (
               <p className="photo-hint">
-                JPG, PNG or other supported image formats
+                JPG, PNG or other supported image formats (max 5 MB)
               </p>
             )}
           </div>
 
-          {/* Problem Description */}
+          {/* Optional description */}
           <label htmlFor="description">
             Describe the Problem
+            <span className="optional-label"> (Optional)</span>
           </label>
 
           <textarea
@@ -303,8 +322,7 @@ function Complaint() {
             placeholder="Describe the issue (optional)..."
             rows="4"
           />
-          
-          {/* Submit Complaint */}
+
           <button type="submit" className="submit-btn">
             Submit Complaint
           </button>

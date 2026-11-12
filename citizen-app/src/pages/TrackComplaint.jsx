@@ -1,0 +1,529 @@
+
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import Sidebar from "../components/Sidebar";
+import "./TrackComplaint.css";
+
+const API_URL = "http://127.0.0.1:8000";
+
+function TrackComplaint() {
+  const navigate = useNavigate();
+
+  const [complaintId, setComplaintId] = useState("");
+  const [complaint, setComplaint] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+
+  async function handleTrack(event) {
+    event.preventDefault();
+
+    const id = complaintId.trim();
+
+    if (!id) {
+      setError("Please enter a complaint ID.");
+      return;
+    }
+
+    setLoading(true);
+    setError("");
+    setComplaint(null);
+
+    try {
+      const token = localStorage.getItem("token");
+
+      const response = await fetch(
+        `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
+        {
+          headers: token
+            ? { Authorization: `Bearer ${token}` }
+            : {},
+        }
+      );
+
+      if (response.status === 404) {
+        throw new Error(
+          "Complaint not found. Please check the complaint ID."
+        );
+      }
+
+      if (response.status === 401 || response.status === 403) {
+        throw new Error(
+          "You are not authorized to view this complaint. Please log in again."
+        );
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          `Unable to track complaint (${response.status}).`
+        );
+      }
+
+      const data = await response.json();
+      const record = data.complaint ?? data;
+
+      setComplaint(record);
+    } catch (err) {
+      setError(
+        err.message || "Unable to retrieve complaint details."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  function getStatus() {
+    return String(complaint?.status || "Pending")
+      .trim()
+      .toLowerCase()
+      .replace(/[_-]+/g, " ");
+  }
+
+  function getComplaintId() {
+    return (
+      complaint?.complaint_id ??
+      complaint?.id ??
+      complaint?._id ??
+      complaintId
+    );
+  }
+
+  function getIssue() {
+    return (
+      complaint?.category ??
+      complaint?.issue_type ??
+      complaint?.issueType ??
+      "General Issue"
+    );
+  }
+
+  function getDate() {
+    return (
+      complaint?.created_at ??
+      complaint?.createdAt ??
+      complaint?.timestamp
+    );
+  }
+
+  function getLocation() {
+    const location = complaint?.location;
+
+    if (typeof location === "string") {
+      return location || "Not provided";
+    }
+
+    if (location && typeof location === "object") {
+      return (
+        location.address ??
+        location.name ??
+        location.formatted_address ??
+        "Location provided"
+      );
+    }
+
+    return complaint?.address ?? "Not provided";
+  }
+
+  function getDepartment() {
+    return (
+      complaint?.assigned_department ??
+      complaint?.department_name ??
+      complaint?.department ??
+      complaint?.assignedDepartment ??
+      "Not assigned yet"
+    );
+  }
+
+  function getComplaintImage() {
+    const image =
+      complaint?.photo_url ??
+      complaint?.image_url ??
+      complaint?.image ??
+      complaint?.photo ??
+      complaint?.attachment_url ??
+      complaint?.file_url;
+
+    if (typeof image === "string" && image.trim()) {
+      if (
+        image.startsWith("http://") ||
+        image.startsWith("https://") ||
+        image.startsWith("data:") ||
+        image.startsWith("blob:")
+      ) {
+        return image;
+      }
+
+      return `${API_URL}/${image.replace(/^\/+/, "")}`;
+    }
+
+    if (image && typeof image === "object") {
+      const imageUrl = image.url ?? image.uri;
+
+      if (typeof imageUrl === "string" && imageUrl.trim()) {
+        return imageUrl.startsWith("http") ||
+          imageUrl.startsWith("data:")
+          ? imageUrl
+          : `${API_URL}/${imageUrl.replace(/^\/+/, "")}`;
+      }
+    }
+
+    return null;
+  }
+
+  function formatDate(value) {
+    if (!value) return "—";
+
+    const date = new Date(value);
+
+    return Number.isNaN(date.getTime())
+      ? "—"
+      : date.toLocaleString("en-IN", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          hour: "2-digit",
+          minute: "2-digit",
+        });
+  }
+
+  const currentStatus = getStatus();
+
+  const isRejected = currentStatus === "rejected";
+
+  const steps = [
+    {
+      title: "Complaint Submitted",
+      description: "Your complaint has been successfully registered.",
+      statuses: [
+        "submitted",
+        "pending",
+        "under review",
+        "assigned",
+        "in progress",
+        "resolved",
+      ],
+    },
+    {
+      title: "Under Review",
+      description: "Your complaint is being reviewed by the administration.",
+      statuses: [
+        "under review",
+        "assigned",
+        "in progress",
+        "resolved",
+      ],
+    },
+    {
+      title: "Assigned",
+      description: "Your complaint has been assigned to the concerned department.",
+      statuses: [
+        "assigned",
+        "in progress",
+        "resolved",
+      ],
+    },
+    {
+      title: "In Progress",
+      description: "The assigned officer is working to resolve the issue.",
+      statuses: [
+        "in progress",
+        "resolved",
+      ],
+    },
+    {
+      title: "Complaint Resolved",
+      description: "The complaint has been successfully resolved.",
+      statuses: ["resolved"],
+    },
+  ];
+
+  const currentStepIndex = steps.findIndex((step) =>
+    step.statuses.includes(currentStatus)
+  );
+
+  const complaintImage = getComplaintImage();
+
+  return (
+    <div className="dashboard-layout">
+      {/* Shared Sidebar - Do not change its design */}
+      <Sidebar />
+
+      {/* Track Complaint Main Content */}
+      <main className="citizen-reports-main track-main">
+
+        {/* Topbar */}
+        <header className="track-topbar">
+          <div>
+            <h1>Track Complaint</h1>
+            <p>Follow the progress of your reported civic issue.</p>
+          </div>
+
+          <div className="track-profile">
+            <div className="track-avatar">C</div>
+            <div>
+              <strong>Citizen Portal</strong>
+              <span>My Account</span>
+            </div>
+          </div>
+        </header>
+
+        <div className="track-content">
+
+          {/* Search Section */}
+          <section className="track-search-card">
+            <div className="track-search-heading">
+              <div>
+                <span className="track-eyebrow">
+                  COMPLAINT TRACKING
+                </span>
+                <h2>Find Your Complaint</h2>
+                <p>
+                  Enter your complaint ID to check the latest status
+                  of your submitted report.
+                </p>
+              </div>
+            </div>
+
+            <form onSubmit={handleTrack}>
+              <label htmlFor="complaintId">
+                Complaint ID
+              </label>
+
+              <div className="track-search-row">
+                <input
+                  id="complaintId"
+                  type="text"
+                  placeholder="Enter your complaint ID"
+                  value={complaintId}
+                  onChange={(event) =>
+                    setComplaintId(event.target.value)
+                  }
+                  required
+                />
+
+                <button
+                  className="track-search-btn"
+                  type="submit"
+                  disabled={loading}
+                >
+                  {loading ? "Searching..." : "⌕  Track Complaint"}
+                </button>
+              </div>
+            </form>
+
+            {error && (
+              <div className="track-error" role="alert">
+                {error}
+              </div>
+            )}
+          </section>
+
+          {complaint && (
+            <>
+              {/* Success Message */}
+              <div className="track-success">
+                <span className="track-success-icon">✓</span>
+                <strong>Complaint found!</strong>
+                <span>Your complaint details are displayed below.</span>
+              </div>
+
+              {/* Complaint Information */}
+              <section className="track-overview-card">
+
+                <div className="track-overview-heading">
+                  <div>
+                    <span className="track-eyebrow">
+                      COMPLAINT DETAILS
+                    </span>
+
+                    <h2>{getIssue()}</h2>
+
+                    <p>
+                      Complaint ID:{" "}
+                      <strong>{String(getComplaintId())}</strong>
+                    </p>
+                  </div>
+
+                  <span
+                    className={`track-status-badge status-${currentStatus.replace(
+                      /\s+/g,
+                      "-"
+                    )}`}
+                  >
+                    {complaint.status || "Pending"}
+                  </span>
+                </div>
+
+                <div className="track-details-content">
+                  <div className="track-details-left">
+
+                    <div className="track-detail-grid">
+                      <div>
+                        <span>Issue Type</span>
+                        <strong>{getIssue()}</strong>
+                      </div>
+
+                      <div>
+                        <span>Priority</span>
+                        <strong className="track-priority">
+                          {complaint.priority || "Not specified"}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>Date Submitted</span>
+                        <strong>{formatDate(getDate())}</strong>
+                      </div>
+
+                      <div>
+                        <span>Location</span>
+                        <strong>{getLocation()}</strong>
+                      </div>
+                    </div>
+
+                    {complaint.description && (
+                      <div className="track-description">
+                        <h3>Problem Description</h3>
+                        <p>{complaint.description}</p>
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Complaint Photo */}
+                  <div className="track-photo-section">
+                    <h3>Complaint Photo</h3>
+
+                    {complaintImage ? (
+                      <img
+                        src={complaintImage}
+                        alt="Submitted complaint"
+                        className="track-complaint-image"
+                      />
+                    ) : (
+                      <div className="track-no-image">
+                        <span>▧</span>
+                        <p>No complaint photo available</p>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </section>
+
+              {/* Progress Timeline */}
+              <section className="track-timeline-card">
+                <div className="track-timeline-heading">
+                  <div>
+                    <span className="track-eyebrow">
+                      STATUS UPDATES
+                    </span>
+                    <h2>Complaint Progress</h2>
+                    <p>
+                      Follow the different stages of your complaint.
+                    </p>
+                  </div>
+                </div>
+
+                {isRejected ? (
+                  <div className="track-rejected">
+                    <span className="track-timeline-icon">!</span>
+                    <div>
+                      <h3>Complaint Rejected</h3>
+                      <p>
+                        This complaint has been marked as rejected.
+                        Please contact the concerned department if
+                        you need clarification.
+                      </p>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="track-progress-layout">
+
+                    <div className="track-timeline">
+                      {steps.map((step, index) => {
+                        const completed =
+                          currentStepIndex >= index &&
+                          currentStepIndex !== -1;
+
+                        const active = currentStepIndex === index;
+
+                        return (
+                          <div
+                            className={`track-timeline-step ${
+                              completed ? "step-complete" : ""
+                            } ${active ? "step-active" : ""}`}
+                            key={step.title}
+                          >
+                            <div className="track-timeline-marker">
+                              {completed ? "✓" : index + 1}
+                            </div>
+
+                            <div className="track-timeline-copy">
+                              <h3>{step.title}</h3>
+                              <p>{step.description}</p>
+
+                              {index === 0 && getDate() && (
+                                <span>
+                                  {formatDate(getDate())}
+                                </span>
+                              )}
+
+                              {active && (
+                                <span className="track-current-label">
+                                  Current stage
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Department and Current Status */}
+                    <aside className="track-assignment-card">
+                      <div className="track-assignment-icon">▦</div>
+                      <div>
+                        <span>Assigned Department</span>
+                        <strong>{getDepartment()}</strong>
+                      </div>
+
+                      <div className="track-current-status">
+                        <span>Current Status</span>
+                        <strong
+                          className={`track-status-badge status-${currentStatus.replace(
+                            /\s+/g,
+                            "-"
+                          )}`}
+                        >
+                          {complaint.status || "Pending"}
+                        </strong>
+                      </div>
+                    </aside>
+
+                  </div>
+                )}
+              </section>
+
+              {/* Action Buttons */}
+              <div className="track-actions">
+                <button
+                  className="track-secondary-btn"
+                  onClick={() => navigate("/my-reports")}
+                >
+                  ← Back to My Reports
+                </button>
+
+                <button
+                  className="track-primary-btn"
+                  onClick={() => navigate("/complaint")}
+                >
+                  + Report Another Issue
+                </button>
+              </div>
+            </>
+          )}
+        </div>
+      </main>
+    </div>
+  );
+}
+
+export default TrackComplaint;

@@ -1,0 +1,767 @@
+:root {
+  --cc-green: #104a35;
+  --cc-green-dark: #0b3d2b;
+  --cc-green-light: #e4f0e4;
+  --cc-cream: #f5f4e8;
+  --cc-border: #dfe6d1;
+  --cc-text: #123d32;
+  --cc-muted: #718378;
+}
+
+/* Original Reports Layout */
+
+.citizen-reports-layout {
+  display: flex;
+  min-height: 100vh;
+  background: var(--cc-cream);
+  color: var(--cc-text);
+  font-family: Arial, Helvetica, sans-serif;
+}
+
+/* Sidebar */
+
+.citizen-sidebar {
+  width: 258px;
+  flex: 0 0 258px;
+  background: linear-gradient(
+    180deg,
+    var(--cc-green),
+    var(--cc-green-dark)
+  );
+  color: #fff;
+  padding: 24px 12px 16px;
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+.citizen-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 12px 35px;
+}
+
+.citizen-brand-logo {
+  width: 43px;
+  height: 43px;
+  background: #f8f6e9;
+  color: var(--cc-green);
+  border-radius: 8px;
+  display: grid;
+  place-items: center;
+  font-weight: 800;
+  font-size: 15px;
+}
+
+.citizen-brand strong,
+.citizen-brand span,
+.citizen-profile strong,
+.citizen-profile span {
+  display: block;
+}
+
+.citizen-brand strong {
+  font-size: 17px;
+}
+
+.citizen-brand span {
+  color: #c3d9ca;
+  font-size: 12px;
+  margin-top: 4px;
+}
+
+.citizen-nav-label {
+  color: #a9c7b6;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.4px;
+  padding: 0 16px 12px;
+}
+
+.citizen-navigation {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.citizen-nav-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  padding: 14px 15px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #e8f2eb;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.2s ease;
+}
+
+.citizen-nav-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.citizen-nav-item.active {
+  background: #216b4b;
+  box-shadow: inset 4px 0 #e6bd38;
+  color: #fff;
+  font-weight: 700;
+}
+
+.citizen-nav-icon {
+  width: 20px;
+  text-align: center;
+  font-size: 21px;
+}
+
+.citizen-sidebar-bottom {
+  margin-top: auto;
+}
+
+.citizen-help {
+  margin: 25px 5px 18px;
+  padding: 15px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+}
+
+.citizen-help span {
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.citizen-help p {
+  color: #c3d9ca;
+  font-size: 12px;
+  line-height: 1.6;
+  margin-bottom: 0;
+}
+
+.logout-item {
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 0;
+  padding-top: 20px;
+}
+
+/* Main Content */
+
+.citizen-reports-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 100vh;
+}
+
+/* Topbar */
+
+.citizen-topbar {
+  min-height: 80px;
+  background: #fffef9;
+  border-bottom: 1px solid var(--cc-border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 16px 30px;
+  box-sizing: border-box;
+}
+
+.citizen-page-heading h1 {
+  margin: 0 0 6px;
+  font-size: 23px;
+}
+
+.citizen-page-heading p {
+  color: var(--cc-muted);
+  margin: 0;
+  font-size: 13px;
+}
+
+.citizen-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--cc-border);
+  border-radius: 30px;
+  padding: 7px 14px 7px 7px;
+  white-space: nowrap;
+}
+
+.citizen-avatar {
+  width: 36px;
+  height: 36px;
+  background: var(--cc-green);
+  color: white;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-weight: 700;
+}
+
+.citizen-profile strong {
+  font-size: 12px;
+}
+
+.citizen-profile span {
+  font-size: 11px;
+  color: var(--cc-muted);
+  margin-top: 3px;
+}
+
+/* Reports Content */
+
+.citizen-reports-content {
+  padding: 25px 28px;
+  max-width: 1700px;
+  margin: 0 auto;
+}
+
+.citizen-welcome {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 22px;
+}
+
+.citizen-eyebrow {
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.5px;
+  color: #66866d;
+}
+
+.citizen-welcome h2 {
+  font-size: 25px;
+  margin: 8px 0;
+}
+
+.citizen-welcome p {
+  color: var(--cc-muted);
+  font-size: 13px;
+  margin: 0;
+  line-height: 1.6;
+}
+
+.citizen-primary-btn {
+  flex-shrink: 0;
+  padding: 12px 18px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--cc-green);
+  color: white;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.citizen-primary-btn:hover {
+  background: #196445;
+}
+
+/* Statistics Cards */
+
+.citizen-stat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.citizen-stat-card {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: #fffef9;
+  padding: 22px 18px;
+  border: 1px solid var(--cc-border);
+  border-radius: 15px;
+  box-shadow: 0 3px 9px rgba(33, 60, 36, 0.04);
+}
+
+.citizen-stat-icon {
+  flex: 0 0 46px;
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  border-radius: 13px;
+  font-size: 25px;
+  font-weight: 700;
+}
+
+.total-icon {
+  background: #fff0c7;
+  color: #a97800;
+}
+
+.pending-icon {
+  background: #ffedcf;
+  color: #b77908;
+}
+
+.progress-icon {
+  background: #d9edf1;
+  color: #20798b;
+}
+
+.resolved-icon {
+  background: #d8f0dc;
+  color: #18834a;
+}
+
+.citizen-stat-card span,
+.citizen-stat-card small {
+  display: block;
+}
+
+.citizen-stat-card span {
+  color: var(--cc-muted);
+  font-size: 12px;
+}
+
+.citizen-stat-card strong {
+  display: block;
+  margin: 5px 0;
+  color: #103c2e;
+  font-size: 27px;
+}
+
+.citizen-stat-card small {
+  color: var(--cc-muted);
+  font-size: 11px;
+}
+
+/* Complaint History Panel */
+
+.citizen-reports-panel {
+  background: #fffef9;
+  border: 1px solid var(--cc-border);
+  border-radius: 15px;
+  padding: 22px 20px;
+  box-shadow: 0 3px 10px rgba(33, 60, 36, 0.035);
+}
+
+.citizen-panel-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 15px;
+  margin-bottom: 20px;
+}
+
+.citizen-panel-heading h2 {
+  font-size: 17px;
+  margin: 0 0 7px;
+}
+
+.citizen-panel-heading p {
+  color: var(--cc-muted);
+  font-size: 12px;
+  margin: 0;
+}
+
+.citizen-clear-btn {
+  border: 0;
+  background: transparent;
+  color: #39806a;
+  cursor: pointer;
+  font-size: 12px;
+}
+
+/* Search and Filters */
+
+.citizen-filter-row {
+  display: flex;
+  gap: 15px;
+  align-items: flex-end;
+  margin-bottom: 14px;
+}
+
+.citizen-search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  min-width: 0;
+  border: 1px solid var(--cc-border);
+  border-radius: 9px;
+  background: #fff;
+}
+
+.citizen-search span {
+  font-size: 23px;
+  color: #6f8b7c;
+}
+
+.citizen-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 13px 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  font: inherit;
+  font-size: 13px;
+}
+
+.citizen-status-filter {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  width: 190px;
+}
+
+.citizen-status-filter > span {
+  font-size: 11px;
+  color: #62776a;
+}
+
+.citizen-status-filter select {
+  width: 100%;
+  padding: 12px;
+  border: 1px solid var(--cc-border);
+  border-radius: 9px;
+  background: #fff;
+  color: var(--cc-text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.citizen-result-count {
+  margin-bottom: 12px;
+  color: var(--cc-muted);
+  font-size: 12px;
+}
+
+/* Reports Table */
+
+.citizen-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--cc-border);
+  border-radius: 10px;
+}
+
+.citizen-reports-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-size: 12px;
+}
+
+.citizen-reports-table th {
+  padding: 15px 13px;
+  background: #eef2e1;
+  color: #526b5b;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.citizen-reports-table td {
+  padding: 16px 13px;
+  border-bottom: 1px solid #e8ecdf;
+  vertical-align: middle;
+}
+
+.citizen-reports-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.citizen-reports-table tbody tr:hover {
+  background: #f8f9f0;
+}
+
+.citizen-complaint-id {
+  color: #126442;
+  white-space: nowrap;
+}
+
+.citizen-table-subtitle {
+  display: block;
+  margin-top: 5px;
+  color: var(--cc-muted);
+  max-width: 260px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+/* Status Badges */
+
+.citizen-status-badge {
+  display: inline-block;
+  padding: 6px 10px;
+  border-radius: 20px;
+  background: #e8ece7;
+  color: #47574c;
+  white-space: nowrap;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.status-pending,
+.status-submitted {
+  background: #fff0cd;
+  color: #916200;
+}
+
+.status-in-progress,
+.status-assigned {
+  background: #d9edf2;
+  color: #176d82;
+}
+
+.status-resolved {
+  background: #d8f0dc;
+  color: #167342;
+}
+
+.status-rejected {
+  background: #ffdfdb;
+  color: #a53229;
+}
+
+/* View Button */
+
+.citizen-view-btn {
+  padding: 8px 11px;
+  border: 1px solid #c7dcc8;
+  border-radius: 7px;
+  background: #f0f7ed;
+  color: #176943;
+  font: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.citizen-view-btn:hover {
+  background: #e0efdc;
+}
+
+/* Loading, Empty and Error Messages */
+
+.citizen-message,
+.citizen-empty {
+  padding: 40px 15px;
+  text-align: center;
+  color: var(--cc-muted);
+}
+
+.citizen-empty h3 {
+  color: var(--cc-text);
+}
+
+.citizen-empty p {
+  font-size: 13px;
+  margin-bottom: 20px;
+}
+
+.citizen-empty-icon {
+  font-size: 38px;
+  color: #7a9c84;
+}
+
+.citizen-error {
+  color: #a53229;
+}
+
+.citizen-error button {
+  padding: 9px 14px;
+  border: 1px solid #c7dcc8;
+  border-radius: 7px;
+  background: white;
+  cursor: pointer;
+}
+
+/* Footer */
+
+.citizen-footer {
+  padding: 22px 5px 5px;
+  text-align: center;
+  color: var(--cc-muted);
+  font-size: 11px;
+}
+
+/* Mobile Menu */
+
+.citizen-menu-toggle,
+.citizen-sidebar-overlay {
+  display: none;
+}
+
+/* Tablet Responsive */
+
+@media (max-width: 1100px) {
+  .citizen-sidebar {
+    width: 225px;
+    flex-basis: 225px;
+  }
+
+  .citizen-reports-content {
+    padding: 20px;
+  }
+
+  .citizen-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .citizen-stat-card {
+    padding: 18px;
+  }
+}
+
+/* Mobile Responsive */
+
+@media (max-width: 760px) {
+  .citizen-sidebar {
+    position: fixed;
+    z-index: 30;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    width: 265px;
+    min-height: 100vh;
+    transform: translateX(-100%);
+    transition: transform 0.25s ease;
+  }
+
+  .citizen-sidebar.sidebar-open {
+    transform: translateX(0);
+  }
+
+  .citizen-sidebar-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 20;
+    border: 0;
+    background: rgba(0, 0, 0, 0.35);
+  }
+
+  .citizen-topbar {
+    padding: 15px;
+    gap: 12px;
+  }
+
+  .citizen-menu-toggle {
+    display: block;
+    border: 0;
+    background: transparent;
+    font-size: 23px;
+    cursor: pointer;
+  }
+
+  .citizen-page-heading {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .citizen-page-heading h1 {
+    font-size: 19px;
+  }
+
+  .citizen-page-heading p {
+    font-size: 11px;
+    line-height: 1.5;
+  }
+
+  .citizen-profile {
+    padding: 5px;
+  }
+
+  .citizen-profile > div:last-child {
+    display: none;
+  }
+
+  .citizen-reports-content {
+    padding: 18px 12px;
+  }
+
+  .citizen-welcome {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .citizen-stat-grid {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+
+  .citizen-stat-card {
+    padding: 14px 10px;
+    gap: 9px;
+  }
+
+  .citizen-stat-icon {
+    flex-basis: 36px;
+    width: 36px;
+    height: 36px;
+    font-size: 20px;
+  }
+
+  .citizen-stat-card strong {
+    font-size: 23px;
+  }
+
+  .citizen-stat-card span {
+    font-size: 11px;
+  }
+
+  .citizen-stat-card small {
+    font-size: 10px;
+  }
+
+  .citizen-reports-panel {
+    padding: 16px 12px;
+  }
+
+  .citizen-filter-row {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .citizen-status-filter {
+    width: 100%;
+  }
+}
+
+/* =========================================
+   SHARED DASHBOARD SIDEBAR LAYOUT
+   ========================================= */
+
+.dashboard-layout {
+  display: flex;
+  min-height: 100vh;
+  width: 100%;
+  background: var(--cc-cream);
+  color: var(--cc-text);
+  font-family: Arial, Helvetica, sans-serif;
+  box-sizing: border-box;
+}
+
+/* Main content starts immediately after the sidebar */
+
+.dashboard-layout .citizen-reports-main {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  min-height: 100vh;
+  margin-left: 0;
+  box-sizing: border-box;
+}
+
+/* Mobile layout */
+
+@media (max-width: 760px) {
+  .dashboard-layout .citizen-reports-main {
+    width: 100%;
+    margin-left: 0;
+  }
+}
