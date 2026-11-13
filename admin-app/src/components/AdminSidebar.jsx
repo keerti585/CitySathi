@@ -1,4 +1,4 @@
-import "../pages/AdministratorDashboard.css";
+import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { endAdminSession, markAdminSessionStarted } from "../data/settingsStore";

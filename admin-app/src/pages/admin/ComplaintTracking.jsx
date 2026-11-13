@@ -1,4 +1,4 @@
-import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
+﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./ComplaintTracking.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -15,34 +15,34 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ComplaintDetailsModal from "../components/ComplaintDetailsModal";
-import ModalShell from "../components/ModalShell";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
+import ModalShell from "../../components/ModalShell";
 import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
   TYPE_META,
   priorityClass,
   statusClass,
-} from "../data/complaintsData";
-import { DEPARTMENTS } from "../data/officersData";
-import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../data/departmentsData";
+} from "../../data/complaintsData";
+import { DEPARTMENTS } from "../../data/officersData";
+import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
 import {
   assignOfficer,
   changeStatus,
   getAllowedNextStatuses,
   getEligibleOfficers,
   useComplaintStore,
-} from "../data/complaintStore";
-import { getSettings } from "../data/settingsStore";
+} from "../../data/complaintStore";
+import { getSettings } from "../../data/settingsStore";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
-const DASH = "—";
+const DASH = "â€”";
 
 /* Builds [1, "start-ellipsis", 4, 5, 6, "end-ellipsis", 25] style lists. */
 function getPageItems(current, total) {
@@ -208,8 +208,8 @@ function AssignModal({ row, officers, onSubmit, onClose }) {
               <option value="">Select an officer</option>
               {eligible.map((officer) => (
                 <option key={officer.id} value={officer.id}>
-                  {officer.name} ({officer.id}) · {officer.assignedIds.length} open
-                  {current && current.id === officer.id ? " · current" : ""}
+                  {officer.name} ({officer.id}) Â· {officer.assignedIds.length} open
+                  {current && current.id === officer.id ? " Â· current" : ""}
                 </option>
               ))}
             </select>
@@ -321,7 +321,7 @@ function StatusModal({ row, onSubmit, onClose }) {
             </p>
           ) : (
             <p className="ct-hint" id="ct-status-hint">
-              Workflow: Pending → In Progress → Resolved. A resolved complaint can be reopened as Pending.
+              Workflow: Pending â†’ In Progress â†’ Resolved. A resolved complaint can be reopened as Pending.
             </p>
           )}
         </div>
@@ -575,7 +575,7 @@ function ComplaintTracking() {
             <StatCard
               label="Unassigned Complaints"
               value={stats.unassigned}
-              note={`${stats.unassignedOpen} open · ${stats.unassigned - stats.unassignedOpen} resolved with no officer on record`}
+              note={`${stats.unassignedOpen} open Â· ${stats.unassigned - stats.unassignedOpen} resolved with no officer on record`}
               icon={UserX}
               tone="gold"
             />
@@ -693,7 +693,7 @@ function ComplaintTracking() {
               <p className="ct-summary" role="status" aria-live="polite">
                 {filteredRows.length === 0
                   ? "No complaints found"
-                  : `Showing ${firstShown}–${lastShown} of ${filteredRows.length} complaints${
+                  : `Showing ${firstShown}â€“${lastShown} of ${filteredRows.length} complaints${
                       filtersActive ? " (filtered)" : ""
                     }`}
               </p>
@@ -705,7 +705,7 @@ function ComplaintTracking() {
                 <h3>No complaints found</h3>
                 <p>
                   {searchText.trim() !== ""
-                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
+                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No complaints match the selected filters."}{" "}
                   Try a different search or clear the filters.
                 </p>
@@ -863,7 +863,7 @@ function ComplaintTracking() {
                           </li>
                         ) : (
                           <li key={item} className="ct-ellipsis" aria-hidden="true">
-                            …
+                            â€¦
                           </li>
                         )
                       )}

@@ -1,4 +1,4 @@
-import "../pages/AdministratorDashboard.css";
+import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Menu } from "lucide-react";

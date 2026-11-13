@@ -1,4 +1,4 @@
-import "../pages/AdministratorDashboard.css";
+import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useRef } from "react";
 
 const FOCUSABLE =

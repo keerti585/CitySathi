@@ -1,4 +1,4 @@
-import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
+﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./AIAssignments.css";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -12,12 +12,12 @@ import {
   Users,
   X,
 } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ModalShell from "../components/ModalShell";
-import { assignOfficer, useComplaintStore } from "../data/complaintStore";
-import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../data/complaintsData";
-import { PRIORITY_RANK, buildWorkloads, recommend } from "../utils/assignmentEngine";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ModalShell from "../../components/ModalShell";
+import { assignOfficer, useComplaintStore } from "../../data/complaintStore";
+import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../../data/complaintsData";
+import { PRIORITY_RANK, buildWorkloads, recommend } from "../../utils/assignmentEngine";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -201,7 +201,7 @@ function RecommendationModal({ row, onClose, onAssigned }) {
             <div className="ai-suggested-name">
               <strong>{suggested.officer.name}</strong>
               <span className="ai-muted">
-                {suggested.officer.id} · {suggested.officer.department}
+                {suggested.officer.id} Â· {suggested.officer.department}
               </span>
             </div>
             <dl className="ai-workload">
@@ -762,7 +762,7 @@ function AIAssignments() {
             <p className="ai-summary" role="status" aria-live="polite">
               {filteredRows.length === 0
                 ? "No complaints found"
-                : `Showing ${firstShown}–${lastShown} of ${filteredRows.length} complaints${
+                : `Showing ${firstShown}â€“${lastShown} of ${filteredRows.length} complaints${
                     filtersActive ? " (filtered)" : ""
                   }. Complaints needing attention are listed first.`}
             </p>
@@ -773,7 +773,7 @@ function AIAssignments() {
                 <h3>No complaints found</h3>
                 <p>
                   {searchText.trim() !== ""
-                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
+                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No complaints match the selected filters."}{" "}
                   {assignmentFilter !== "All" && needsAction === 0
                     ? "All open complaints currently have an eligible officer. "
@@ -879,7 +879,7 @@ function AIAssignments() {
                         </li>
                       ) : (
                         <li key={item} className="ai-ellipsis" aria-hidden="true">
-                          …
+                          â€¦
                         </li>
                       )
                     )}

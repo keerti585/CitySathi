@@ -1,4 +1,4 @@
-import "../pages/AdministratorDashboard.css";
+import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { TYPE_META, statusClass, priorityClass } from "../data/complaintsData";

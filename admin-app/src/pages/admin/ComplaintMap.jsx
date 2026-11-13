@@ -1,15 +1,15 @@
-import "leaflet/dist/leaflet.css";
+﻿import "leaflet/dist/leaflet.css";
 import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges */
 import "./ComplaintMap.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { ClipboardList, Flag, Maximize2, MapPin, Search, X } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import { useComplaintStore } from "../data/complaintStore";
-import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../data/complaintsData";
-import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../data/departmentsData";
-import { getComplaintLocation } from "../utils/complaintLocation";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import { useComplaintStore } from "../../data/complaintStore";
+import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../../data/complaintsData";
+import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
+import { getComplaintLocation } from "../../utils/complaintLocation";
 
 /* ------------------------------------------------------------------ */
 /* Map configuration                                                   */
@@ -814,7 +814,7 @@ function ComplaintMap() {
                         <span className="cm-list-desc">{record.complaint.description}</span>
                         <span className="cm-list-meta">
                           {record.department}
-                          {record.complaint.location ? ` · ${record.complaint.location}` : ""}
+                          {record.complaint.location ? ` Â· ${record.complaint.location}` : ""}
                         </span>
                         <span className="cm-list-problem">{locationProblemText(record.locationProblem)}</span>
                       </button>

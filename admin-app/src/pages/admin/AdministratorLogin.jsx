@@ -1,4 +1,4 @@
-import { useState } from "react";
+﻿import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -230,7 +230,7 @@ function AdministratorLogin() {
           </button>
 
           <footer className="admin-login-footer">
-            CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
+            CivicConnect <span>â€¢</span> Safe Cities <span>â€¢</span> Stronger
             Communities
           </footer>
         </section>

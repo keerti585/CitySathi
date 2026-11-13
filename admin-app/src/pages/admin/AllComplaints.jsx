@@ -1,10 +1,10 @@
-import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, badges, modal */
+﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, badges, modal */
 import "./AllComplaints.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Eye, Search } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ComplaintDetailsModal from "../components/ComplaintDetailsModal";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
   CATEGORY_COUNTS,
   PRIORITY_OPTIONS,
@@ -12,9 +12,9 @@ import {
   TYPE_META,
   priorityClass,
   statusClass,
-} from "../data/complaintsData";
-import { useComplaints, useUrgentComplaints } from "../data/complaintStore";
-import { getSettings } from "../data/settingsStore";
+} from "../../data/complaintsData";
+import { useComplaints, useUrgentComplaints } from "../../data/complaintStore";
+import { getSettings } from "../../data/settingsStore";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
 
@@ -243,7 +243,7 @@ function AllComplaints() {
               <p className="ac-summary" role="status" aria-live="polite">
                 {filteredComplaints.length === 0
                   ? "No complaints found"
-                  : `Showing ${firstShown}–${lastShown} of ${filteredComplaints.length} complaints${
+                  : `Showing ${firstShown}â€“${lastShown} of ${filteredComplaints.length} complaints${
                       filtersActive ? " (filtered)" : ""
                     }`}
               </p>
@@ -255,7 +255,7 @@ function AllComplaints() {
                 <h3>No complaints found</h3>
                 <p>
                   {searchText.trim() !== ""
-                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
+                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No complaints match the selected filters."}{" "}
                   Try a different search or clear the filters.
                 </p>
@@ -364,7 +364,7 @@ function AllComplaints() {
                           </li>
                         ) : (
                           <li key={item} className="ac-ellipsis" aria-hidden="true">
-                            …
+                            â€¦
                           </li>
                         )
                       )}

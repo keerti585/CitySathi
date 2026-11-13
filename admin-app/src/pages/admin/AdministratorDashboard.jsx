@@ -1,10 +1,10 @@
-import "./AdministratorDashboard.css";
+﻿import "./AdministratorDashboard.css";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, FileText, Clock, Loader, CheckCircle2, MapPin, Eye } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ComplaintDetailsModal from "../components/ComplaintDetailsModal";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
   CATEGORY_COUNTS,
   TYPE_META,
@@ -12,8 +12,8 @@ import {
   HOTSPOT_POSITIONS,
   statusClass,
   priorityClass,
-} from "../data/complaintsData";
-import { useComplaints, useUrgentComplaints } from "../data/complaintStore";
+} from "../../data/complaintsData";
+import { useComplaints, useUrgentComplaints } from "../../data/complaintStore";
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
@@ -206,7 +206,7 @@ function AdministratorDashboard() {
       {/* ---------------- Main ---------------- */}
       <div className="ad-main">
         <AdminHeader
-          title="Welcome, Administrator 👋"
+          title="Welcome, Administrator ðŸ‘‹"
           subtitle="Here's what's happening in your city today."
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}

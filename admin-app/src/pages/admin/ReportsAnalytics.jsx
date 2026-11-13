@@ -1,13 +1,13 @@
-import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, stat cards, badges, buttons */
+﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, stat cards, badges, buttons */
 import "./ReportsAnalytics.css";
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BadgeCheck, Ban, ClipboardList, Clock, Download, Percent } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ComplaintDetailsModal from "../components/ComplaintDetailsModal";
-import { TYPE_META } from "../data/complaintsData";
-import { useComplaints, useUrgentComplaints } from "../data/complaintStore";
-import { INITIAL_DEPARTMENTS, getComplaintDepartment } from "../data/departmentsData";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
+import { TYPE_META } from "../../data/complaintsData";
+import { useComplaints, useUrgentComplaints } from "../../data/complaintStore";
+import { INITIAL_DEPARTMENTS, getComplaintDepartment } from "../../data/departmentsData";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -241,7 +241,7 @@ function buildMonthlyTrend(records) {
 }
 
 function formatPercent(value) {
-  return value === null || value === undefined ? "—" : `${value.toFixed(1)}%`;
+  return value === null || value === undefined ? "â€”" : `${value.toFixed(1)}%`;
 }
 
 function plural(count, singular, pluralForm) {
@@ -297,7 +297,7 @@ function buildCsv(rows) {
     ]),
   ].map((cells) => cells.map(csvCell).join(","));
   /* BOM so Excel reads UTF-8 correctly; CRLF line endings per RFC 4180. */
-  return `﻿${lines.join("\r\n")}\r\n`;
+  return `ï»¿${lines.join("\r\n")}\r\n`;
 }
 
 function slugify(text) {
@@ -666,7 +666,7 @@ function ReportsAnalytics() {
             <StatCard
               label="Resolution Rate"
               value={formatPercent(summary.rate)}
-              note="Resolved ÷ total complaints"
+              note="Resolved Ã· total complaints"
               icon={Percent}
               tone="green"
             />

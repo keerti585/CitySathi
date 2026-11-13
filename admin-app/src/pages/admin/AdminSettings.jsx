@@ -1,12 +1,12 @@
-import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, buttons, modal */
+﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, buttons, modal */
 import "./AdminSettings.css";
 import { useEffect, useState } from "react";
 import { Bell, Eye, EyeOff, Info, LayoutDashboard, ShieldCheck, User, X } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ComplaintDetailsModal from "../components/ComplaintDetailsModal";
-import ModalShell from "../components/ModalShell";
-import { useUrgentComplaints } from "../data/complaintStore";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
+import ModalShell from "../../components/ModalShell";
+import { useUrgentComplaints } from "../../data/complaintStore";
 import {
   ADMIN_ROLE,
   LANDING_OPTIONS,
@@ -21,7 +21,7 @@ import {
   resetSection,
   saveSection,
   useSettings,
-} from "../data/settingsStore";
+} from "../../data/settingsStore";
 
 /* ------------------------------------------------------------------ */
 /* Constants and helpers                                               */
@@ -500,7 +500,7 @@ function SecuritySection() {
               const ok = rule.test(values.next);
               return (
                 <li key={rule.id} className={ok ? "st-rule st-rule-ok" : "st-rule"}>
-                  <span aria-hidden="true">{ok ? "✓" : "•"}</span> {rule.label}
+                  <span aria-hidden="true">{ok ? "âœ“" : "â€¢"}</span> {rule.label}
                   <span className="st-sr-only">{ok ? " (met)" : " (not met)"}</span>
                 </li>
               );

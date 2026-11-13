@@ -1,18 +1,18 @@
-import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
+﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./DepartmentManagement.css";
 import { useEffect, useMemo, useState } from "react";
 import { Building2, ClipboardList, Eye, Pencil, Plus, Power, Search, Users, X } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ComplaintDetailsModal from "../components/ComplaintDetailsModal";
-import ModalShell from "../components/ModalShell";
-import { statusClass } from "../data/complaintsData";
-import { useComplaints, useOfficers, useUrgentComplaints } from "../data/complaintStore";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
+import ModalShell from "../../components/ModalShell";
+import { statusClass } from "../../data/complaintsData";
+import { useComplaints, useOfficers, useUrgentComplaints } from "../../data/complaintStore";
 import {
   INITIAL_DEPARTMENTS,
   buildDepartmentMetrics,
   getNextDepartmentId,
-} from "../data/departmentsData";
+} from "../../data/departmentsData";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -288,8 +288,8 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
 
         {renamed && (
           <p className="dm-form-note">
-            Officers and complaints stay linked to this department through its original data name “
-            {department.dataKey}”. In this demo, the Officer Management page keeps showing that name.
+            Officers and complaints stay linked to this department through its original data name â€œ
+            {department.dataKey}â€. In this demo, the Officer Management page keeps showing that name.
           </p>
         )}
 
@@ -410,7 +410,7 @@ function DepartmentDetailsModal({ department, metrics, onClose, onEdit, onToggle
                 <li key={complaint.id}>
                   <strong>{complaint.id}</strong>
                   <span className="dm-list-text">
-                    {complaint.type} · {complaint.location}
+                    {complaint.type} Â· {complaint.location}
                   </span>
                   <span className={statusClass(complaint.status)}>{complaint.status}</span>
                 </li>
@@ -788,7 +788,7 @@ function DepartmentManagement() {
                 <h3>No departments found</h3>
                 <p>
                   {searchText.trim() !== ""
-                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
+                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No departments match the selected status."}{" "}
                   Try a different search or clear the filters.
                 </p>
@@ -827,7 +827,7 @@ function DepartmentManagement() {
                             <strong>{entry.officers.length}</strong>
                             <span>
                               {entry.officers.length === 1 ? "officer" : "officers"}
-                              {entry.officers.length > 0 && ` · ${entry.activeOfficers} active`}
+                              {entry.officers.length > 0 && ` Â· ${entry.activeOfficers} active`}
                             </span>
                           </p>
                           <p className="dm-metric">

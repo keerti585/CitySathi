@@ -1,4 +1,4 @@
-import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
+﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./OfficerManagement.css";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -16,18 +16,18 @@ import {
   UserX,
   X,
 } from "lucide-react";
-import AdminSidebar from "../components/AdminSidebar";
-import AdminHeader from "../components/AdminHeader";
-import ComplaintDetailsModal from "../components/ComplaintDetailsModal";
-import ModalShell from "../components/ModalShell";
-import { statusClass } from "../data/complaintsData";
+import AdminSidebar from "../../components/AdminSidebar";
+import AdminHeader from "../../components/AdminHeader";
+import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
+import ModalShell from "../../components/ModalShell";
+import { statusClass } from "../../data/complaintsData";
 import {
   setOfficers as setSharedOfficers,
   useComplaints,
   useOfficers,
   useUrgentComplaints,
-} from "../data/complaintStore";
-import { DEPARTMENTS, formatJoinDate, getNextOfficerId } from "../data/officersData";
+} from "../../data/complaintStore";
+import { DEPARTMENTS, formatJoinDate, getNextOfficerId } from "../../data/officersData";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -430,7 +430,7 @@ function OfficerDetailsModal({ officer, onClose, onEdit, onToggleStatus }) {
                 <li key={complaint.id}>
                   <strong>{complaint.id}</strong>
                   <span className="om-assigned-text">
-                    {complaint.type} · {complaint.location}
+                    {complaint.type} Â· {complaint.location}
                   </span>
                   <span className={statusClass(complaint.status)}>{complaint.status}</span>
                 </li>
@@ -796,7 +796,7 @@ function OfficerManagement() {
                 <h3>No officers found</h3>
                 <p>
                   {searchText.trim() !== ""
-                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
+                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No officers match the selected filters."}{" "}
                   Try a different search or clear the filters.
                 </p>
