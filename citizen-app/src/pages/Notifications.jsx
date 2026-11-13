@@ -1,6 +1,7 @@
 
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
+
 import {
   Bell,
   CheckCircle,
@@ -14,7 +15,6 @@ import {
   Inbox
 } from "lucide-react";
 
-import Sidebar from "../components/Sidebar";
 import "./Notifications.css";
 
 function Notifications() {
@@ -127,22 +127,22 @@ function Notifications() {
   const getIcon = (type) => {
     switch (type) {
       case "resolved":
-        return <CheckCircle />;
+        return <CheckCircle size={22} />;
 
       case "assigned":
-        return <UserCheck />;
+        return <UserCheck size={22} />;
 
       case "submitted":
-        return <FileCheck />;
+        return <FileCheck size={22} />;
 
       case "progress":
-        return <Clock />;
+        return <Clock size={22} />;
 
       case "received":
-        return <Bell />;
+        return <Bell size={22} />;
 
       default:
-        return <AlertCircle />;
+        return <AlertCircle size={22} />;
     }
   };
 
@@ -151,168 +151,192 @@ function Notifications() {
     markAsRead(notification.id);
 
     navigate("/track-complaint", {
-      state: { complaintId: notification.complaintId }
+      state: {
+        complaintId: notification.complaintId
+      }
     });
   };
 
   return (
-    <div className="dashboard-layout">
+    <main className="notifications-page">
 
-      {/* Existing Dashboard Sidebar */}
-      <Sidebar />
+      {/* Page Header */}
+      <div className="notification-header">
+        <div>
+          <h1>Notifications</h1>
+          <p>
+            Stay updated on your complaints and their progress.
+          </p>
+        </div>
 
-      {/* Notification Main Content */}
-      <main className="notifications-page">
+        <button
+          className="mark-all-btn"
+          onClick={markAllAsRead}
+          disabled={unreadCount === 0}
+        >
+          <Check size={17} />
+          Mark all as read
+        </button>
+      </div>
 
-        {/* Page Header */}
-        <div className="notification-header">
-          <div>
-            <h1>Notifications</h1>
+      {/* Notification Statistics */}
+      <div className="notification-stats">
+
+        <div className="stat-card">
+          <span>Total Notifications</span>
+          <h2>{notifications.length}</h2>
+        </div>
+
+        <div className="stat-card">
+          <span>Unread Notifications</span>
+          <h2>{unreadCount}</h2>
+        </div>
+
+        <div className="stat-card">
+          <span>Read Notifications</span>
+          <h2>{notifications.length - unreadCount}</h2>
+        </div>
+
+      </div>
+
+      {/* Filter Buttons */}
+      <div className="notification-filters">
+
+        {["All", "Unread", "Read"].map((filter) => (
+          <button
+            key={filter}
+            className={
+              activeFilter === filter
+                ? "filter-btn active"
+                : "filter-btn"
+            }
+            onClick={() => setActiveFilter(filter)}
+          >
+            {filter}
+
+            {filter === "Unread" && (
+              <span className="filter-count">
+                {unreadCount}
+              </span>
+            )}
+          </button>
+        ))}
+
+      </div>
+
+      {/* Notification List */}
+      <div className="notification-list">
+
+        {filteredNotifications.length === 0 ? (
+
+          <div className="empty-notifications">
+            <Inbox size={48} />
+
+            <h3>No notifications found</h3>
+
             <p>
-              Stay updated on your complaints and their progress.
+              {activeFilter === "Unread"
+                ? "You have no unread notifications."
+                : activeFilter === "Read"
+                ? "You have no read notifications."
+                : "You're all caught up! No notifications yet."}
             </p>
           </div>
 
-          <button
-            className="mark-all-btn"
-            onClick={markAllAsRead}
-            disabled={unreadCount === 0}
-          >
-            <Check size={17} />
-            Mark all as read
-          </button>
-        </div>
+        ) : (
 
-        {/* Notification Statistics */}
-        <div className="notification-stats">
-          <div className="stat-card">
-            <span>Total Notifications</span>
-            <h2>{notifications.length}</h2>
-          </div>
+          filteredNotifications.map((notification) => (
 
-          <div className="stat-card">
-            <span>Unread Notifications</span>
-            <h2>{unreadCount}</h2>
-          </div>
-
-          <div className="stat-card">
-            <span>Read Notifications</span>
-            <h2>{notifications.length - unreadCount}</h2>
-          </div>
-        </div>
-
-        {/* Filter Buttons */}
-        <div className="notification-filters">
-          {["All", "Unread", "Read"].map((filter) => (
-            <button
-              key={filter}
-              className={
-                activeFilter === filter
-                  ? "filter-btn active"
-                  : "filter-btn"
-              }
-              onClick={() => setActiveFilter(filter)}
+            <div
+              className={`notification-card ${
+                !notification.isRead ? "unread" : ""
+              }`}
+              key={notification.id}
             >
-              {filter}
 
-              {filter === "Unread" && (
-                <span className="filter-count">{unreadCount}</span>
-              )}
-            </button>
-          ))}
-        </div>
-
-        {/* Notification List */}
-        <div className="notification-list">
-
-          {filteredNotifications.length === 0 ? (
-            <div className="empty-notifications">
-              <Inbox size={48} />
-              <h3>No notifications found</h3>
-              <p>
-                {activeFilter === "Unread"
-                  ? "You have no unread notifications."
-                  : activeFilter === "Read"
-                  ? "You have no read notifications."
-                  : "You're all caught up! No notifications yet."}
-              </p>
-            </div>
-          ) : (
-            filteredNotifications.map((notification) => (
+              {/* Notification Icon */}
               <div
-                className={`notification-card ${
-                  !notification.isRead ? "unread" : ""
-                }`}
-                key={notification.id}
+                className={`notification-icon ${notification.type}`}
               >
+                {getIcon(notification.type)}
+              </div>
 
-                {/* Icon */}
-                <div className={`notification-icon ${notification.type}`}>
-                  {getIcon(notification.type)}
+              {/* Notification Details */}
+              <div className="notification-content">
+
+                <div className="notification-title-row">
+
+                  <h3>{notification.title}</h3>
+
+                  {!notification.isRead && (
+                    <span className="unread-label">
+                      New
+                    </span>
+                  )}
+
                 </div>
 
-                {/* Notification Details */}
-                <div className="notification-content">
+                <p>{notification.message}</p>
 
-                  <div className="notification-title-row">
-                    <h3>{notification.title}</h3>
+                {/* Notification Metadata */}
+                <div className="notification-meta">
 
-                    {!notification.isRead && (
-                      <span className="unread-label">New</span>
-                    )}
-                  </div>
+                  <span>
+                    Complaint ID: {notification.complaintId}
+                  </span>
 
-                  <p>{notification.message}</p>
+                  <span className="notification-time">
+                    <Clock size={13} />
+                    {notification.time}
+                  </span>
 
-                  <div className="notification-meta">
-                    <span>
-                      Complaint ID: {notification.complaintId}
-                    </span>
+                </div>
 
-                    <span className="notification-time">
-                      <Clock size={13} />
-                      {notification.time}
-                    </span>
-                  </div>
+                {/* Notification Actions */}
+                <div className="notification-actions">
 
-                  <div className="notification-actions">
+                  <button
+                    className="view-btn"
+                    onClick={() => viewComplaint(notification)}
+                  >
+                    View Complaint
+                    <ArrowRight size={15} />
+                  </button>
 
+                  {!notification.isRead && (
                     <button
-                      className="view-btn"
-                      onClick={() => viewComplaint(notification)}
+                      className="read-btn"
+                      onClick={() =>
+                        markAsRead(notification.id)
+                      }
                     >
-                      View Complaint
-                      <ArrowRight size={15} />
+                      Mark as read
                     </button>
+                  )}
 
-                    {!notification.isRead && (
-                      <button
-                        className="read-btn"
-                        onClick={() => markAsRead(notification.id)}
-                      >
-                        Mark as read
-                      </button>
-                    )}
+                  <button
+                    className="delete-btn"
+                    onClick={() =>
+                      deleteNotification(notification.id)
+                    }
+                    title="Delete notification"
+                  >
+                    <Trash2 size={16} />
+                  </button>
 
-                    <button
-                      className="delete-btn"
-                      onClick={() => deleteNotification(notification.id)}
-                      title="Delete notification"
-                    >
-                      <Trash2 size={16} />
-                    </button>
-
-                  </div>
                 </div>
 
               </div>
-            ))
-          )}
 
-        </div>
+            </div>
 
-      </main>
-    </div>
+          ))
+
+        )}
+
+      </div>
+
+    </main>
   );
 }
 

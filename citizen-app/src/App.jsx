@@ -12,13 +12,15 @@ import Register from "./pages/Register";
 import Dashboard from "./pages/Dashboard";
 import Complaint from "./pages/Complaint";
 import MyReports from "./pages/MyReports";
-import TrackComplaint from "./pages/TrackComplaint";
 import Profile from "./pages/Profile";
+
+import CitizenLayout from "./components/CitizenLayout";
 
 function App() {
   return (
     <BrowserRouter>
       <Routes>
+
         {/* Default route */}
         <Route
           path="/"
@@ -26,48 +28,31 @@ function App() {
         />
 
         {/* Authentication */}
-        <Route
-          path="/login"
-          element={<Login />}
-        />
+        <Route path="/login" element={<Login />} />
+        <Route path="/register" element={<Register />} />
 
-        <Route
-          path="/register"
-          element={<Register />}
-        />
+        {/* Shared Citizen Layout */}
+        <Route element={<CitizenLayout />}>
 
-        {/* Citizen Dashboard */}
-        <Route
-          path="/dashboard"
-          element={<Dashboard />}
-        />
+          <Route path="/dashboard" element={<Dashboard />} />
 
-        {/* Submit Complaint */}
-        <Route
-          path="/complaint"
-          element={<Complaint />}
-        />
+          <Route path="/complaint" element={<Complaint />} />
 
-        {/* Citizen My Reports */}
-        <Route
-          path="/my-reports"
-          element={<MyReports />}
-        />
+          <Route path="/my-reports" element={<MyReports />} />
+
+         
+          <Route path="/notifications" element={<Notifications />} />
+
+          <Route path="/profile" element={<Profile />} />
+
+        </Route>
 
         {/* Unknown routes */}
         <Route
           path="*"
           element={<Navigate to="/dashboard" replace />}
         />
-        <Route
-          path="/track-complaint"
-          element={<TrackComplaint />}
-        />
-        <Route
-          path="/notifications"
-          element={<Notifications />}
-        />
-        <Route path="/profile" element={<Profile />} />
+
       </Routes>
     </BrowserRouter>
   );

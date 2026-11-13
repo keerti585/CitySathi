@@ -1,7 +1,6 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import Sidebar from "../components/Sidebar";
 import "./MyReports.css";
 
 const API_URL = "http://127.0.0.1:8000";
@@ -167,301 +166,295 @@ function MyReports() {
     );
   }
 
+  // Retry loading reports
+  function retryLoading() {
+    const controller = new AbortController();
+    loadReports(controller.signal);
+  }
+
   return (
-    <div className="dashboard-layout">
+    <div className="citizen-reports-main">
 
-      {/* Reusable Dashboard Sidebar */}
-      <Sidebar />
+      {/* Page Header */}
+      <header className="citizen-topbar">
+        <div className="citizen-page-heading">
+          <h1>My Reports</h1>
+          <p>
+            Track your complaints and stay updated on their progress.
+          </p>
+        </div>
 
-      {/* Main Page Content */}
-      <main className="citizen-reports-main">
+        <div className="citizen-profile">
+          <div className="citizen-avatar">C</div>
+          <div>
+            <strong>Citizen Portal</strong>
+            <span>My Account</span>
+          </div>
+        </div>
+      </header>
 
-        {/* Page Header */}
-        <header className="citizen-topbar">
-          <div className="citizen-page-heading">
-            <h1>My Reports</h1>
+      <div className="citizen-reports-content">
+
+        {/* Welcome Section */}
+        <section className="citizen-welcome">
+          <div>
+            <span className="citizen-eyebrow">
+              CITIZEN SERVICES
+            </span>
+
+            <h2>Your voice matters.</h2>
+
             <p>
-              Track your complaints and stay updated on their progress.
+              View your submitted issues and follow their progress
+              in one place.
             </p>
           </div>
 
-          <div className="citizen-profile">
-            <div className="citizen-avatar">C</div>
-            <div>
-              <strong>Citizen Portal</strong>
-              <span>My Account</span>
+          <button
+            className="citizen-primary-btn"
+            onClick={() => navigate("/complaint")}
+          >
+            + Report an Issue
+          </button>
+        </section>
+
+        {/* Statistics */}
+        <section className="citizen-stat-grid">
+
+          <article className="citizen-stat-card">
+            <div className="citizen-stat-icon total-icon">
+              ▤
             </div>
-          </div>
-        </header>
 
-        <div className="citizen-reports-content">
-
-          {/* Welcome Section */}
-          <section className="citizen-welcome">
             <div>
-              <span className="citizen-eyebrow">
-                CITIZEN SERVICES
-              </span>
+              <span>Total Complaints</span>
+              <strong>{complaints.length}</strong>
+              <small>All submitted reports</small>
+            </div>
+          </article>
 
-              <h2>Your voice matters.</h2>
+          <article className="citizen-stat-card">
+            <div className="citizen-stat-icon pending-icon">
+              ◷
+            </div>
 
+            <div>
+              <span>Pending</span>
+              <strong>{pendingCount}</strong>
+              <small>Awaiting action</small>
+            </div>
+          </article>
+
+          <article className="citizen-stat-card">
+            <div className="citizen-stat-icon progress-icon">
+              ↻
+            </div>
+
+            <div>
+              <span>In Progress</span>
+              <strong>{progressCount}</strong>
+              <small>Being addressed</small>
+            </div>
+          </article>
+
+          <article className="citizen-stat-card">
+            <div className="citizen-stat-icon resolved-icon">
+              ✓
+            </div>
+
+            <div>
+              <span>Resolved</span>
+              <strong>{resolvedCount}</strong>
+              <small>Successfully completed</small>
+            </div>
+          </article>
+
+        </section>
+
+        {/* Complaint History */}
+        <section className="citizen-reports-panel">
+
+          <div className="citizen-panel-heading">
+            <div>
+              <h2>Complaint History</h2>
               <p>
-                View your submitted issues and follow their progress
-                in one place.
+                Review and track the issues you reported.
               </p>
             </div>
 
             <button
-              className="citizen-primary-btn"
-              onClick={() => navigate("/complaint")}
+              className="citizen-clear-btn"
+              onClick={() => {
+                setSearch("");
+                setStatus("All");
+              }}
             >
-              + Report an Issue
+              Clear filters
             </button>
-          </section>
+          </div>
 
-          {/* Statistics */}
-          <section className="citizen-stat-grid">
+          {/* Search and Status Filters */}
+          <div className="citizen-filter-row">
 
-            <article className="citizen-stat-card">
-              <div className="citizen-stat-icon total-icon">
-                ▤
-              </div>
+            <label className="citizen-search">
+              <span>⌕</span>
 
-              <div>
-                <span>Total Complaints</span>
-                <strong>{complaints.length}</strong>
-                <small>All submitted reports</small>
-              </div>
-            </article>
+              <input
+                type="search"
+                placeholder="Search ID, issue or location..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
 
-            <article className="citizen-stat-card">
-              <div className="citizen-stat-icon pending-icon">
-                ◷
-              </div>
+            <label className="citizen-status-filter">
+              <span>Status</span>
 
-              <div>
-                <span>Pending</span>
-                <strong>{pendingCount}</strong>
-                <small>Awaiting action</small>
-              </div>
-            </article>
-
-            <article className="citizen-stat-card">
-              <div className="citizen-stat-icon progress-icon">
-                ↻
-              </div>
-
-              <div>
-                <span>In Progress</span>
-                <strong>{progressCount}</strong>
-                <small>Being addressed</small>
-              </div>
-            </article>
-
-            <article className="citizen-stat-card">
-              <div className="citizen-stat-icon resolved-icon">
-                ✓
-              </div>
-
-              <div>
-                <span>Resolved</span>
-                <strong>{resolvedCount}</strong>
-                <small>Successfully completed</small>
-              </div>
-            </article>
-
-          </section>
-
-          {/* Complaint History */}
-          <section className="citizen-reports-panel">
-
-            <div className="citizen-panel-heading">
-              <div>
-                <h2>Complaint History</h2>
-                <p>
-                  Review and track the issues you reported.
-                </p>
-              </div>
-
-              <button
-                className="citizen-clear-btn"
-                onClick={() => {
-                  setSearch("");
-                  setStatus("All");
-                }}
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
               >
-                Clear filters
+                <option value="All">All statuses</option>
+                <option value="Pending">Pending</option>
+                <option value="Submitted">Submitted</option>
+                <option value="Assigned">Assigned</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+                <option value="Rejected">Rejected</option>
+              </select>
+            </label>
+
+          </div>
+
+          {/* Result Count */}
+          <div className="citizen-result-count">
+            Showing {filteredComplaints.length} of{" "}
+            {complaints.length} complaints
+          </div>
+
+          {/* Loading */}
+          {loading ? (
+            <div className="citizen-message">
+              Loading your complaints...
+            </div>
+
+          ) : error ? (
+
+            /* Error */
+            <div className="citizen-message citizen-error">
+              <p>{error}</p>
+
+              <button onClick={retryLoading}>
+                Try Again
               </button>
             </div>
 
-            {/* Search and Status Filters */}
-            <div className="citizen-filter-row">
+          ) : filteredComplaints.length === 0 ? (
 
-              <label className="citizen-search">
-                <span>⌕</span>
+            /* Empty State */
+            <div className="citizen-empty">
 
-                <input
-                  type="search"
-                  placeholder="Search ID, issue or location..."
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                />
-              </label>
-
-              <label className="citizen-status-filter">
-                <span>Status</span>
-
-                <select
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                >
-                  <option value="All">All statuses</option>
-                  <option value="Pending">Pending</option>
-                  <option value="Submitted">Submitted</option>
-                  <option value="Assigned">Assigned</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Resolved">Resolved</option>
-                  <option value="Rejected">Rejected</option>
-                </select>
-              </label>
-
-            </div>
-
-            {/* Result Count */}
-            <div className="citizen-result-count">
-              Showing {filteredComplaints.length} of{" "}
-              {complaints.length} complaints
-            </div>
-
-            {/* Loading */}
-            {loading ? (
-              <div className="citizen-message">
-                Loading your complaints...
+              <div className="citizen-empty-icon">
+                ▤
               </div>
 
-            ) : error ? (
+              <h3>No complaints found</h3>
 
-              /* Error */
-              <div className="citizen-message citizen-error">
-                <p>{error}</p>
+              <p>
+                {complaints.length === 0
+                  ? "You have not submitted any complaints yet."
+                  : "Try changing your search or status filter."}
+              </p>
 
+              {complaints.length === 0 && (
                 <button
-                  onClick={() => {
-                    const controller = new AbortController();
-                    loadReports(controller.signal);
-                  }}
+                  className="citizen-primary-btn"
+                  onClick={() => navigate("/complaint")}
                 >
-                  Try Again
+                  Submit Your First Complaint
                 </button>
-              </div>
+              )}
 
-            ) : filteredComplaints.length === 0 ? (
+            </div>
 
-              /* Empty State */
-              <div className="citizen-empty">
+          ) : (
 
-                <div className="citizen-empty-icon">
-                  ▤
-                </div>
+            /* Complaint Table */
+            <div className="citizen-table-wrap">
 
-                <h3>No complaints found</h3>
+              <table className="citizen-reports-table">
 
-                <p>
-                  {complaints.length === 0
-                    ? "You have not submitted any complaints yet."
-                    : "Try changing your search or status filter."}
-                </p>
+                <thead>
+                  <tr>
+                    <th>Complaint</th>
+                    <th>Issue & Location</th>
+                    <th>Date Submitted</th>
+                    <th>Status</th>
+                    <th>Action</th>
+                  </tr>
+                </thead>
 
-                {complaints.length === 0 && (
-                  <button
-                    className="citizen-primary-btn"
-                    onClick={() => navigate("/complaint")}
-                  >
-                    Submit Your First Complaint
-                  </button>
-                )}
+                <tbody>
+                  {filteredComplaints.map((c, index) => (
 
-              </div>
+                    <tr key={getId(c) || index}>
 
-            ) : (
+                      <td>
+                        <strong className="citizen-complaint-id">
+                          {getId(c) || "—"}
+                        </strong>
+                      </td>
 
-              /* Complaint Table */
-              <div className="citizen-table-wrap">
+                      <td>
+                        <strong>{getIssue(c)}</strong>
 
-                <table className="citizen-reports-table">
+                        <span className="citizen-table-subtitle">
+                          {c.location ||
+                            c.description ||
+                            "No additional details"}
+                        </span>
+                      </td>
 
-                  <thead>
-                    <tr>
-                      <th>Complaint</th>
-                      <th>Issue & Location</th>
-                      <th>Date Submitted</th>
-                      <th>Status</th>
-                      <th>Action</th>
+                      <td>
+                        {formatDate(getDate(c))}
+                      </td>
+
+                      <td>
+                        <span
+                          className={`citizen-status-badge status-${getStatus(c).replace(/\s+/g, "-")}`}
+                        >
+                          {c.status || "Pending"}
+                        </span>
+                      </td>
+
+                      <td>
+                        <button
+                          className="citizen-view-btn"
+                          onClick={() => openTracking(c)}
+                        >
+                          View Details →
+                        </button>
+                      </td>
+
                     </tr>
-                  </thead>
 
-                  <tbody>
-                    {filteredComplaints.map((c, index) => (
+                  ))}
+                </tbody>
 
-                      <tr key={getId(c) || index}>
+              </table>
 
-                        <td>
-                          <strong className="citizen-complaint-id">
-                            {getId(c) || "—"}
-                          </strong>
-                        </td>
+            </div>
 
-                        <td>
-                          <strong>{getIssue(c)}</strong>
+          )}
 
-                          <span className="citizen-table-subtitle">
-                            {c.location ||
-                              c.description ||
-                              "No additional details"}
-                          </span>
-                        </td>
+        </section>
 
-                        <td>
-                          {formatDate(getDate(c))}
-                        </td>
+        {/* Footer */}
+        <footer className="citizen-footer">
+          CivicConnect · Making communities better, together.
+        </footer>
 
-                        <td>
-                          <span
-                            className={`citizen-status-badge status-${getStatus(c).replace(/\s+/g, "-")}`}
-                          >
-                            {c.status || "Pending"}
-                          </span>
-                        </td>
-
-                        <td>
-                          <button
-                            className="citizen-view-btn"
-                            onClick={() => openTracking(c)}
-                          >
-                            View Details →
-                          </button>
-                        </td>
-
-                      </tr>
-
-                    ))}
-                  </tbody>
-
-                </table>
-
-              </div>
-
-            )}
-
-          </section>
-
-          {/* Footer */}
-          <footer className="citizen-footer">
-            CivicConnect · Making communities better, together.
-          </footer>
-
-        </div>
-      </main>
+      </div>
     </div>
   );
 }

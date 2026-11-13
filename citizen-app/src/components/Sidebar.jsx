@@ -11,7 +11,6 @@ function Sidebar() {
     { label: "Dashboard", icon: "⌂", path: "/dashboard" },
     { label: "Report New Issue", icon: "＋", path: "/complaint" },
     { label: "My Reports", icon: "▤", path: "/my-reports" },
-    { label: "Track Complaint", icon: "◎", path: "/track-complaint" },
     { label: "Notifications", icon: "♧", path: "/notifications" },
     { label: "Profile & Settings", icon: "⚙", path: "/profile" },
   ];

@@ -1,6 +1,5 @@
 
 import React, { useEffect, useState } from "react";
-import Sidebar from "../components/Sidebar";
 import "./Profile.css";
 
 const API = "http://127.0.0.1:8000";
@@ -10,19 +9,19 @@ function Profile() {
     full_name: "",
     email: "",
     phone: "",
-    address: "",
+    address: ""
   });
 
   const [password, setPassword] = useState({
     current_password: "",
     new_password: "",
-    confirm_password: "",
+    confirm_password: ""
   });
 
   const [notifications, setNotifications] = useState({
     complaint_updates: true,
     email_notifications: true,
-    in_app_notifications: true,
+    in_app_notifications: true
   });
 
   const [language, setLanguage] = useState("English");
@@ -36,7 +35,7 @@ function Profile() {
 
   const authHeaders = {
     "Content-Type": "application/json",
-    Authorization: `Bearer ${token}`,
+    Authorization: `Bearer ${token}`
   };
 
   // Fetch citizen profile
@@ -44,7 +43,7 @@ function Profile() {
     const fetchProfile = async () => {
       try {
         const response = await fetch(`${API}/api/users/me`, {
-          headers: authHeaders,
+          headers: authHeaders
         });
 
         if (!response.ok) {
@@ -57,7 +56,7 @@ function Profile() {
           full_name: data.full_name || "",
           email: data.email || "",
           phone: data.phone || "",
-          address: data.address || "",
+          address: data.address || ""
         });
 
         if (data.preferences) {
@@ -67,12 +66,13 @@ function Profile() {
             email_notifications:
               data.preferences.email_notifications ?? true,
             in_app_notifications:
-              data.preferences.in_app_notifications ?? true,
+              data.preferences.in_app_notifications ?? true
           });
 
           setLanguage(data.preferences.language || "English");
         }
       } catch (error) {
+        console.error("Profile loading error:", error);
         setMessage("Unable to load profile. Please try again.");
       } finally {
         setLoading(false);
@@ -93,7 +93,7 @@ function Profile() {
 
     setProfile((prev) => ({
       ...prev,
-      [name]: value,
+      [name]: value
     }));
   };
 
@@ -106,7 +106,7 @@ function Profile() {
       const response = await fetch(`${API}/api/users/me`, {
         method: "PUT",
         headers: authHeaders,
-        body: JSON.stringify(profile),
+        body: JSON.stringify(profile)
       });
 
       if (!response.ok) {
@@ -116,6 +116,7 @@ function Profile() {
       setEditing(false);
       setMessage("Profile updated successfully!");
     } catch (error) {
+      console.error("Profile update error:", error);
       setMessage("Unable to update profile. Please try again.");
     } finally {
       setSaving(false);
@@ -128,7 +129,7 @@ function Profile() {
 
     setNotifications((prev) => ({
       ...prev,
-      [name]: checked,
+      [name]: checked
     }));
   };
 
@@ -140,8 +141,8 @@ function Profile() {
         headers: authHeaders,
         body: JSON.stringify({
           ...notifications,
-          language,
-        }),
+          language
+        })
       });
 
       if (!response.ok) {
@@ -150,6 +151,7 @@ function Profile() {
 
       setMessage("Preferences saved successfully!");
     } catch (error) {
+      console.error("Preference update error:", error);
       setMessage("Unable to save preferences.");
     }
   };
@@ -160,7 +162,7 @@ function Profile() {
 
     setPassword((prev) => ({
       ...prev,
-      [name]: value,
+      [name]: value
     }));
   };
 
@@ -184,8 +186,8 @@ function Profile() {
         headers: authHeaders,
         body: JSON.stringify({
           current_password: password.current_password,
-          new_password: password.new_password,
-        }),
+          new_password: password.new_password
+        })
       });
 
       if (!response.ok) {
@@ -195,345 +197,340 @@ function Profile() {
       setPassword({
         current_password: "",
         new_password: "",
-        confirm_password: "",
+        confirm_password: ""
       });
 
       setMessage("Password changed successfully!");
     } catch (error) {
+      console.error("Password update error:", error);
       setMessage("Unable to change password. Check your current password.");
     }
   };
 
+  // Loading screen
   if (loading) {
     return (
-      <div className="dashboard-layout">
-        <Sidebar />
-        <main className="citizen-profile-main">
-          <p>Loading profile...</p>
-        </main>
+      <div className="citizen-profile-main">
+        <p>Loading profile...</p>
       </div>
     );
   }
 
   return (
-    <div className="dashboard-layout">
-      <Sidebar />
+    <div className="citizen-profile-main">
 
-      <main className="citizen-profile-main">
+      {/* Page Header */}
+      <div className="profile-page-header">
+        <div>
+          <h1>Profile & Settings</h1>
+          <p>
+            Manage your personal information and account preferences.
+          </p>
+        </div>
+      </div>
 
-        {/* Page Header */}
-        <div className="profile-page-header">
+      {/* Status Message */}
+      {message && (
+        <div className="profile-message" role="status">
+          {message}
+          <button
+            onClick={() => setMessage("")}
+            aria-label="Dismiss"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
+      {/* Profile Overview */}
+      <section className="profile-overview">
+        <div className="profile-avatar">
+          <span>
+            {profile.full_name
+              ? profile.full_name.charAt(0).toUpperCase()
+              : "U"}
+          </span>
+        </div>
+
+        <div className="profile-overview-info">
+          <h2>{profile.full_name || "Citizen"}</h2>
+          <p>{profile.email || "No email available"}</p>
+          <span className="profile-status">
+            <span className="status-dot"></span>
+            Citizen Account
+          </span>
+        </div>
+      </section>
+
+      {/* Personal Information */}
+      <section className="profile-section">
+        <div className="profile-section-header">
           <div>
-            <h1>Profile & Settings</h1>
-            <p>
-              Manage your personal information and account preferences.
-            </p>
+            <h2>Personal Information</h2>
+            <p>Update your basic account information.</p>
+          </div>
+
+          {!editing && (
+            <button
+              className="profile-outline-btn"
+              onClick={() => setEditing(true)}
+            >
+              <i className="fa-solid fa-pen"></i>
+              Edit Profile
+            </button>
+          )}
+        </div>
+
+        <div className="profile-form-grid">
+          <div className="profile-field">
+            <label>Full Name</label>
+            <input
+              type="text"
+              name="full_name"
+              value={profile.full_name}
+              onChange={handleProfileChange}
+              disabled={!editing}
+              placeholder="Enter your full name"
+            />
+          </div>
+
+          <div className="profile-field">
+            <label>Email Address</label>
+            <input
+              type="email"
+              value={profile.email}
+              disabled
+            />
+            <small>Email cannot be changed here.</small>
+          </div>
+
+          <div className="profile-field">
+            <label>Phone Number</label>
+            <input
+              type="tel"
+              name="phone"
+              value={profile.phone}
+              onChange={handleProfileChange}
+              disabled={!editing}
+              placeholder="Enter phone number"
+            />
+          </div>
+
+          <div className="profile-field">
+            <label>Address</label>
+            <input
+              type="text"
+              name="address"
+              value={profile.address}
+              onChange={handleProfileChange}
+              disabled={!editing}
+              placeholder="Enter your address"
+            />
           </div>
         </div>
 
-        {message && (
-          <div className="profile-message" role="status">
-            {message}
-            <button onClick={() => setMessage("")} aria-label="Dismiss">
-              ×
+        {editing && (
+          <div className="profile-actions">
+            <button
+              className="profile-cancel-btn"
+              onClick={() => setEditing(false)}
+            >
+              Cancel
+            </button>
+
+            <button
+              className="profile-save-btn"
+              onClick={handleSaveProfile}
+              disabled={saving}
+            >
+              {saving ? "Saving..." : "Save Changes"}
             </button>
           </div>
         )}
+      </section>
 
-        {/* Profile Overview */}
-        <section className="profile-overview">
-          <div className="profile-avatar">
-            <span>
-              {profile.full_name
-                ? profile.full_name.charAt(0).toUpperCase()
-                : "U"}
-            </span>
+      {/* Account Security */}
+      <section className="profile-section">
+        <div className="profile-section-header">
+          <div>
+            <h2>Account Security</h2>
+            <p>Keep your account safe and secure.</p>
+          </div>
+        </div>
+
+        <form
+          className="password-form"
+          onSubmit={handleChangePassword}
+        >
+          <div className="profile-field">
+            <label>Current Password</label>
+            <input
+              type={showPassword ? "text" : "password"}
+              name="current_password"
+              value={password.current_password}
+              onChange={handlePasswordChange}
+              placeholder="Enter current password"
+              required
+            />
           </div>
 
-          <div className="profile-overview-info">
-            <h2>{profile.full_name || "Citizen"}</h2>
-            <p>{profile.email || "No email available"}</p>
-            <span className="profile-status">
-              <span className="status-dot"></span>
-              Citizen Account
-            </span>
+          <div className="profile-field">
+            <label>New Password</label>
+            <input
+              type={showPassword ? "text" : "password"}
+              name="new_password"
+              value={password.new_password}
+              onChange={handlePasswordChange}
+              placeholder="Enter new password"
+              required
+            />
           </div>
-        </section>
 
-        {/* Personal Information */}
-        <section className="profile-section">
-          <div className="profile-section-header">
+          <div className="profile-field">
+            <label>Confirm New Password</label>
+            <input
+              type={showPassword ? "text" : "password"}
+              name="confirm_password"
+              value={password.confirm_password}
+              onChange={handlePasswordChange}
+              placeholder="Confirm new password"
+              required
+            />
+          </div>
+
+          <label className="password-toggle">
+            <input
+              type="checkbox"
+              checked={showPassword}
+              onChange={(e) => setShowPassword(e.target.checked)}
+            />
+            Show passwords
+          </label>
+
+          <button type="submit" className="profile-save-btn">
+            Update Password
+          </button>
+        </form>
+      </section>
+
+      {/* Notification Preferences */}
+      <section className="profile-section">
+        <div className="profile-section-header">
+          <div>
+            <h2>Notification Preferences</h2>
+            <p>Choose which updates you want to receive.</p>
+          </div>
+        </div>
+
+        <div className="notification-settings">
+          <div className="notification-setting">
             <div>
-              <h2>Personal Information</h2>
-              <p>Update your basic account information.</p>
+              <h3>Complaint Status Updates</h3>
+              <p>Get notified when your complaint status changes.</p>
             </div>
 
-            {!editing && (
-              <button
-                className="profile-outline-btn"
-                onClick={() => setEditing(true)}
-              >
-                <i className="fa-solid fa-pen"></i>
-                Edit Profile
-              </button>
-            )}
-          </div>
-
-          <div className="profile-form-grid">
-
-            <div className="profile-field">
-              <label>Full Name</label>
-              <input
-                type="text"
-                name="full_name"
-                value={profile.full_name}
-                onChange={handleProfileChange}
-                disabled={!editing}
-                placeholder="Enter your full name"
-              />
-            </div>
-
-            <div className="profile-field">
-              <label>Email Address</label>
-              <input
-                type="email"
-                value={profile.email}
-                disabled
-              />
-              <small>Email cannot be changed here.</small>
-            </div>
-
-            <div className="profile-field">
-              <label>Phone Number</label>
-              <input
-                type="tel"
-                name="phone"
-                value={profile.phone}
-                onChange={handleProfileChange}
-                disabled={!editing}
-                placeholder="Enter phone number"
-              />
-            </div>
-
-            <div className="profile-field">
-              <label>Address</label>
-              <input
-                type="text"
-                name="address"
-                value={profile.address}
-                onChange={handleProfileChange}
-                disabled={!editing}
-                placeholder="Enter your address"
-              />
-            </div>
-
-          </div>
-
-          {editing && (
-            <div className="profile-actions">
-              <button
-                className="profile-cancel-btn"
-                onClick={() => setEditing(false)}
-              >
-                Cancel
-              </button>
-
-              <button
-                className="profile-save-btn"
-                onClick={handleSaveProfile}
-                disabled={saving}
-              >
-                {saving ? "Saving..." : "Save Changes"}
-              </button>
-            </div>
-          )}
-        </section>
-
-        {/* Account Security */}
-        <section className="profile-section">
-          <div className="profile-section-header">
-            <div>
-              <h2>Account Security</h2>
-              <p>Keep your account safe and secure.</p>
-            </div>
-          </div>
-
-          <form
-            className="password-form"
-            onSubmit={handleChangePassword}
-          >
-            <div className="profile-field">
-              <label>Current Password</label>
-              <input
-                type={showPassword ? "text" : "password"}
-                name="current_password"
-                value={password.current_password}
-                onChange={handlePasswordChange}
-                placeholder="Enter current password"
-                required
-              />
-            </div>
-
-            <div className="profile-field">
-              <label>New Password</label>
-              <input
-                type={showPassword ? "text" : "password"}
-                name="new_password"
-                value={password.new_password}
-                onChange={handlePasswordChange}
-                placeholder="Enter new password"
-                required
-              />
-            </div>
-
-            <div className="profile-field">
-              <label>Confirm New Password</label>
-              <input
-                type={showPassword ? "text" : "password"}
-                name="confirm_password"
-                value={password.confirm_password}
-                onChange={handlePasswordChange}
-                placeholder="Confirm new password"
-                required
-              />
-            </div>
-
-            <label className="password-toggle">
+            <label className="profile-switch">
               <input
                 type="checkbox"
-                checked={showPassword}
-                onChange={(e) => setShowPassword(e.target.checked)}
+                name="complaint_updates"
+                checked={notifications.complaint_updates}
+                onChange={handleNotificationChange}
               />
-              Show passwords
+              <span></span>
             </label>
+          </div>
 
-            <button type="submit" className="profile-save-btn">
-              Update Password
-            </button>
-          </form>
-        </section>
-
-        {/* Notification Preferences */}
-        <section className="profile-section">
-          <div className="profile-section-header">
+          <div className="notification-setting">
             <div>
-              <h2>Notification Preferences</h2>
-              <p>Choose which updates you want to receive.</p>
+              <h3>Email Notifications</h3>
+              <p>Receive important updates through email.</p>
             </div>
+
+            <label className="profile-switch">
+              <input
+                type="checkbox"
+                name="email_notifications"
+                checked={notifications.email_notifications}
+                onChange={handleNotificationChange}
+              />
+              <span></span>
+            </label>
           </div>
 
-          <div className="notification-settings">
-
-            <div className="notification-setting">
-              <div>
-                <h3>Complaint Status Updates</h3>
-                <p>Get notified when your complaint status changes.</p>
-              </div>
-
-              <label className="profile-switch">
-                <input
-                  type="checkbox"
-                  name="complaint_updates"
-                  checked={notifications.complaint_updates}
-                  onChange={handleNotificationChange}
-                />
-                <span></span>
-              </label>
+          <div className="notification-setting">
+            <div>
+              <h3>In-App Notifications</h3>
+              <p>Receive alerts inside CivicConnect.</p>
             </div>
 
-            <div className="notification-setting">
-              <div>
-                <h3>Email Notifications</h3>
-                <p>Receive important updates through email.</p>
-              </div>
-
-              <label className="profile-switch">
-                <input
-                  type="checkbox"
-                  name="email_notifications"
-                  checked={notifications.email_notifications}
-                  onChange={handleNotificationChange}
-                />
-                <span></span>
-              </label>
-            </div>
-
-            <div className="notification-setting">
-              <div>
-                <h3>In-App Notifications</h3>
-                <p>Receive alerts inside CivicConnect.</p>
-              </div>
-
-              <label className="profile-switch">
-                <input
-                  type="checkbox"
-                  name="in_app_notifications"
-                  checked={notifications.in_app_notifications}
-                  onChange={handleNotificationChange}
-                />
-                <span></span>
-              </label>
-            </div>
-
+            <label className="profile-switch">
+              <input
+                type="checkbox"
+                name="in_app_notifications"
+                checked={notifications.in_app_notifications}
+                onChange={handleNotificationChange}
+              />
+              <span></span>
+            </label>
           </div>
+        </div>
 
-          <button
-            className="profile-save-btn preference-save"
-            onClick={handleSavePreferences}
+        <button
+          className="profile-save-btn preference-save"
+          onClick={handleSavePreferences}
+        >
+          Save Preferences
+        </button>
+      </section>
+
+      {/* Preferences */}
+      <section className="profile-section">
+        <div className="profile-section-header">
+          <div>
+            <h2>Preferences</h2>
+            <p>Customize your CivicConnect experience.</p>
+          </div>
+        </div>
+
+        <div className="profile-field language-field">
+          <label>Preferred Language</label>
+
+          <select
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
           >
-            Save Preferences
-          </button>
-        </section>
+            <option value="English">English</option>
+            <option value="Kannada">Kannada</option>
+            <option value="Hindi">Hindi</option>
+          </select>
+        </div>
+      </section>
 
-        {/* Preferences */}
-        <section className="profile-section">
-          <div className="profile-section-header">
-            <div>
-              <h2>Preferences</h2>
-              <p>Customize your CivicConnect experience.</p>
-            </div>
+      {/* Account Information */}
+      <section className="profile-section account-info">
+        <div className="profile-section-header">
+          <div>
+            <h2>Account Information</h2>
+            <p>Information about your CivicConnect account.</p>
           </div>
+        </div>
 
-          <div className="profile-field language-field">
-            <label>Preferred Language</label>
+        <div className="account-info-row">
+          <span>Account Type</span>
+          <strong>Citizen</strong>
+        </div>
 
-            <select
-              value={language}
-              onChange={(e) => setLanguage(e.target.value)}
-            >
-              <option value="English">English</option>
-              <option value="Kannada">Kannada</option>
-              <option value="Hindi">Hindi</option>
-            </select>
-          </div>
-        </section>
+        <div className="account-info-row">
+          <span>Account Status</span>
+          <strong className="active-account">Active</strong>
+        </div>
 
-        {/* Account Information */}
-        <section className="profile-section account-info">
-          <div className="profile-section-header">
-            <div>
-              <h2>Account Information</h2>
-              <p>Information about your CivicConnect account.</p>
-            </div>
-          </div>
+        <div className="account-info-row">
+          <span>Platform</span>
+          <strong>CivicConnect</strong>
+        </div>
+      </section>
 
-          <div className="account-info-row">
-            <span>Account Type</span>
-            <strong>Citizen</strong>
-          </div>
-
-          <div className="account-info-row">
-            <span>Account Status</span>
-            <strong className="active-account">Active</strong>
-          </div>
-
-          <div className="account-info-row">
-            <span>Platform</span>
-            <strong>CivicConnect</strong>
-          </div>
-        </section>
-
-      </main>
     </div>
   );
 }
