@@ -1,18 +1,20 @@
 import { BrowserRouter, Routes, Route } from "react-router-dom";
 
 import PortalSelection from "./pages/PortalSelection";
-import OfficerLogin from "./pages/officer/OfficerLogin";
 
 import AdministratorLogin from "./pages/admin/AdministratorLogin";
 import AdministratorDashboard from "./pages/admin/AdministratorDashboard";
 import AllComplaints from "./pages/admin/AllComplaints";
+import ComplaintTracking from "./pages/admin/ComplaintTracking";
 import OfficerManagement from "./pages/admin/OfficerManagement";
 import DepartmentManagement from "./pages/admin/DepartmentManagement";
 import ReportsAnalytics from "./pages/admin/ReportsAnalytics";
-import ComplaintTracking from "./pages/admin/ComplaintTracking";
 import AdminSettings from "./pages/admin/AdminSettings";
 import AIAssignments from "./pages/admin/AIAssignments";
 import ComplaintMap from "./pages/admin/ComplaintMap";
+
+import OfficerLogin from "./pages/officer/OfficerLogin";
+import OfficerDashboard from "./pages/officer/OfficerDashboard";
 
 import LandingGate from "./components/LandingGate";
 
@@ -46,6 +48,7 @@ function App() {
 
         {/* Officer */}
         <Route path="/officer/login" element={<OfficerLogin />} />
+        <Route path="/officer/dashboard" element={<OfficerDashboard />} />
       </Routes>
     </BrowserRouter>
   );

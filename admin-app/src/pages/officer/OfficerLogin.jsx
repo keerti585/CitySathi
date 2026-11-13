@@ -21,18 +21,19 @@ function OfficerLogin() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
 
-  const handleLogin = (event) => {
-    event.preventDefault();
-    setError("");
+ const handleLogin = (event) => {
+  event.preventDefault();
+  setError("");
 
-    if (!email.trim() || !password) {
-      setError("Please enter your Email ID and password.");
-      return;
-    }
+  if (!email.trim() || !password.trim()) {
+    setError("Please enter your Email ID and password.");
+    return;
+  }
 
-    setError("Login API is not connected yet. Please connect the backend.");
-  };
-
+  setError(
+    "Officer authentication is not connected yet. Please connect the backend."
+  );
+};
   const handleForgotPassword = () => {
     setError("Please contact your system administrator to reset your password.");
   };

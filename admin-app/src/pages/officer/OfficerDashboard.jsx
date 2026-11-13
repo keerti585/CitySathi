@@ -15,13 +15,13 @@ import {
 import L from "leaflet";
 
 import "leaflet/dist/leaflet.css";
-import "./App.css";
+import "../../OfficerApp.css";
 
-import AIWorkerMonitoring from "./pages/AIWorkerMonitoring";
-import AIMapMonitoring from "./pages/AIMapMonitoring";
-import MyComplaints from "./pages/MyComplaints";
-import ComplaintDetails from "./pages/ComplaintDetails";
-import Profile from "./pages/Profile";
+import AIWorkerMonitoring from "./AIWorkerMonitoring";
+import AIMapMonitoring from "./AIMapMonitoring";
+import MyComplaints from "./MyComplaints";
+import ComplaintDetails from "./ComplaintDetails";
+import Profile from "./Profile";
 
 // ====================================================
 // FIX LEAFLET MARKER ICON
