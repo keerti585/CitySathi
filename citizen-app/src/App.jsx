@@ -6,12 +6,15 @@ import {
   Navigate
 } from "react-router-dom";
 
-import Notifications from "./pages/Notifications";
 import Login from "./pages/Login";
 import Register from "./pages/Register";
+import VerifyOTP from "./pages/verifyotp";
+
 import Dashboard from "./pages/Dashboard";
 import Complaint from "./pages/Complaint";
 import MyReports from "./pages/MyReports";
+import TrackComplaint from "./pages/TrackComplaint";
+import Notifications from "./pages/Notifications";
 import Profile from "./pages/Profile";
 
 import CitizenLayout from "./components/CitizenLayout";
@@ -27,9 +30,10 @@ function App() {
           element={<Navigate to="/login" replace />}
         />
 
-        {/* Authentication */}
+        {/* Authentication routes */}
         <Route path="/login" element={<Login />} />
         <Route path="/register" element={<Register />} />
+        <Route path="/verify-otp" element={<VerifyOTP />} />
 
         {/* Shared Citizen Layout */}
         <Route element={<CitizenLayout />}>
@@ -40,7 +44,8 @@ function App() {
 
           <Route path="/my-reports" element={<MyReports />} />
 
-         
+          <Route path="/track-complaint" element={<TrackComplaint />} />
+
           <Route path="/notifications" element={<Notifications />} />
 
           <Route path="/profile" element={<Profile />} />
@@ -50,7 +55,7 @@ function App() {
         {/* Unknown routes */}
         <Route
           path="*"
-          element={<Navigate to="/dashboard" replace />}
+          element={<Navigate to="/login" replace />}
         />
 
       </Routes>

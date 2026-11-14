@@ -22,3 +22,14 @@ pnpm-debug.log*
 # OS
 .DS_Store
 Thumbs.db
+
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Local environment files
+.env.*
+!.env.example

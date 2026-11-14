@@ -1,0 +1,131 @@
+
+from datetime import datetime, timezone
+
+from pymongo.errors import DuplicateKeyError
+from pwdlib import PasswordHash
+
+from app.db.mongodb import database
+from app.services.otp_service import (
+    OTPServiceError,
+    consume_registration_ticket,
+)
+
+password_hash = PasswordHash.recommended()
+
+users_collection = database["users"]
+
+
+def ensure_user_indexes():
+    """Ensure every citizen email address is unique."""
+    users_collection.create_index(
+        [("email", 1)],
+        unique=True,
+        name="users_email_unique",
+    )
+
+
+class AuthServiceError(Exception):
+    pass
+
+
+def register_citizen(
+    name: str,
+    email: str,
+    phone: str,
+    password: str,
+    registration_token: str,
+):
+    email = email.strip().lower()
+    name = name.strip()
+    phone = phone.strip()
+
+    if not name:
+        raise AuthServiceError("Name is required.")
+
+    if not phone.isdigit() or len(phone) != 10:
+        raise AuthServiceError(
+            "Phone number must contain exactly 10 digits."
+        )
+
+    if len(password) < 8:
+        raise AuthServiceError(
+            "Password must contain at least 8 characters."
+        )
+
+    if not registration_token.strip():
+        raise AuthServiceError("Email verification is required.")
+
+    # Prevent registration with an email that already has an account.
+    if users_collection.find_one({"email": email}):
+        raise AuthServiceError(
+            "An account with this email already exists."
+        )
+
+    # Verify and consume the single-use registration ticket.
+    try:
+        ticket_valid = consume_registration_ticket(
+            email,
+            registration_token,
+        )
+    except OTPServiceError as exc:
+        raise AuthServiceError(
+            "Email verification service is unavailable. Please try again."
+        ) from exc
+
+    if not ticket_valid:
+        raise AuthServiceError(
+            "Registration ticket is invalid, expired, or already used."
+        )
+
+    hashed_password = password_hash.hash(password)
+
+    user = {
+        "name": name,
+        "email": email,
+        "phone": phone,
+        "password_hash": hashed_password,
+        "role": "citizen",
+        "created_at": datetime.now(timezone.utc),
+    }
+
+    try:
+        result = users_collection.insert_one(user)
+    except DuplicateKeyError as exc:
+        raise AuthServiceError(
+            "An account with this email already exists."
+        ) from exc
+    except Exception as exc:
+        raise AuthServiceError(
+            "Unable to create the account. Please try again."
+        ) from exc
+
+    return {
+        "id": str(result.inserted_id),
+        "name": name,
+        "email": email,
+        "phone": phone,
+        "role": "citizen",
+    }
+
+
+def authenticate_citizen(email: str, password: str):
+    email = email.strip().lower()
+
+    # Find the citizen using their email.
+    user = users_collection.find_one({"email": email})
+
+    # Check whether the account exists and password matches.
+    if not user or not password_hash.verify(
+        password,
+        user["password_hash"]
+    ):
+        raise AuthServiceError("Invalid email or password.")
+
+    # Return safe user details (never return the password hash).
+    return {
+        "id": str(user["_id"]),
+        "name": user["name"],
+        "email": user["email"],
+        "phone": user["phone"],
+        "role": user["role"],
+    }
