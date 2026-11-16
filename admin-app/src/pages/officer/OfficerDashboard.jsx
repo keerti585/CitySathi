@@ -3,6 +3,7 @@ import {
   useMemo,
   memo,
   useEffect,
+  useRef,
 } from "react";
 
 import { useNavigate } from "react-router-dom";
@@ -310,6 +311,97 @@ const Sidebar = memo(function Sidebar({
 });
 
 // ====================================================
+// NOTIFICATION PANEL
+// ====================================================
+
+function NotificationPanel({
+  notifications,
+  unreadCount,
+  onMarkRead,
+  onMarkAllRead,
+  onClear,
+  onClose,
+}) {
+  return (
+    <div className="officer-notification-panel">
+
+      <div className="officer-notification-header">
+        <div>
+          <h3>Notifications</h3>
+          <p>{unreadCount} unread notifications</p>
+        </div>
+
+        <button onClick={onMarkAllRead}>
+          Mark all as read
+        </button>
+      </div>
+
+      <div className="officer-notification-list">
+
+        {notifications.length > 0 ? (
+          notifications.map((notification) => (
+            <div
+              key={notification.id}
+              className={`officer-notification-item ${
+                notification.read ? "read" : "unread"
+              }`}
+              onClick={() => onMarkRead(notification.id)}
+            >
+              <div className="officer-notification-icon">
+                {notification.type === "priority"
+                  ? "⚠️"
+                  : notification.type === "assigned"
+                  ? "📋"
+                  : "🔔"}
+              </div>
+
+              <div className="officer-notification-content">
+                <strong>{notification.title}</strong>
+
+                <p>{notification.message}</p>
+
+                <small>
+                  {new Date(notification.time).toLocaleString(
+                    "en-IN",
+                    {
+                      day: "2-digit",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }
+                  )}
+                </small>
+              </div>
+
+              {!notification.read && (
+                <span className="notification-unread-dot" />
+              )}
+            </div>
+          ))
+        ) : (
+          <div className="officer-no-notifications">
+            <span>🔔</span>
+            <p>No notifications yet.</p>
+          </div>
+        )}
+
+      </div>
+
+      <div className="officer-notification-footer">
+        <button onClick={onClear}>
+          Clear All
+        </button>
+
+        <button onClick={onClose}>
+          Close
+        </button>
+      </div>
+
+    </div>
+  );
+}
+
+// ====================================================
 // MAIN OFFICER DASHBOARD
 // ====================================================
 
@@ -332,10 +424,7 @@ function OfficerDashboard() {
     window.addEventListener("storage", handleStorageChange);
 
     return () => {
-      window.removeEventListener(
-        "storage",
-        handleStorageChange
-      );
+      window.removeEventListener("storage", handleStorageChange);
     };
   }, []);
 
@@ -356,7 +445,7 @@ function OfficerDashboard() {
   const currentOfficerDepartment =
     officerData.department ||
     officerData.assignedDepartment ||
-    "Sanitation";
+    "Waste Management";
 
   const currentOfficerRegion =
     officerData.region ||
@@ -394,11 +483,9 @@ function OfficerDashboard() {
   // PAGE STATES
   // ==================================================
 
-  const [currentPage, setCurrentPage] =
-    useState("dashboard");
+  const [currentPage, setCurrentPage] = useState("dashboard");
 
-  const [selectedComplaint, setSelectedComplaint] =
-    useState(null);
+  const [selectedComplaint, setSelectedComplaint] = useState(null);
 
   // ==================================================
   // SEARCH AND FILTER STATES
@@ -410,7 +497,6 @@ function OfficerDashboard() {
 
   // ==================================================
   // SAMPLE COMPLAINT DATA
-  // FRONTEND DEMO DATA UNTIL BACKEND API IS CONNECTED
   // ==================================================
 
   const [complaints, setComplaints] = useState([
@@ -509,7 +595,6 @@ function OfficerDashboard() {
 
   // ==================================================
   // OFFICER ACCESS FILTER
-  // ID + DEPARTMENT + REGION MUST MATCH
   // ==================================================
 
   const officerComplaints = useMemo(() => {
@@ -538,6 +623,143 @@ function OfficerDashboard() {
     currentOfficerDepartment,
     currentOfficerRegion,
   ]);
+
+  // ==================================================
+  // NOTIFICATION MANAGEMENT
+  // ==================================================
+
+  const notificationStorageKey =
+    `officerNotifications_${currentOfficerId}`;
+
+  const [showNotifications, setShowNotifications] =
+    useState(false);
+
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const saved = localStorage.getItem(
+        `officerNotifications_${
+          currentOfficerId
+        }`
+      );
+
+      if (saved) {
+        return JSON.parse(saved);
+      }
+    } catch (error) {
+      console.error("Unable to load notifications:", error);
+    }
+
+    return officerComplaints.map((complaint) => ({
+      id: `initial-${complaint.id}`,
+      type:
+        complaint.priority === "High"
+          ? "priority"
+          : "assigned",
+      title:
+        complaint.priority === "High"
+          ? "High Priority Complaint"
+          : "Complaint Assigned",
+      message: `${complaint.id} - ${complaint.type} at ${complaint.location}`,
+      time: new Date().toISOString(),
+      read: false,
+    }));
+  });
+
+  const unreadCount = notifications.filter(
+    (notification) => !notification.read
+  ).length;
+
+  // Save notifications
+  useEffect(() => {
+    localStorage.setItem(
+      notificationStorageKey,
+      JSON.stringify(notifications)
+    );
+  }, [notifications, notificationStorageKey]);
+
+  // Detect new assignments and complaint updates
+  const previousComplaintsRef = useRef(officerComplaints);
+
+  useEffect(() => {
+    const previousComplaints = previousComplaintsRef.current;
+
+    const newNotifications = [];
+
+    officerComplaints.forEach((complaint) => {
+      const previous = previousComplaints.find(
+        (item) => item.id === complaint.id
+      );
+
+      if (!previous) {
+        newNotifications.push({
+          id: `assigned-${complaint.id}-${Date.now()}`,
+          type: "assigned",
+          title: "New Complaint Assigned",
+          message: `${complaint.id} - ${complaint.type} has been assigned to you.`,
+          time: new Date().toISOString(),
+          read: false,
+        });
+
+        return;
+      }
+
+      if (previous.status !== complaint.status) {
+        newNotifications.push({
+          id: `status-${complaint.id}-${Date.now()}`,
+          type: "status",
+          title: "Complaint Status Updated",
+          message: `${complaint.id} status changed to ${complaint.status}.`,
+          time: new Date().toISOString(),
+          read: false,
+        });
+      }
+
+      if (
+        previous.priority !== "High" &&
+        complaint.priority === "High"
+      ) {
+        newNotifications.push({
+          id: `priority-${complaint.id}-${Date.now()}`,
+          type: "priority",
+          title: "High Priority Complaint",
+          message: `${complaint.id} requires immediate attention.`,
+          time: new Date().toISOString(),
+          read: false,
+        });
+      }
+    });
+
+    if (newNotifications.length > 0) {
+      setNotifications((previous) =>
+        [...newNotifications, ...previous].slice(0, 30)
+      );
+    }
+
+    previousComplaintsRef.current = officerComplaints;
+  }, [officerComplaints]);
+
+  const markNotificationRead = (id) => {
+    setNotifications((previous) =>
+      previous.map((notification) =>
+        notification.id === id
+          ? { ...notification, read: true }
+          : notification
+      )
+    );
+  };
+
+  const markAllNotificationsRead = () => {
+    setNotifications((previous) =>
+      previous.map((notification) => ({
+        ...notification,
+        read: true,
+      }))
+    );
+  };
+
+  const clearNotifications = () => {
+    setNotifications([]);
+  };
 
   // ==================================================
   // STATUS UPDATE
@@ -618,7 +840,6 @@ function OfficerDashboard() {
 
   // ==================================================
   // FILTER COMPLAINTS
-  // SEARCH BY COMPLAINT ID ONLY
   // ==================================================
 
   const filteredComplaints = officerComplaints.filter(
@@ -700,6 +921,9 @@ function OfficerDashboard() {
       <MyComplaints
         complaints={officerComplaints}
         currentOfficerId={currentOfficerId}
+        currentOfficerName={currentOfficerName}
+        currentOfficerDepartment={currentOfficerDepartment}
+        currentOfficerRegion={currentOfficerRegion}
         onBack={() => setCurrentPage("dashboard")}
         onViewComplaint={openComplaint}
       />
@@ -744,8 +968,11 @@ function OfficerDashboard() {
   if (currentPage === "profile") {
     return renderPage(
       <Profile
-        officer={officerData}
+        officerData={officerData}
+        currentOfficerName={currentOfficerName}
         currentOfficerId={currentOfficerId}
+        currentOfficerDepartment={currentOfficerDepartment}
+        currentOfficerRegion={currentOfficerRegion}
         onBack={() => setCurrentPage("dashboard")}
       />
     );
@@ -772,6 +999,7 @@ function OfficerDashboard() {
 
           <div className="officer-profile">
             <div className="avatar">O</div>
+
             <div>
               <strong>{currentOfficerName}</strong>
               <small>
@@ -869,6 +1097,7 @@ function OfficerDashboard() {
   return renderPage(
     <>
       <header className="top-header">
+
         <div>
           <h1>
             Good Morning, {currentOfficerName}! 👋
@@ -882,11 +1111,48 @@ function OfficerDashboard() {
         <LiveDateTime />
 
         <div className="officer-profile">
-          <div className="notification">🔔</div>
+
+          {/* NOTIFICATION BELL */}
+
+          <div
+            className="notification-wrapper"
+            style={{ position: "relative" }}
+          >
+            <button
+              type="button"
+              className="notification"
+              onClick={() =>
+                setShowNotifications((previous) => !previous)
+              }
+              aria-label="Open notifications"
+              aria-expanded={showNotifications}
+            >
+              🔔
+
+              {unreadCount > 0 && (
+                <span className="notification-badge">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {showNotifications && (
+              <NotificationPanel
+                notifications={notifications}
+                unreadCount={unreadCount}
+                onMarkRead={markNotificationRead}
+                onMarkAllRead={markAllNotificationsRead}
+                onClear={clearNotifications}
+                onClose={() => setShowNotifications(false)}
+              />
+            )}
+          </div>
+
           <div className="avatar">O</div>
 
           <div>
             <strong>{currentOfficerName}</strong>
+
             <small>
               {currentOfficerDepartment} • {currentOfficerRegion}
             </small>
@@ -935,6 +1201,7 @@ function OfficerDashboard() {
       <section className="stats-grid">
         <div className="stat-card">
           <div className="stat-icon green">▣</div>
+
           <div>
             <p>Total Assigned</p>
             <h2>{totalAssigned}</h2>
@@ -944,6 +1211,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon yellow">◷</div>
+
           <div>
             <p>Pending</p>
             <h2>{pendingCount}</h2>
@@ -953,6 +1221,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon blue">✣</div>
+
           <div>
             <p>In Progress</p>
             <h2>{inProgressCount}</h2>
@@ -962,6 +1231,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon green">✓</div>
+
           <div>
             <p>Completed</p>
             <h2>{completedCount}</h2>
@@ -971,6 +1241,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon red">!</div>
+
           <div>
             <p>High Priority</p>
             <h2>{highPriorityCount}</h2>
@@ -982,9 +1253,11 @@ function OfficerDashboard() {
       {/* DASHBOARD GRID */}
 
       <section className="dashboard-grid">
+
         {/* ASSIGNED COMPLAINTS */}
 
         <div className="card complaints-card">
+
           <div className="card-header">
             <div>
               <h2>Today's Assigned Complaints</h2>
@@ -1215,6 +1488,7 @@ function OfficerDashboard() {
           </div>
 
           <div className="quick-grid">
+
             <button
               onClick={() => setCurrentPage("complaints")}
             >
@@ -1268,8 +1542,10 @@ function OfficerDashboard() {
                 <small>View your officer information</small>
               </div>
             </button>
+
           </div>
         </div>
+
       </section>
     </>
   );
