@@ -1,29 +1,73 @@
 import { useState } from "react";
 import "./MyComplaints.css";
 
+// ====================================================
+// FORMAT COMPLAINT DATE
+// ====================================================
+
+const formatComplaintDate = (complaint) => {
+  const dateValue =
+    complaint.date ||
+    complaint.createdAt ||
+    complaint.created_at ||
+    complaint.submittedAt ||
+    complaint.submitted_at ||
+    complaint.createdOn ||
+    complaint.timestamp;
+
+  if (!dateValue) return "Date not available";
+
+  const date = new Date(dateValue);
+
+  if (Number.isNaN(date.getTime())) {
+    return "Date not available";
+  }
+
+  return date.toLocaleDateString("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+  });
+};
+
+// ====================================================
+// MY COMPLAINTS
+// ====================================================
+
 function MyComplaints({
   complaints = [],
   onViewComplaint,
   onBack,
   currentOfficerId = "OFFICER-001",
+  currentOfficerName = "Officer A",
+  currentOfficerDepartment = "Waste Management",
+  currentOfficerRegion = "Vidyagiri",
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
 
-  const currentOfficerName = "Officer A";
-  const currentOfficerDepartment = "Waste Management";
+  // ==================================================
+  // OFFICER COMPLAINTS
+  // ==================================================
 
-  // Show only complaints assigned to the logged-in officer.
   const officerComplaints = complaints.filter(
     (complaint) =>
-      complaint.assignedOfficerId === currentOfficerId
+      String(
+        complaint.assignedOfficerId ||
+        complaint.officerId ||
+        complaint.assignedToId ||
+        ""
+      ) === String(currentOfficerId)
   );
 
-  // Search only by Complaint ID.
+  // ==================================================
+  // SEARCH AND FILTER
+  // ==================================================
+
   const filteredComplaints = officerComplaints.filter(
     (complaint) => {
-      const matchesSearch = complaint.id
+      const matchesSearch = String(complaint.id || "")
         .toLowerCase()
         .includes(searchTerm.trim().toLowerCase());
 
@@ -43,34 +87,48 @@ function MyComplaints({
     }
   );
 
-  // Reset search and filters.
+  // ==================================================
+  // RESET
+  // ==================================================
+
   const handleReset = () => {
     setSearchTerm("");
     setStatusFilter("All");
     setPriorityFilter("All");
   };
 
-  // Summary counts.
+  // ==================================================
+  // SUMMARY COUNTS
+  // ==================================================
+
   const totalAssigned = officerComplaints.length;
 
   const highPriorityCount = officerComplaints.filter(
-    (complaint) => complaint.priority === "High"
+    (complaint) =>
+      String(complaint.priority).toLowerCase() === "high"
   ).length;
 
   const pendingCount = officerComplaints.filter(
-    (complaint) => complaint.status === "Pending"
+    (complaint) =>
+      String(complaint.status).toLowerCase() === "pending"
   ).length;
 
   const completedCount = officerComplaints.filter(
     (complaint) =>
-      complaint.status === "Completed" ||
-      complaint.status === "Resolved"
+      ["completed", "resolved"].includes(
+        String(complaint.status).toLowerCase()
+      )
   ).length;
+
+  // ==================================================
+  // UI
+  // ==================================================
 
   return (
     <div className="my-complaints-page">
 
       {/* HEADER */}
+
       <div className="complaints-page-header">
         <div>
           <button
@@ -95,6 +153,7 @@ function MyComplaints({
       </div>
 
       {/* OFFICER INFORMATION */}
+
       <div
         style={{
           background: "#f0fdf4",
@@ -112,11 +171,16 @@ function MyComplaints({
         </span>
 
         <span style={{ marginLeft: "12px" }}>
+          Region: {currentOfficerRegion}
+        </span>
+
+        <span style={{ marginLeft: "12px" }}>
           Officer ID: {currentOfficerId}
         </span>
       </div>
 
       {/* SUMMARY CARDS */}
+
       <div className="complaint-summary">
 
         <div className="summary-card">
@@ -166,6 +230,7 @@ function MyComplaints({
       </div>
 
       {/* COMPLAINT TABLE */}
+
       <div className="complaints-table-card">
 
         <div className="table-card-header">
@@ -179,6 +244,7 @@ function MyComplaints({
         </div>
 
         {/* SEARCH AND FILTERS */}
+
         <div className="complaints-filters">
 
           <div className="complaints-search">
@@ -230,6 +296,7 @@ function MyComplaints({
         </div>
 
         {/* TABLE */}
+
         <div className="complaints-table-container">
 
           <table className="complaints-table">
@@ -258,7 +325,7 @@ function MyComplaints({
                     <td>
                       <span
                         className={`complaint-status ${
-                          complaint.status
+                          String(complaint.status || "")
                             .toLowerCase()
                             .replace(" ", "-")
                         }`}
@@ -270,7 +337,8 @@ function MyComplaints({
                     <td>
                       <span
                         className={`complaint-priority ${
-                          complaint.priority.toLowerCase()
+                          String(complaint.priority || "")
+                            .toLowerCase()
                         }`}
                       >
                         {complaint.priority}
@@ -278,7 +346,7 @@ function MyComplaints({
                     </td>
 
                     <td>
-                      {complaint.date || "—"}
+                      {formatComplaintDate(complaint)}
                     </td>
 
                     <td>
@@ -319,6 +387,7 @@ function MyComplaints({
         </div>
 
         {/* FOOTER */}
+
         <div className="complaints-table-footer">
           Showing {filteredComplaints.length} of{" "}
           {officerComplaints.length} complaints
