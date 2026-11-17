@@ -3,7 +3,10 @@ import {
   useMemo,
   memo,
   useEffect,
+  useRef,
 } from "react";
+
+import { useNavigate } from "react-router-dom";
 
 import {
   MapContainer,
@@ -17,14 +20,13 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "../../OfficerApp.css";
 
-import AIWorkerMonitoring from "./AIWorkerMonitoring";
 import AIMapMonitoring from "./AIMapMonitoring";
 import MyComplaints from "./MyComplaints";
 import ComplaintDetails from "./ComplaintDetails";
 import Profile from "./Profile";
 
 // ====================================================
-// FIX LEAFLET MARKER ICON
+// LEAFLET MARKER ICON
 // ====================================================
 
 delete L.Icon.Default.prototype._getIconUrl;
@@ -32,69 +34,83 @@ delete L.Icon.Default.prototype._getIconUrl;
 L.Icon.Default.mergeOptions({
   iconRetinaUrl:
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png",
-
   iconUrl:
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png",
-
   shadowUrl:
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
 });
 
 // ====================================================
-// COMPLAINT LOCATIONS
+// HELPER FUNCTIONS
 // ====================================================
 
-const complaintLocations = [
-  {
-    id: "CC-10248",
-    type: "Garbage",
-    location: "Vidyagiri, Bagalkot",
-    priority: "High",
-    lat: 16.1778,
-    lng: 75.6961,
-    assignedOfficerId: "OFFICER-001",
-  },
+const readStoredOfficer = () => {
+  try {
+    const storedData =
+      localStorage.getItem("officerData") ||
+      sessionStorage.getItem("officerData");
 
-  {
-    id: "CC-10247",
-    type: "Pothole",
-    location: "Basaveshwar Main Road, Bagalkot",
-    priority: "Medium",
-    lat: 16.1815,
-    lng: 75.6952,
-    assignedOfficerId: "OFFICER-002",
-  },
+    return storedData ? JSON.parse(storedData) : {};
+  } catch (error) {
+    console.error("Unable to read officer profile:", error);
+    return {};
+  }
+};
 
-  {
-    id: "CC-10246",
-    type: "Street Light",
-    location: "College Road, Bagalkot",
-    priority: "High",
-    lat: 16.1752,
-    lng: 75.6915,
-    assignedOfficerId: "OFFICER-003",
-  },
+const normalizeText = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]/g, " ")
+    .replace(/\s+/g, " ");
 
-  {
-    id: "CC-10245",
-    type: "Water Leakage",
-    location: "Sector 4, Bagalkot",
-    priority: "Medium",
-    lat: 16.184,
-    lng: 75.7005,
-    assignedOfficerId: "OFFICER-004",
-  },
+const getDepartment = (value) => {
+  const department = normalizeText(value);
 
-  {
-    id: "CC-10244",
-    type: "Road Damage",
-    location: "Ring Road, Bagalkot",
-    priority: "High",
-    lat: 16.1805,
-    lng: 75.6985,
-    assignedOfficerId: "OFFICER-005",
-  },
-];
+  const departmentAliases = {
+    "waste management": "sanitation",
+    garbage: "sanitation",
+    sanitation: "sanitation",
+
+    "roads infrastructure": "pwd",
+    "roads and infrastructure": "pwd",
+    pwd: "pwd",
+
+    "electrical street lighting": "streetlight",
+    electrical: "streetlight",
+    "street lighting": "streetlight",
+    "street light": "streetlight",
+    streetlight: "streetlight",
+
+    "water supply": "water supply",
+    water: "water supply",
+  };
+
+  return departmentAliases[department] || department;
+};
+
+const getRegion = (value) => normalizeText(value);
+
+const isCompleted = (status) =>
+  ["completed", "resolved"].includes(normalizeText(status));
+
+const getComplaintOfficerId = (complaint) =>
+  complaint.assignedOfficerId ||
+  complaint.officerId ||
+  complaint.assignedToId ||
+  "";
+
+const getComplaintDepartment = (complaint) =>
+  complaint.department ||
+  complaint.assignedDepartment ||
+  "";
+
+const getComplaintRegion = (complaint) =>
+  complaint.region ||
+  complaint.assignedRegion ||
+  complaint.area ||
+  complaint.ward ||
+  "";
 
 // ====================================================
 // LIVE DATE AND TIME
@@ -109,9 +125,7 @@ const LiveDateTime = memo(function LiveDateTime() {
       setCurrentDateTime(new Date());
     }, 1000);
 
-    return () => {
-      clearInterval(timer);
-    };
+    return () => clearInterval(timer);
   }, []);
 
   const formattedDate =
@@ -144,15 +158,21 @@ const LiveDateTime = memo(function LiveDateTime() {
 
 const DashboardMap = memo(function DashboardMap({
   locations,
-  currentOfficerName,
 }) {
+  const defaultCenter = [16.181, 75.696];
+
+  const center =
+    locations.length > 0
+      ? [locations[0].lat, locations[0].lng]
+      : defaultCenter;
+
   return (
     <div className="dashboard-map-container">
       <MapContainer
-        center={[16.181, 75.696]}
+        center={center}
         zoom={14}
-        scrollWheelZoom={true}
-        zoomControl={true}
+        scrollWheelZoom
+        zoomControl
         style={{
           width: "100%",
           height: "100%",
@@ -167,33 +187,18 @@ const DashboardMap = memo(function DashboardMap({
         {locations.map((complaint) => (
           <Marker
             key={complaint.id}
-            position={[
-              complaint.lat,
-              complaint.lng,
-            ]}
+            position={[complaint.lat, complaint.lng]}
           >
             <Popup>
               <strong>{complaint.id}</strong>
-
               <br />
-
               {complaint.type}
-
               <br />
-
               {complaint.location}
-
               <br />
-
-              <strong>
-                Priority: {complaint.priority}
-              </strong>
-
+              <strong>Priority: {complaint.priority}</strong>
               <br />
-
-              <strong>
-                Officer: {currentOfficerName}
-              </strong>
+              <strong>Status: {complaint.status}</strong>
             </Popup>
           </Marker>
         ))}
@@ -209,662 +214,718 @@ const DashboardMap = memo(function DashboardMap({
 const Sidebar = memo(function Sidebar({
   currentPage,
   setCurrentPage,
+  onLogout,
 }) {
   return (
     <aside className="sidebar">
-
-      {/* LOGO */}
-<div className="logo-section">
-
-  <div className="logo-circle">
-   <img
-  src="/civicconnect-logo.png"
-  alt="CivicConnect Logo"
-/>
-  </div>
-
-  <div className="brand-text">
-    <h2>CivicConnect</h2>
-    <span>Officer Portal</span>
-  </div>
-
-</div>
-
-      {/* NAVIGATION */}
+      <div
+        className="logo-section"
+        style={{
+          display: "flex",
+          justifyContent: "center",
+          alignItems: "center",
+          padding: "15px 10px",
+        }}
+      >
+        <img
+          src="/images/civicconnect-logo.png"
+          alt="CivicConnect Logo"
+          style={{
+            width: "160px",
+            height: "auto",
+            objectFit: "contain",
+            display: "block",
+            borderRadius: "16px",
+          }}
+        />
+      </div>
 
       <nav>
-
-        {/* DASHBOARD */}
-
         <button
           className={`nav-item ${
-            currentPage === "dashboard"
-              ? "active"
-              : ""
+            currentPage === "dashboard" ? "active" : ""
           }`}
-          onClick={() =>
-            setCurrentPage("dashboard")
-          }
+          onClick={() => setCurrentPage("dashboard")}
         >
           <span>⌂</span>
           Dashboard
         </button>
 
-        {/* MY COMPLAINTS */}
-
         <button
           className={`nav-item ${
-            currentPage === "complaints"
+            currentPage === "complaints" ||
+            currentPage === "details"
               ? "active"
               : ""
           }`}
-          onClick={() =>
-            setCurrentPage("complaints")
-          }
+          onClick={() => setCurrentPage("complaints")}
         >
           <span>▤</span>
           My Complaints
         </button>
 
-        {/* AI WORKER MONITORING */}
-
         <button
           className={`nav-item ${
-            currentPage ===
-            "worker-monitoring"
-              ? "active"
-              : ""
+            currentPage === "map-monitoring" ? "active" : ""
           }`}
-          onClick={() =>
-            setCurrentPage(
-              "worker-monitoring"
-            )
-          }
-        >
-          <span>♟</span>
-          AI Worker Monitoring
-        </button>
-
-        {/* AI MAP MONITORING */}
-
-        <button
-          className={`nav-item ${
-            currentPage ===
-            "map-monitoring"
-              ? "active"
-              : ""
-          }`}
-          onClick={() =>
-            setCurrentPage("map-monitoring")
-          }
+          onClick={() => setCurrentPage("map-monitoring")}
         >
           <span>⌖</span>
           AI Map Monitoring
         </button>
 
-        {/* HISTORY */}
-
         <button
           className={`nav-item ${
-            currentPage === "history"
-              ? "active"
-              : ""
+            currentPage === "history" ? "active" : ""
           }`}
-          onClick={() =>
-            setCurrentPage("history")
-          }
+          onClick={() => setCurrentPage("history")}
         >
           <span>◷</span>
           History
         </button>
 
-        {/* PROFILE */}
-
         <button
           className={`nav-item ${
-            currentPage === "profile"
-              ? "active"
-              : ""
+            currentPage === "profile" ? "active" : ""
           }`}
-          onClick={() =>
-            setCurrentPage("profile")
-          }
+          onClick={() => setCurrentPage("profile")}
         >
           <span>●</span>
           Profile
         </button>
-
       </nav>
 
-      {/* SIDEBAR BOTTOM */}
-
       <div className="sidebar-bottom">
-
-        <button className="logout-btn">
+        <button
+          type="button"
+          className="logout-btn"
+          onClick={onLogout}
+        >
           ↪ Logout
         </button>
 
-        <small>
-          Together for a Cleaner City
-        </small>
-
+        <small>Together for a Cleaner City</small>
       </div>
-
     </aside>
   );
 });
 
 // ====================================================
-// APP
+// NOTIFICATION PANEL
 // ====================================================
 
-function App() {
+function NotificationPanel({
+  notifications,
+  unreadCount,
+  onMarkRead,
+  onMarkAllRead,
+  onClear,
+  onClose,
+}) {
+  return (
+    <div className="officer-notification-panel">
+
+      <div className="officer-notification-header">
+        <div>
+          <h3>Notifications</h3>
+          <p>{unreadCount} unread notifications</p>
+        </div>
+
+        <button onClick={onMarkAllRead}>
+          Mark all as read
+        </button>
+      </div>
+
+      <div className="officer-notification-list">
+
+        {notifications.length > 0 ? (
+          notifications.map((notification) => (
+            <div
+              key={notification.id}
+              className={`officer-notification-item ${
+                notification.read ? "read" : "unread"
+              }`}
+              onClick={() => onMarkRead(notification.id)}
+            >
+              <div className="officer-notification-icon">
+                {notification.type === "priority"
+                  ? "⚠️"
+                  : notification.type === "assigned"
+                  ? "📋"
+                  : "🔔"}
+              </div>
+
+              <div className="officer-notification-content">
+                <strong>{notification.title}</strong>
+
+                <p>{notification.message}</p>
+
+                <small>
+                  {new Date(notification.time).toLocaleString(
+                    "en-IN",
+                    {
+                      day: "2-digit",
+                      month: "short",
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    }
+                  )}
+                </small>
+              </div>
+
+              {!notification.read && (
+                <span className="notification-unread-dot" />
+              )}
+            </div>
+          ))
+        ) : (
+          <div className="officer-no-notifications">
+            <span>🔔</span>
+            <p>No notifications yet.</p>
+          </div>
+        )}
+
+      </div>
+
+      <div className="officer-notification-footer">
+        <button onClick={onClear}>
+          Clear All
+        </button>
+
+        <button onClick={onClose}>
+          Close
+        </button>
+      </div>
+
+    </div>
+  );
+}
+
+// ====================================================
+// MAIN OFFICER DASHBOARD
+// ====================================================
+
+function OfficerDashboard() {
+  const navigate = useNavigate();
 
   // ==================================================
-  // PAGE STATE
+  // OFFICER PROFILE
   // ==================================================
 
-  const [currentPage, setCurrentPage] =
-    useState("dashboard");
+  const [officerData, setOfficerData] = useState(
+    () => readStoredOfficer()
+  );
 
-  // ==================================================
-  // SELECTED COMPLAINT
-  // ==================================================
+  useEffect(() => {
+    const handleStorageChange = () => {
+      setOfficerData(readStoredOfficer());
+    };
 
-  const [selectedComplaint, setSelectedComplaint] =
-    useState(null);
+    window.addEventListener("storage", handleStorageChange);
 
-  // ==================================================
-  // CURRENT OFFICER
-  // ==================================================
+    return () => {
+      window.removeEventListener("storage", handleStorageChange);
+    };
+  }, []);
 
   const currentOfficerId =
+    officerData.officerId ||
+    officerData.id ||
+    officerData._id ||
+    localStorage.getItem("officerId") ||
+    sessionStorage.getItem("officerId") ||
     "OFFICER-001";
 
   const currentOfficerName =
+    officerData.name ||
+    officerData.fullName ||
+    officerData.officerName ||
     "Officer A";
 
   const currentOfficerDepartment =
+    officerData.department ||
+    officerData.assignedDepartment ||
     "Waste Management";
 
+  const currentOfficerRegion =
+    officerData.region ||
+    officerData.assignedRegion ||
+    officerData.area ||
+    officerData.ward ||
+    "Vidyagiri";
+
   // ==================================================
-  // AI WORKER TASKS
+  // LOGOUT
   // ==================================================
 
-  const [workerTasks] = useState([
+  const handleLogout = () => {
+    const keys = [
+      "officerToken",
+      "officerData",
+      "officerId",
+      "officerEmail",
+      "isOfficerLoggedIn",
+    ];
+
+    keys.forEach((key) => {
+      localStorage.removeItem(key);
+      sessionStorage.removeItem(key);
+    });
+
+    setOfficerData({});
+
+    navigate("/officer/login", {
+      replace: true,
+    });
+  };
+
+  // ==================================================
+  // PAGE STATES
+  // ==================================================
+
+  const [currentPage, setCurrentPage] = useState("dashboard");
+
+  const [selectedComplaint, setSelectedComplaint] = useState(null);
+
+  // ==================================================
+  // SEARCH AND FILTER STATES
+  // ==================================================
+
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState("All");
+  const [priorityFilter, setPriorityFilter] = useState("All");
+
+  // ==================================================
+  // SAMPLE COMPLAINT DATA
+  // ==================================================
+
+  const [complaints, setComplaints] = useState([
     {
-      worker: "Worker A",
-      workerId: "WORKER-001",
-      assignedOfficerId:
-        "OFFICER-001",
-      assignedOfficer:
-        "Officer A",
-      department:
-        "Waste Management",
-      task:
-        "Clear garbage from reported location",
-      complaintId:
-        "CC-10248",
+      id: "CC-10248",
       type: "Garbage",
-      location:
-        "Vidyagiri, Bagalkot",
+      location: "Vidyagiri, Bagalkot",
+      region: "Vidyagiri",
       priority: "High",
-      status:
-        "In Progress",
-      progress: 65,
+      status: "Pending",
+      department: "Sanitation",
+      assignedOfficerId: "OFFICER-001",
+      assignedOfficer: "Officer A",
+      lat: 16.1778,
+      lng: 75.6961,
     },
-
     {
-      worker: "Worker B",
-      workerId: "WORKER-002",
-      assignedOfficerId:
-        "OFFICER-001",
-      assignedOfficer:
-        "Officer A",
-      department:
-        "Waste Management",
-      task:
-        "Collect and dispose waste",
-      complaintId:
-        "CC-10251",
-      type:
-        "Waste Collection",
-      location:
-        "Sector 4, Bagalkot",
-      priority:
-        "Medium",
-      status:
-        "Pending",
-      progress: 0,
+      id: "CC-10251",
+      type: "Waste Collection",
+      location: "Vidyagiri, Bagalkot",
+      region: "Vidyagiri",
+      priority: "Medium",
+      status: "In Progress",
+      department: "Sanitation",
+      assignedOfficerId: "OFFICER-001",
+      assignedOfficer: "Officer A",
+      lat: 16.1785,
+      lng: 75.6971,
     },
-
     {
-      worker: "Worker C",
-      workerId: "WORKER-003",
-      assignedOfficerId:
-        "OFFICER-002",
-      assignedOfficer:
-        "Officer B",
-      department:
-        "Waste Management",
-      task:
-        "Clean illegal dumping area",
-      complaintId:
-        "CC-10253",
-      type:
-        "Garbage",
-      location:
-        "College Road, Bagalkot",
-      priority:
-        "High",
-      status:
-        "Completed",
-      progress: 100,
+      id: "CC-10253",
+      type: "Garbage",
+      location: "Vidyagiri, Bagalkot",
+      region: "Vidyagiri",
+      priority: "High",
+      status: "Completed",
+      department: "Sanitation",
+      assignedOfficerId: "OFFICER-001",
+      assignedOfficer: "Officer A",
+      lat: 16.1769,
+      lng: 75.6955,
     },
-
     {
-      worker: "Worker D",
-      workerId: "WORKER-004",
-      assignedOfficerId:
-        "OFFICER-002",
-      assignedOfficer:
-        "Officer B",
-      department:
-        "Waste Management",
-      task:
-        "Remove roadside waste",
-      complaintId:
-        "CC-10256",
-      type:
-        "Waste Removal",
-      location:
-        "Basaveshwar Main Road, Bagalkot",
-      priority:
-        "Medium",
-      status:
-        "In Progress",
-      progress: 45,
+      id: "CC-10247",
+      type: "Pothole",
+      location: "Basaveshwar Main Road, Bagalkot",
+      region: "Bagalkote",
+      priority: "Medium",
+      status: "In Progress",
+      department: "PWD",
+      assignedOfficerId: "OFFICER-002",
+      assignedOfficer: "Officer B",
+      lat: 16.1815,
+      lng: 75.6952,
     },
-
     {
-      worker: "Worker E",
-      workerId: "WORKER-005",
-      assignedOfficerId:
-        "OFFICER-002",
-      assignedOfficer:
-        "Officer B",
-      department:
-        "Roads & Infrastructure",
-      task:
-        "Repair reported pothole",
-      complaintId:
-        "CC-10247",
-      type:
-        "Pothole",
-      location:
-        "Main Road, Bagalkot",
-      priority:
-        "Medium",
-      status:
-        "In Progress",
-      progress: 55,
+      id: "CC-10246",
+      type: "Street Light",
+      location: "College Road, Bagalkot",
+      region: "Vidyagiri",
+      priority: "High",
+      status: "Pending",
+      department: "Streetlight",
+      assignedOfficerId: "OFFICER-003",
+      assignedOfficer: "Officer C",
+      lat: 16.1752,
+      lng: 75.6915,
     },
-
     {
-      worker: "Worker F",
-      workerId: "WORKER-006",
-      assignedOfficerId:
-        "OFFICER-003",
-      assignedOfficer:
-        "Officer C",
-      department:
-        "Electrical / Street Lighting",
-      task:
-        "Repair damaged street light",
-      complaintId:
-        "CC-10246",
-      type:
-        "Street Light",
-      location:
-        "College Road, Bagalkot",
-      priority:
-        "High",
-      status:
-        "Pending",
-      progress: 0,
+      id: "CC-10245",
+      type: "Water Leakage",
+      location: "Sector 4, Bagalkot",
+      region: "Navanagar",
+      priority: "Medium",
+      status: "Resolved",
+      department: "Water Supply",
+      assignedOfficerId: "OFFICER-004",
+      assignedOfficer: "Officer D",
+      lat: 16.184,
+      lng: 75.7005,
+    },
+    {
+      id: "CC-10244",
+      type: "Road Damage",
+      location: "Ring Road, Bagalkot",
+      region: "Gaddankeri",
+      priority: "High",
+      status: "Pending",
+      department: "PWD",
+      assignedOfficerId: "OFFICER-005",
+      assignedOfficer: "Officer E",
+      lat: 16.1805,
+      lng: 75.6985,
     },
   ]);
 
   // ==================================================
-  // SEARCH / FILTER STATES
+  // OFFICER ACCESS FILTER
   // ==================================================
 
-  const [searchTerm, setSearchTerm] =
-    useState("");
+  const officerComplaints = useMemo(() => {
+    return complaints.filter((complaint) => {
+      const matchesOfficer =
+        String(getComplaintOfficerId(complaint)) ===
+        String(currentOfficerId);
 
-  const [statusFilter, setStatusFilter] =
-    useState("All");
+      const matchesDepartment =
+        getDepartment(getComplaintDepartment(complaint)) ===
+        getDepartment(currentOfficerDepartment);
 
-  const [priorityFilter, setPriorityFilter] =
-    useState("All");
+      const matchesRegion =
+        getRegion(getComplaintRegion(complaint)) ===
+        getRegion(currentOfficerRegion);
 
-  const [typeFilter, setTypeFilter] =
-    useState("All");
-
-  // ==================================================
-  // COMPLAINT DATA
-  // ==================================================
-
-  const [complaints, setComplaints] =
-    useState([
-      {
-        id: "CC-10248",
-        type: "Garbage",
-        location:
-          "Vidyagiri, Bagalkot",
-        priority: "High",
-        status: "Pending",
-        department:
-          "Waste Management",
-        assignedOfficerId:
-          "OFFICER-001",
-        assignedOfficer:
-          "Officer A",
-      },
-
-      {
-        id: "CC-10251",
-        type:
-          "Waste Collection",
-        location:
-          "Sector 4, Bagalkot",
-        priority:
-          "Medium",
-        status:
-          "In Progress",
-        department:
-          "Waste Management",
-        assignedOfficerId:
-          "OFFICER-001",
-        assignedOfficer:
-          "Officer A",
-      },
-
-      {
-        id: "CC-10253",
-        type: "Garbage",
-        location:
-          "College Road, Bagalkot",
-        priority:
-          "High",
-        status:
-          "Completed",
-        department:
-          "Waste Management",
-        assignedOfficerId:
-          "OFFICER-001",
-        assignedOfficer:
-          "Officer A",
-      },
-
-      {
-        id: "CC-10247",
-        type: "Pothole",
-        location:
-          "Basaveshwar Main Road, Bagalkot",
-        priority:
-          "Medium",
-        status:
-          "In Progress",
-        department:
-          "Roads & Infrastructure",
-        assignedOfficerId:
-          "OFFICER-002",
-        assignedOfficer:
-          "Officer B",
-      },
-
-      {
-        id: "CC-10246",
-        type:
-          "Street Light",
-        location:
-          "College Road, Bagalkot",
-        priority:
-          "High",
-        status:
-          "Pending",
-        department:
-          "Electrical / Street Lighting",
-        assignedOfficerId:
-          "OFFICER-003",
-        assignedOfficer:
-          "Officer C",
-      },
-
-      {
-        id: "CC-10245",
-        type:
-          "Water Leakage",
-        location:
-          "Sector 4, Bagalkot",
-        priority:
-          "Medium",
-        status:
-          "Resolved",
-        department:
-          "Water Supply",
-        assignedOfficerId:
-          "OFFICER-004",
-        assignedOfficer:
-          "Officer D",
-      },
-
-      {
-        id: "CC-10244",
-        type:
-          "Road Damage",
-        location:
-          "Ring Road, Bagalkot",
-        priority:
-          "High",
-        status:
-          "Pending",
-        department:
-          "Roads & Infrastructure",
-        assignedOfficerId:
-          "OFFICER-005",
-        assignedOfficer:
-          "Officer E",
-      },
-    ]);
+      return (
+        matchesOfficer &&
+        matchesDepartment &&
+        matchesRegion
+      );
+    });
+  }, [
+    complaints,
+    currentOfficerId,
+    currentOfficerDepartment,
+    currentOfficerRegion,
+  ]);
 
   // ==================================================
-  // UPDATE COMPLAINT STATUS
+  // NOTIFICATION MANAGEMENT
+  // ==================================================
+
+  const notificationStorageKey =
+    `officerNotifications_${currentOfficerId}`;
+
+  const [showNotifications, setShowNotifications] =
+    useState(false);
+
+  const [notifications, setNotifications] = useState(() => {
+    try {
+      const saved = localStorage.getItem(
+        `officerNotifications_${
+          currentOfficerId
+        }`
+      );
+
+      if (saved) {
+        return JSON.parse(saved);
+      }
+    } catch (error) {
+      console.error("Unable to load notifications:", error);
+    }
+
+    return officerComplaints.map((complaint) => ({
+      id: `initial-${complaint.id}`,
+      type:
+        complaint.priority === "High"
+          ? "priority"
+          : "assigned",
+      title:
+        complaint.priority === "High"
+          ? "High Priority Complaint"
+          : "Complaint Assigned",
+      message: `${complaint.id} - ${complaint.type} at ${complaint.location}`,
+      time: new Date().toISOString(),
+      read: false,
+    }));
+  });
+
+  const unreadCount = notifications.filter(
+    (notification) => !notification.read
+  ).length;
+
+  // Save notifications
+  useEffect(() => {
+    localStorage.setItem(
+      notificationStorageKey,
+      JSON.stringify(notifications)
+    );
+  }, [notifications, notificationStorageKey]);
+
+  // Detect new assignments and complaint updates
+  const previousComplaintsRef = useRef(officerComplaints);
+
+  useEffect(() => {
+    const previousComplaints = previousComplaintsRef.current;
+
+    const newNotifications = [];
+
+    officerComplaints.forEach((complaint) => {
+      const previous = previousComplaints.find(
+        (item) => item.id === complaint.id
+      );
+
+      if (!previous) {
+        newNotifications.push({
+          id: `assigned-${complaint.id}-${Date.now()}`,
+          type: "assigned",
+          title: "New Complaint Assigned",
+          message: `${complaint.id} - ${complaint.type} has been assigned to you.`,
+          time: new Date().toISOString(),
+          read: false,
+        });
+
+        return;
+      }
+
+      if (previous.status !== complaint.status) {
+        newNotifications.push({
+          id: `status-${complaint.id}-${Date.now()}`,
+          type: "status",
+          title: "Complaint Status Updated",
+          message: `${complaint.id} status changed to ${complaint.status}.`,
+          time: new Date().toISOString(),
+          read: false,
+        });
+      }
+
+      if (
+        previous.priority !== "High" &&
+        complaint.priority === "High"
+      ) {
+        newNotifications.push({
+          id: `priority-${complaint.id}-${Date.now()}`,
+          type: "priority",
+          title: "High Priority Complaint",
+          message: `${complaint.id} requires immediate attention.`,
+          time: new Date().toISOString(),
+          read: false,
+        });
+      }
+    });
+
+    if (newNotifications.length > 0) {
+      setNotifications((previous) =>
+        [...newNotifications, ...previous].slice(0, 30)
+      );
+    }
+
+    previousComplaintsRef.current = officerComplaints;
+  }, [officerComplaints]);
+
+  const markNotificationRead = (id) => {
+    setNotifications((previous) =>
+      previous.map((notification) =>
+        notification.id === id
+          ? { ...notification, read: true }
+          : notification
+      )
+    );
+  };
+
+  const markAllNotificationsRead = () => {
+    setNotifications((previous) =>
+      previous.map((notification) => ({
+        ...notification,
+        read: true,
+      }))
+    );
+  };
+
+  const clearNotifications = () => {
+    setNotifications([]);
+  };
+
+  // ==================================================
+  // STATUS UPDATE
   // ==================================================
 
   const handleStatusUpdate = (
     complaintId,
-    newStatus
+    newStatus,
+    updateData = {}
   ) => {
-
-    setComplaints(
-      (prevComplaints) =>
-        prevComplaints.map(
-          (complaint) =>
-            complaint.id ===
-            complaintId
-              ? {
-                  ...complaint,
-                  status:
-                    newStatus,
-                }
-              : complaint
-        )
+    const targetComplaint = officerComplaints.find(
+      (complaint) => complaint.id === complaintId
     );
 
-    setSelectedComplaint(
-      (prevComplaint) =>
-        prevComplaint &&
-        prevComplaint.id ===
-          complaintId
+    if (!targetComplaint) {
+      console.error(
+        "You cannot update a complaint that is not assigned to you."
+      );
+      return;
+    }
+
+    if (isCompleted(targetComplaint.status)) {
+      console.error(
+        "Completed complaints are read-only. Contact Admin if reopening is required."
+      );
+      return;
+    }
+
+    setComplaints((previousComplaints) =>
+      previousComplaints.map((complaint) =>
+        complaint.id === complaintId
           ? {
-              ...prevComplaint,
-              status:
-                newStatus,
+              ...complaint,
+              ...updateData,
+              status: newStatus,
             }
-          : prevComplaint
+          : complaint
+      )
+    );
+
+    setSelectedComplaint((previousComplaint) =>
+      previousComplaint &&
+      previousComplaint.id === complaintId
+        ? {
+            ...previousComplaint,
+            ...updateData,
+            status: newStatus,
+          }
+        : previousComplaint
     );
   };
-
-  // ==================================================
-  // CURRENT OFFICER COMPLAINTS
-  // ==================================================
-
-  const officerComplaints =
-    complaints.filter(
-      (complaint) =>
-        complaint.assignedOfficerId ===
-        currentOfficerId
-    );
 
   // ==================================================
   // STATISTICS
   // ==================================================
 
-  const totalAssigned =
-    officerComplaints.length;
+  const totalAssigned = officerComplaints.length;
 
-  const pendingCount =
-    officerComplaints.filter(
-      (complaint) =>
-        complaint.status ===
-        "Pending"
-    ).length;
+  const pendingCount = officerComplaints.filter(
+    (complaint) =>
+      normalizeText(complaint.status) === "pending" ||
+      normalizeText(complaint.status) === "new"
+  ).length;
 
-  const inProgressCount =
-    officerComplaints.filter(
-      (complaint) =>
-        complaint.status ===
-        "In Progress"
-    ).length;
+  const inProgressCount = officerComplaints.filter(
+    (complaint) =>
+      normalizeText(complaint.status) === "in progress"
+  ).length;
 
-  const completedCount =
-    officerComplaints.filter(
-      (complaint) =>
-        complaint.status ===
-          "Completed" ||
-        complaint.status ===
-          "Resolved"
-    ).length;
+  const completedCount = officerComplaints.filter(
+    (complaint) => isCompleted(complaint.status)
+  ).length;
 
-  const highPriorityCount =
-    officerComplaints.filter(
-      (complaint) =>
-        complaint.priority ===
-        "High"
-    ).length;
+  const highPriorityCount = officerComplaints.filter(
+    (complaint) =>
+      normalizeText(complaint.priority) === "high"
+  ).length;
 
   // ==================================================
   // FILTER COMPLAINTS
   // ==================================================
 
-  const filteredComplaints =
-    officerComplaints.filter(
-      (complaint) => {
+  const filteredComplaints = officerComplaints.filter(
+    (complaint) => {
+      const search = searchTerm.trim().toLowerCase();
 
-        const search =
-          searchTerm.toLowerCase();
+      const matchesSearch =
+        complaint.id.toLowerCase().includes(search);
 
-        const matchesSearch =
-          complaint.id
-            .toLowerCase()
-            .includes(search) ||
-          complaint.type
-            .toLowerCase()
-            .includes(search) ||
-          complaint.location
-            .toLowerCase()
-            .includes(search);
+      const matchesStatus =
+        statusFilter === "All" ||
+        complaint.status === statusFilter;
 
-        const matchesStatus =
-          statusFilter === "All" ||
-          complaint.status ===
-            statusFilter;
+      const matchesPriority =
+        priorityFilter === "All" ||
+        complaint.priority === priorityFilter;
 
-        const matchesPriority =
-          priorityFilter === "All" ||
-          complaint.priority ===
-            priorityFilter;
-
-        const matchesType =
-          typeFilter === "All" ||
-          complaint.type ===
-            typeFilter;
-
-        return (
-          matchesSearch &&
-          matchesStatus &&
-          matchesPriority &&
-          matchesType
-        );
-      }
-    );
+      return (
+        matchesSearch &&
+        matchesStatus &&
+        matchesPriority
+      );
+    }
+  );
 
   // ==================================================
   // MAP LOCATIONS
   // ==================================================
 
-  const officerMapLocations =
-    useMemo(() => {
-
-      return complaintLocations.filter(
-        (location) =>
-          location.assignedOfficerId ===
-          currentOfficerId
-      );
-
-    }, [currentOfficerId]);
+  const officerMapLocations = useMemo(
+    () =>
+      officerComplaints.filter(
+        (complaint) =>
+          Number.isFinite(Number(complaint.lat)) &&
+          Number.isFinite(Number(complaint.lng))
+      ),
+    [officerComplaints]
+  );
 
   // ==================================================
   // OPEN COMPLAINT
   // ==================================================
 
-  const openComplaint = (
-    complaint
-  ) => {
-
-    setSelectedComplaint(
-      complaint
+  const openComplaint = (complaint) => {
+    const authorizedComplaint = officerComplaints.find(
+      (item) => item.id === complaint.id
     );
 
-    setCurrentPage(
-      "details"
-    );
+    if (!authorizedComplaint) return;
+
+    setSelectedComplaint(authorizedComplaint);
+    setCurrentPage("details");
   };
+
+  // ==================================================
+  // SHARED PAGE LAYOUT
+  // ==================================================
+
+  const renderPage = (content) => (
+    <div className="officer-app">
+      <Sidebar
+        currentPage={currentPage}
+        setCurrentPage={setCurrentPage}
+        onLogout={handleLogout}
+      />
+
+      <main className="main-content">
+        {content}
+      </main>
+    </div>
+  );
 
   // ==================================================
   // MY COMPLAINTS
   // ==================================================
 
-  if (
-    currentPage ===
-    "complaints"
-  ) {
-
-    return (
+  if (currentPage === "complaints") {
+    return renderPage(
       <MyComplaints
-        complaints={
-          complaints
-        }
-        onBack={() =>
-          setCurrentPage(
-            "dashboard"
-          )
-        }
-        onViewComplaint={
-          openComplaint
-        }
+        complaints={officerComplaints}
+        currentOfficerId={currentOfficerId}
+        currentOfficerName={currentOfficerName}
+        currentOfficerDepartment={currentOfficerDepartment}
+        currentOfficerRegion={currentOfficerRegion}
+        onBack={() => setCurrentPage("dashboard")}
+        onViewComplaint={openComplaint}
       />
     );
   }
@@ -873,18 +934,15 @@ function App() {
   // AI MAP MONITORING
   // ==================================================
 
-  if (
-    currentPage ===
-    "map-monitoring"
-  ) {
-
-    return (
+  if (currentPage === "map-monitoring") {
+    return renderPage(
       <AIMapMonitoring
-        onBack={() =>
-          setCurrentPage(
-            "dashboard"
-          )
-        }
+        complaints={officerComplaints}
+        currentOfficerId={currentOfficerId}
+        currentOfficerName={currentOfficerName}
+        currentOfficerDepartment={currentOfficerDepartment}
+        currentOfficerRegion={currentOfficerRegion}
+        onBack={() => setCurrentPage("dashboard")}
       />
     );
   }
@@ -893,47 +951,12 @@ function App() {
   // COMPLAINT DETAILS
   // ==================================================
 
-  if (
-    currentPage ===
-    "details"
-  ) {
-
-    return (
+  if (currentPage === "details") {
+    return renderPage(
       <ComplaintDetails
-        complaint={
-          selectedComplaint
-        }
-        onBack={() =>
-          setCurrentPage(
-            "complaints"
-          )
-        }
-        onStatusUpdate={
-          handleStatusUpdate
-        }
-      />
-    );
-  }
-
-  // ==================================================
-  // AI WORKER MONITORING
-  // ==================================================
-
-  if (
-    currentPage ===
-    "worker-monitoring"
-  ) {
-
-    return (
-      <AIWorkerMonitoring
-        workerTasks={
-          workerTasks
-        }
-        onBack={() =>
-          setCurrentPage(
-            "dashboard"
-          )
-        }
+        complaint={selectedComplaint}
+        onBack={() => setCurrentPage("complaints")}
+        onStatusUpdate={handleStatusUpdate}
       />
     );
   }
@@ -942,18 +965,15 @@ function App() {
   // PROFILE
   // ==================================================
 
-  if (
-    currentPage ===
-    "profile"
-  ) {
-
-    return (
+  if (currentPage === "profile") {
+    return renderPage(
       <Profile
-        onBack={() =>
-          setCurrentPage(
-            "dashboard"
-          )
-        }
+        officerData={officerData}
+        currentOfficerName={currentOfficerName}
+        currentOfficerId={currentOfficerId}
+        currentOfficerDepartment={currentOfficerDepartment}
+        currentOfficerRegion={currentOfficerRegion}
+        onBack={() => setCurrentPage("dashboard")}
       />
     );
   }
@@ -962,239 +982,111 @@ function App() {
   // HISTORY
   // ==================================================
 
-  if (
-    currentPage ===
-    "history"
-  ) {
+  if (currentPage === "history") {
+    const completedComplaints = officerComplaints.filter(
+      (complaint) => isCompleted(complaint.status)
+    );
 
-    const completedComplaints =
-      officerComplaints.filter(
-        (complaint) =>
-          complaint.status ===
-            "Completed" ||
-          complaint.status ===
-            "Resolved"
-      );
+    return renderPage(
+      <>
+        <header className="top-header">
+          <div>
+            <h1>Complaint History</h1>
+            <p>
+              Previously completed complaints assigned to you.
+            </p>
+          </div>
 
-    return (
-      <div className="officer-app">
-
-        <Sidebar
-          currentPage={
-            currentPage
-          }
-          setCurrentPage={
-            setCurrentPage
-          }
-        />
-
-        <main className="main-content">
-
-          <header className="top-header">
+          <div className="officer-profile">
+            <div className="avatar">O</div>
 
             <div>
-              <h1>
-                Complaint History
-              </h1>
+              <strong>{currentOfficerName}</strong>
+              <small>
+                {currentOfficerDepartment} • {currentOfficerRegion}
+              </small>
+            </div>
+          </div>
+        </header>
 
+        <section className="card complaints-card">
+          <div className="card-header">
+            <div>
+              <h2>Completed Complaints</h2>
               <p>
-                Previously completed
-                complaints assigned
-                to you.
+                Your completed complaints in your assigned region.
               </p>
             </div>
 
-            <div className="officer-profile">
+            <button
+              className="view-all"
+              onClick={() => setCurrentPage("dashboard")}
+            >
+              ← Dashboard
+            </button>
+          </div>
 
-              <div className="avatar">
-                O
-              </div>
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Complaint ID</th>
+                  <th>Type</th>
+                  <th>Location</th>
+                  <th>Priority</th>
+                  <th>Status</th>
+                  <th>Region</th>
+                </tr>
+              </thead>
 
-              <div>
-                <strong>
-                  {
-                    currentOfficerName
-                  }
-                </strong>
-
-                <small>
-                  {
-                    currentOfficerDepartment
-                  }
-                </small>
-              </div>
-
-            </div>
-
-          </header>
-
-          <section className="card complaints-card">
-
-            <div className="card-header">
-
-              <div>
-
-                <h2>
-                  Completed
-                  Complaints
-                </h2>
-
-                <p>
-                  Complaints completed
-                  by your assigned team
-                </p>
-
-              </div>
-
-              <button
-                className="view-all"
-                onClick={() =>
-                  setCurrentPage(
-                    "dashboard"
-                  )
-                }
-              >
-                ← Dashboard
-              </button>
-
-            </div>
-
-            <div className="table-container">
-
-              <table>
-
-                <thead>
-
-                  <tr>
-
-                    <th>
-                      Complaint ID
-                    </th>
-
-                    <th>
-                      Type
-                    </th>
-
-                    <th>
-                      Location
-                    </th>
-
-                    <th>
-                      Priority
-                    </th>
-
-                    <th>
-                      Status
-                    </th>
-
-                    <th>
-                      Officer
-                    </th>
-
-                  </tr>
-
-                </thead>
-
-                <tbody>
-
-                  {completedComplaints.length >
-                  0 ? (
-
-                    completedComplaints.map(
-                      (
-                        complaint
-                      ) => (
-
-                        <tr
-                          key={
-                            complaint.id
-                          }
-                        >
-
-                          <td className="complaint-id">
-                            {
-                              complaint.id
-                            }
-                          </td>
-
-                          <td>
-                            {
-                              complaint.type
-                            }
-                          </td>
-
-                          <td>
-                            {
-                              complaint.location
-                            }
-                          </td>
-
-                          <td>
-
-                            <span
-                              className={`priority ${complaint.priority.toLowerCase()}`}
-                            >
-                              {
-                                complaint.priority
-                              }
-                            </span>
-
-                          </td>
-
-                          <td>
-
-                            <span className="status completed">
-                              {
-                                complaint.status
-                              }
-                            </span>
-
-                          </td>
-
-                          <td>
-                            {
-                              complaint.assignedOfficer
-                            }
-                          </td>
-
-                        </tr>
-
-                      )
-                    )
-
-                  ) : (
-
-                    <tr>
-
-                      <td
-                        colSpan="6"
-                        style={{
-                          textAlign:
-                            "center",
-                          padding:
-                            "40px",
-                        }}
-                      >
-                        No completed
-                        complaints assigned
-                        to you yet.
+              <tbody>
+                {completedComplaints.length > 0 ? (
+                  completedComplaints.map((complaint) => (
+                    <tr key={complaint.id}>
+                      <td className="complaint-id">
+                        {complaint.id}
                       </td>
 
+                      <td>{complaint.type}</td>
+                      <td>{complaint.location}</td>
+
+                      <td>
+                        <span
+                          className={`priority ${String(
+                            complaint.priority
+                          ).toLowerCase()}`}
+                        >
+                          {complaint.priority}
+                        </span>
+                      </td>
+
+                      <td>
+                        <span className="status completed">
+                          {complaint.status}
+                        </span>
+                      </td>
+
+                      <td>{getComplaintRegion(complaint)}</td>
                     </tr>
-
-                  )}
-
-                </tbody>
-
-              </table>
-
-            </div>
-
-          </section>
-
-        </main>
-
-      </div>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan="6"
+                      style={{
+                        textAlign: "center",
+                        padding: "40px",
+                      }}
+                    >
+                      No completed complaints assigned to you yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      </>
     );
   }
 
@@ -1202,904 +1094,461 @@ function App() {
   // DASHBOARD
   // ==================================================
 
-  return (
-    <div className="officer-app">
+  return renderPage(
+    <>
+      <header className="top-header">
 
-      {/* SIDEBAR */}
+        <div>
+          <h1>
+            Good Morning, {currentOfficerName}! 👋
+          </h1>
 
-      <Sidebar
-        currentPage={
-          currentPage
-        }
-        setCurrentPage={
-          setCurrentPage
-        }
-      />
+          <p>
+            Here's your assigned work for today.
+          </p>
+        </div>
 
-      <main className="main-content">
+        <LiveDateTime />
 
-        {/* HEADER */}
+        <div className="officer-profile">
 
-        <header className="top-header">
+          {/* NOTIFICATION BELL */}
+
+          <div
+            className="notification-wrapper"
+            style={{ position: "relative" }}
+          >
+            <button
+              type="button"
+              className="notification"
+              onClick={() =>
+                setShowNotifications((previous) => !previous)
+              }
+              aria-label="Open notifications"
+              aria-expanded={showNotifications}
+            >
+              🔔
+
+              {unreadCount > 0 && (
+                <span className="notification-badge">
+                  {unreadCount > 9 ? "9+" : unreadCount}
+                </span>
+              )}
+            </button>
+
+            {showNotifications && (
+              <NotificationPanel
+                notifications={notifications}
+                unreadCount={unreadCount}
+                onMarkRead={markNotificationRead}
+                onMarkAllRead={markAllNotificationsRead}
+                onClear={clearNotifications}
+                onClose={() => setShowNotifications(false)}
+              />
+            )}
+          </div>
+
+          <div className="avatar">O</div>
 
           <div>
+            <strong>{currentOfficerName}</strong>
 
-            <h1>
-              Good Morning,{" "}
-              {
-                currentOfficerName
-              }! 👋
-            </h1>
-
-            <p>
-              Here's your assigned
-              work for today.
-            </p>
-
+            <small>
+              {currentOfficerDepartment} • {currentOfficerRegion}
+            </small>
           </div>
 
-          <LiveDateTime />
+          <span>⌄</span>
+        </div>
+      </header>
 
-          <div className="officer-profile">
+      {/* OFFICER ASSIGNMENT INFORMATION */}
 
-            <div className="notification">
-              🔔
-            </div>
-
-            <div className="avatar">
-              O
-            </div>
-
-            <div>
-
-              <strong>
-                {
-                  currentOfficerName
-                }
-              </strong>
-
-              <small>
-                {
-                  currentOfficerDepartment
-                }
-              </small>
-
-            </div>
-
-            <span>⌄</span>
-
+      <section className="card" style={{ marginBottom: "20px" }}>
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: "24px",
+            padding: "16px",
+          }}
+        >
+          <div>
+            <small>Officer ID</small>
+            <strong style={{ display: "block" }}>
+              {currentOfficerId}
+            </strong>
           </div>
 
-        </header>
+          <div>
+            <small>Assigned Department</small>
+            <strong style={{ display: "block" }}>
+              {currentOfficerDepartment}
+            </strong>
+          </div>
 
-        {/* STATISTICS */}
+          <div>
+            <small>Assigned Region</small>
+            <strong style={{ display: "block" }}>
+              {currentOfficerRegion}
+            </strong>
+          </div>
+        </div>
+      </section>
 
-        <section className="stats-grid">
+      {/* STATISTICS */}
 
-          <div className="stat-card">
+      <section className="stats-grid">
+        <div className="stat-card">
+          <div className="stat-icon green">▣</div>
 
-            <div className="stat-icon green">
-              ▣
-            </div>
+          <div>
+            <p>Total Assigned</p>
+            <h2>{totalAssigned}</h2>
+            <span>Complaints assigned to you</span>
+          </div>
+        </div>
 
+        <div className="stat-card">
+          <div className="stat-icon yellow">◷</div>
+
+          <div>
+            <p>Pending</p>
+            <h2>{pendingCount}</h2>
+            <span>Awaiting action</span>
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon blue">✣</div>
+
+          <div>
+            <p>In Progress</p>
+            <h2>{inProgressCount}</h2>
+            <span>Currently being handled</span>
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon green">✓</div>
+
+          <div>
+            <p>Completed</p>
+            <h2>{completedCount}</h2>
+            <span>Resolved complaints</span>
+          </div>
+        </div>
+
+        <div className="stat-card">
+          <div className="stat-icon red">!</div>
+
+          <div>
+            <p>High Priority</p>
+            <h2>{highPriorityCount}</h2>
+            <span>Need close attention</span>
+          </div>
+        </div>
+      </section>
+
+      {/* DASHBOARD GRID */}
+
+      <section className="dashboard-grid">
+
+        {/* ASSIGNED COMPLAINTS */}
+
+        <div className="card complaints-card">
+
+          <div className="card-header">
             <div>
-
+              <h2>Today's Assigned Complaints</h2>
               <p>
-                Total Assigned
+                Complaints assigned to you by CivicConnect AI
               </p>
-
-              <h2>
-                {
-                  totalAssigned
-                }
-              </h2>
-
-              <span>
-                Complaints assigned
-                to you
-              </span>
-
             </div>
 
+            <button
+              className="view-all"
+              onClick={() => setCurrentPage("complaints")}
+            >
+              View All →
+            </button>
           </div>
 
-          <div className="stat-card">
-
-            <div className="stat-icon yellow">
-              ◷
-            </div>
-
-            <div>
-
-              <p>
-                Pending
-              </p>
-
-              <h2>
-                {
-                  pendingCount
-                }
-              </h2>
-
-              <span>
-                Awaiting action
-              </span>
-
-            </div>
-
-          </div>
-
-          <div className="stat-card">
-
-            <div className="stat-icon blue">
-              ✣
-            </div>
-
-            <div>
-
-              <p>
-                In Progress
-              </p>
-
-              <h2>
-                {
-                  inProgressCount
-                }
-              </h2>
-
-              <span>
-                Currently being
-                handled
-              </span>
-
-            </div>
-
-          </div>
-
-          <div className="stat-card">
-
-            <div className="stat-icon green">
-              ✓
-            </div>
-
-            <div>
-
-              <p>
-                Completed
-              </p>
-
-              <h2>
-                {
-                  completedCount
-                }
-              </h2>
-
-              <span>
-                Resolved tasks
-              </span>
-
-            </div>
-
-          </div>
-
-          <div className="stat-card">
-
-            <div className="stat-icon red">
-              !
-            </div>
-
-            <div>
-
-              <p>
-                High Priority
-              </p>
-
-              <h2>
-                {
-                  highPriorityCount
-                }
-              </h2>
-
-              <span>
-                Need close attention
-              </span>
-
-            </div>
-
-          </div>
-
-        </section>
-
-        {/* DASHBOARD GRID */}
-
-        <section className="dashboard-grid">
-
-          {/* ASSIGNED COMPLAINTS */}
-
-          <div className="card complaints-card">
-
-            <div className="card-header">
-
-              <div>
-
-                <h2>
-                  Today's Assigned
-                  Complaints
-                </h2>
-
-                <p>
-                  Complaints assigned
-                  to you by
-                  CivicConnect AI
-                </p>
-
-              </div>
-
-              <button
-                className="view-all"
-                onClick={() =>
-                  setCurrentPage(
-                    "complaints"
-                  )
-                }
-              >
-                View All →
-              </button>
-
-            </div>
-
-            {/* FILTERS */}
-
-            <div className="complaint-filters">
-
-              <div className="search-box">
-
-                <span>
-                  ⌕
-                </span>
-
-                <input
-                  type="text"
-                  placeholder="Search ID, type, location"
-                  value={
-                    searchTerm
-                  }
-                  onChange={(e) =>
-                    setSearchTerm(
-                      e.target.value
-                    )
-                  }
-                />
-
-              </div>
-
-              <select
-                value={
-                  statusFilter
-                }
-                onChange={(e) =>
-                  setStatusFilter(
-                    e.target.value
-                  )
-                }
-              >
-
-                <option value="All">
-                  Status: All
-                </option>
-
-                <option value="Pending">
-                  Status: Pending
-                </option>
-
-                <option value="In Progress">
-                  Status: In Progress
-                </option>
-
-                <option value="Completed">
-                  Status: Completed
-                </option>
-
-              </select>
-
-              <select
-                value={
-                  priorityFilter
-                }
-                onChange={(e) =>
-                  setPriorityFilter(
-                    e.target.value
-                  )
-                }
-              >
-
-                <option value="All">
-                  Priority: All
-                </option>
-
-                <option value="High">
-                  Priority: High
-                </option>
-
-                <option value="Medium">
-                  Priority: Medium
-                </option>
-
-                <option value="Low">
-                  Priority: Low
-                </option>
-
-              </select>
-
-              <select
-                value={
-                  typeFilter
-                }
-                onChange={(e) =>
-                  setTypeFilter(
-                    e.target.value
-                  )
-                }
-              >
-
-                <option value="All">
-                  Type: All
-                </option>
-
-                <option value="Garbage">
-                  Type: Garbage
-                </option>
-
-                <option value="Waste Collection">
-                  Type: Waste Collection
-                </option>
-
-                <option value="Pothole">
-                  Type: Pothole
-                </option>
-
-                <option value="Street Light">
-                  Type: Street Light
-                </option>
-
-                <option value="Water Leakage">
-                  Type: Water Leakage
-                </option>
-
-                <option value="Road Damage">
-                  Type: Road Damage
-                </option>
-
-              </select>
-
-            </div>
-
-            {/* TABLE */}
-
-            <div className="table-container">
-
-              <table>
-
-                <thead>
-
-                  <tr>
-
-                    <th>
-                      Complaint ID
-                    </th>
-
-                    <th>
-                      Type
-                    </th>
-
-                    <th>
-                      Location
-                    </th>
-
-                    <th>
-                      Status
-                    </th>
-
-                    <th>
-                      Priority
-                    </th>
-
-                    <th>
-                      Actions
-                    </th>
-
-                  </tr>
-
-                </thead>
-
-                <tbody>
-
-                  {filteredComplaints.length >
-                  0 ? (
-
-                    filteredComplaints.map(
-                      (
-                        complaint
-                      ) => (
-
-                        <tr
-                          key={
-                            complaint.id
-                          }
-                        >
-
-                          <td className="complaint-id">
-                            {
-                              complaint.id
-                            }
-                          </td>
-
-                          <td>
-                            {
-                              complaint.type
-                            }
-                          </td>
-
-                          <td>
-                            {
-                              complaint.location
-                            }
-                          </td>
-
-                          <td>
-
-                            <span
-                              className={`status ${complaint.status
-                                .toLowerCase()
-                                .replace(
-                                  " ",
-                                  "-"
-                                )}`}
-                            >
-                              {
-                                complaint.status
-                              }
-                            </span>
-
-                          </td>
-
-                          <td>
-
-                            <span
-                              className={`priority ${complaint.priority.toLowerCase()}`}
-                            >
-                              {
-                                complaint.priority
-                              }
-                            </span>
-
-                          </td>
-
-                          <td>
-
-                            <button
-                              className="view-btn"
-                              onClick={() =>
-                                openComplaint(
-                                  complaint
-                                )
-                              }
-                            >
-                              👁 View
-                            </button>
-
-                          </td>
-
-                        </tr>
-
-                      )
-                    )
-
-                  ) : (
-
-                    <tr>
-
-                      <td
-                        colSpan="6"
-                        style={{
-                          textAlign:
-                            "center",
-                          padding:
-                            "30px",
-                        }}
-                      >
-                        No complaints
-                        found.
-                      </td>
-
-                    </tr>
-
-                  )}
-
-                </tbody>
-
-              </table>
-
-            </div>
-
-          </div>
-
-          {/* MAP */}
-
-          <div className="card map-card">
-
-            <div className="card-header">
-
-              <div>
-
-                <h2>
-                  Complaint Locations
-                </h2>
-
-                <p>
-                  Interactive map view
-                </p>
-
-              </div>
-
-              <span className="satellite-label">
-                🗺️ Live Map
-              </span>
-
-            </div>
-
-            <div className="real-map">
-
-              <DashboardMap
-                locations={
-                  officerMapLocations
-                }
-                currentOfficerName={
-                  currentOfficerName
+          {/* FILTERS */}
+
+          <div className="complaint-filters">
+            <div className="search-box">
+              <span>⌕</span>
+
+              <input
+                type="text"
+                placeholder="Search Complaint ID"
+                value={searchTerm}
+                onChange={(event) =>
+                  setSearchTerm(event.target.value)
                 }
               />
-
             </div>
 
+            <select
+              value={statusFilter}
+              onChange={(event) =>
+                setStatusFilter(event.target.value)
+              }
+            >
+              <option value="All">Status: All</option>
+              <option value="Pending">Status: Pending</option>
+              <option value="In Progress">Status: In Progress</option>
+              <option value="Completed">Status: Completed</option>
+              <option value="Resolved">Status: Resolved</option>
+            </select>
+
+            <select
+              value={priorityFilter}
+              onChange={(event) =>
+                setPriorityFilter(event.target.value)
+              }
+            >
+              <option value="All">Priority: All</option>
+              <option value="High">Priority: High</option>
+              <option value="Medium">Priority: Medium</option>
+              <option value="Low">Priority: Low</option>
+            </select>
           </div>
 
-          {/* RECENT ACTIVITY */}
+          {/* COMPLAINT TABLE */}
 
-          <div className="card activity-card">
+          <div className="table-container">
+            <table>
+              <thead>
+                <tr>
+                  <th>Complaint ID</th>
+                  <th>Type</th>
+                  <th>Location</th>
+                  <th>Status</th>
+                  <th>Priority</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
 
-            <div className="card-header">
+              <tbody>
+                {filteredComplaints.length > 0 ? (
+                  filteredComplaints.map((complaint) => (
+                    <tr key={complaint.id}>
+                      <td className="complaint-id">
+                        {complaint.id}
+                      </td>
 
-              <h2>
-                Recent Activity
-              </h2>
+                      <td>{complaint.type}</td>
+                      <td>{complaint.location}</td>
 
-              <button
-                className="view-all"
-                onClick={() =>
-                  setCurrentPage(
-                    "history"
-                  )
-                }
-              >
-                View All →
-              </button>
+                      <td>
+                        <span
+                          className={`status ${String(
+                            complaint.status
+                          )
+                            .toLowerCase()
+                            .replace(" ", "-")}`}
+                        >
+                          {complaint.status}
+                        </span>
+                      </td>
 
-            </div>
+                      <td>
+                        <span
+                          className={`priority ${String(
+                            complaint.priority
+                          ).toLowerCase()}`}
+                        >
+                          {complaint.priority}
+                        </span>
+                      </td>
 
-            {officerComplaints.length >
-            0 ? (
-
-              officerComplaints.map(
-                (
-                  complaint,
-                  index
-                ) => (
-
-                  <div
-                    className="activity"
-                    key={
-                      complaint.id
-                    }
-                  >
-
-                    <div
-                      className={`activity-icon ${
-                        complaint.status ===
-                        "Completed"
-                          ? "green"
-                          : complaint.status ===
-                            "In Progress"
-                          ? "blue"
-                          : "yellow"
-                      }`}
+                      <td>
+                        <button
+                          className="view-btn"
+                          onClick={() => openComplaint(complaint)}
+                        >
+                          👁 View
+                        </button>
+                      </td>
+                    </tr>
+                  ))
+                ) : (
+                  <tr>
+                    <td
+                      colSpan="6"
+                      style={{
+                        textAlign: "center",
+                        padding: "30px",
+                      }}
                     >
-                      {
-                        complaint.status ===
-                        "Completed"
-                          ? "✓"
-                          : complaint.status ===
-                            "In Progress"
-                          ? "✣"
-                          : "!"
-                      }
-                    </div>
+                      No complaints found for your officer ID,
+                      department and region.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
+        </div>
 
-                    <div>
+        {/* MAP */}
 
-                      <strong>
-
-                        {
-                          complaint.status ===
-                          "Completed"
-                            ? `Complaint completed: ${complaint.id}`
-                            : complaint.status ===
-                              "In Progress"
-                            ? `Work in progress: ${complaint.id}`
-                            : `New complaint assigned: ${complaint.id}`
-                        }
-
-                      </strong>
-
-                      <p>
-
-                        {
-                          complaint.type
-                        }
-
-                        {" • "}
-
-                        {
-                          complaint.location
-                        }
-
-                      </p>
-
-                    </div>
-
-                    <span>
-
-                      {
-                        index ===
-                        0
-                          ? "15 min ago"
-                          : `${
-                              30 +
-                              index *
-                                15
-                            } min ago`
-                      }
-
-                    </span>
-
-                  </div>
-
-                )
-              )
-
-            ) : (
-
-              <p
-                style={{
-                  padding:
-                    "20px",
-                  textAlign:
-                    "center",
-                }}
-              >
-                No recent activity.
+        <div className="card map-card">
+          <div className="card-header">
+            <div>
+              <h2>Complaint Locations</h2>
+              <p>
+                Your assigned region: {currentOfficerRegion}
               </p>
-
-            )}
-
-          </div>
-
-          {/* QUICK ACTIONS */}
-
-          <div className="card quick-card">
-
-            <div className="card-header">
-
-              <h2>
-                Quick Actions
-              </h2>
-
             </div>
 
-            <div className="quick-grid">
-
-              {/* VIEW COMPLAINTS */}
-
-              <button
-                onClick={() =>
-                  setCurrentPage(
-                    "complaints"
-                  )
-                }
-              >
-
-                <span>
-                  ▣
-                </span>
-
-                <div>
-
-                  <strong>
-                    View My Complaints
-                  </strong>
-
-                  <small>
-                    Check AI-assigned
-                    complaints
-                  </small>
-
-                </div>
-
-              </button>
-
-              {/* WORKER MONITORING */}
-
-              <button
-                onClick={() =>
-                  setCurrentPage(
-                    "worker-monitoring"
-                  )
-                }
-              >
-
-                <span>
-                  🤖
-                </span>
-
-                <div>
-
-                  <strong>
-                    AI Worker Monitoring
-                  </strong>
-
-                  <small>
-                    Monitor AI-assigned
-                    worker tasks
-                  </small>
-
-                </div>
-
-              </button>
-
-              {/* MAP MONITORING */}
-
-              <button
-                onClick={() =>
-                  setCurrentPage(
-                    "map-monitoring"
-                  )
-                }
-              >
-
-                <span>
-                  🗺️
-                </span>
-
-                <div>
-
-                  <strong>
-                    AI Map Monitoring
-                  </strong>
-
-                  <small>
-                    Monitor complaint
-                    locations
-                  </small>
-
-                </div>
-
-              </button>
-
-              {/* DETAILS */}
-
-              <button
-                onClick={() => {
-
-                  if (
-                    officerComplaints.length >
-                    0
-                  ) {
-
-                    openComplaint(
-                      officerComplaints[0]
-                    );
-
-                  }
-
-                }}
-              >
-
-                <span>
-                  👁
-                </span>
-
-                <div>
-
-                  <strong>
-                    View Complaint Details
-                  </strong>
-
-                  <small>
-                    Review AI analysis
-                    and status
-                  </small>
-
-                </div>
-
-              </button>
-
-              {/* HISTORY */}
-
-              <button
-                onClick={() =>
-                  setCurrentPage(
-                    "history"
-                  )
-                }
-              >
-
-                <span>
-                  ◷
-                </span>
-
-                <div>
-
-                  <strong>
-                    View History
-                  </strong>
-
-                  <small>
-                    See completed
-                    complaints
-                  </small>
-
-                </div>
-
-              </button>
-
-              {/* PROFILE */}
-
-              <button
-                onClick={() =>
-                  setCurrentPage(
-                    "profile"
-                  )
-                }
-              >
-
-                <span>
-                  ●
-                </span>
-
-                <div>
-
-                  <strong>
-                    Officer Profile
-                  </strong>
-
-                  <small>
-                    View your officer
-                    information
-                  </small>
-
-                </div>
-
-              </button>
-
-            </div>
-
+            <span className="satellite-label">
+              🗺️ Live Map
+            </span>
           </div>
 
-        </section>
+          <div className="real-map">
+            <DashboardMap locations={officerMapLocations} />
+          </div>
+        </div>
 
-      </main>
+        {/* RECENT ACTIVITY */}
 
-    </div>
+        <div className="card activity-card">
+          <div className="card-header">
+            <h2>Recent Activity</h2>
+
+            <button
+              className="view-all"
+              onClick={() => setCurrentPage("history")}
+            >
+              View All →
+            </button>
+          </div>
+
+          {officerComplaints.length > 0 ? (
+            officerComplaints.map((complaint, index) => (
+              <div className="activity" key={complaint.id}>
+                <div
+                  className={`activity-icon ${
+                    isCompleted(complaint.status)
+                      ? "green"
+                      : complaint.status === "In Progress"
+                      ? "blue"
+                      : "yellow"
+                  }`}
+                >
+                  {isCompleted(complaint.status)
+                    ? "✓"
+                    : complaint.status === "In Progress"
+                    ? "✣"
+                    : "!"}
+                </div>
+
+                <div>
+                  <strong>
+                    {isCompleted(complaint.status)
+                      ? `Complaint completed: ${complaint.id}`
+                      : complaint.status === "In Progress"
+                      ? `Work in progress: ${complaint.id}`
+                      : `New complaint assigned: ${complaint.id}`}
+                  </strong>
+
+                  <p>
+                    {complaint.type} • {complaint.location}
+                  </p>
+                </div>
+
+                <span>
+                  {index === 0
+                    ? "Recently"
+                    : `${index * 15} min ago`}
+                </span>
+              </div>
+            ))
+          ) : (
+            <p
+              style={{
+                padding: "20px",
+                textAlign: "center",
+              }}
+            >
+              No recent activity.
+            </p>
+          )}
+        </div>
+
+        {/* QUICK ACTIONS */}
+
+        <div className="card quick-card">
+          <div className="card-header">
+            <h2>Quick Actions</h2>
+          </div>
+
+          <div className="quick-grid">
+
+            <button
+              onClick={() => setCurrentPage("complaints")}
+            >
+              <span>▣</span>
+              <div>
+                <strong>View My Complaints</strong>
+                <small>Check AI-assigned complaints</small>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setCurrentPage("map-monitoring")}
+            >
+              <span>🗺️</span>
+              <div>
+                <strong>AI Map Monitoring</strong>
+                <small>View your complaint locations</small>
+              </div>
+            </button>
+
+            <button
+              onClick={() => {
+                if (officerComplaints.length > 0) {
+                  openComplaint(officerComplaints[0]);
+                }
+              }}
+            >
+              <span>👁</span>
+              <div>
+                <strong>View Complaint Details</strong>
+                <small>Review complaint information</small>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setCurrentPage("history")}
+            >
+              <span>◷</span>
+              <div>
+                <strong>View History</strong>
+                <small>See completed complaints</small>
+              </div>
+            </button>
+
+            <button
+              onClick={() => setCurrentPage("profile")}
+            >
+              <span>●</span>
+              <div>
+                <strong>Officer Profile</strong>
+                <small>View your officer information</small>
+              </div>
+            </button>
+
+          </div>
+        </div>
+
+      </section>
+    </>
   );
 }
 
-export default App;
+export default OfficerDashboard;

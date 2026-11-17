@@ -492,3 +492,20 @@
     width: 100%;
   }
 }
+.complaints-reset-btn {
+  padding: 11px 18px;
+  border: 1px solid #bbd8c8;
+  border-radius: 9px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+  white-space: nowrap;
+}
+
+.complaints-reset-btn:hover {
+  background: #166534;
+  color: white;
+}

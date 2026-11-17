@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import "./ComplaintDetails.css";
 
 import {
@@ -6,13 +6,14 @@ import {
   TileLayer,
   Marker,
   Popup,
+  LayersControl,
 } from "react-leaflet";
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 
 /* ==========================================
-   COMPLAINT LOCATION COORDINATES
+   LOCATION COORDINATES
 ========================================== */
 
 const locationCoordinates = {
@@ -26,13 +27,7 @@ const locationCoordinates = {
 const defaultCoordinates = [16.1778, 75.6961];
 
 /* ==========================================
-   MAPTILER API KEY
-========================================== */
-
-const mapTilerKey = import.meta.env.VITE_MAPTILER_API_KEY;
-
-/* ==========================================
-   COMPLAINT MAP MARKER
+   MAP MARKER
 ========================================== */
 
 const complaintIcon = new L.DivIcon({
@@ -43,6 +38,32 @@ const complaintIcon = new L.DivIcon({
 });
 
 /* ==========================================
+   STATUS NORMALIZATION
+========================================== */
+
+const normalizeStatus = (value) => {
+  const status = (value || "New").toLowerCase();
+
+  if (status === "pending" || status === "new") {
+    return "New";
+  }
+
+  if (status === "assigned") {
+    return "Assigned";
+  }
+
+  if (status === "in progress" || status === "in-progress") {
+    return "In Progress";
+  }
+
+  if (status === "completed" || status === "resolved") {
+    return "Resolved";
+  }
+
+  return "New";
+};
+
+/* ==========================================
    COMPONENT
 ========================================== */
 
@@ -51,27 +72,34 @@ function ComplaintDetails({
   onBack,
   onStatusUpdate,
 }) {
+  const initialStatus = normalizeStatus(complaint?.status);
+
+  const [status, setStatus] = useState(initialStatus);
+  const [remarks, setRemarks] = useState("");
+  const [resolutionPhoto, setResolutionPhoto] = useState(null);
+  const [resolutionPreview, setResolutionPreview] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
 
   /* ==========================================
-     STATUS
+     RESET WHEN COMPLAINT CHANGES
   ========================================== */
 
-  const [status, setStatus] = useState(
-    complaint?.status || "Pending"
-  );
-
-  const [savedStatus, setSavedStatus] = useState(
-    complaint?.status || "Pending"
-  );
+  useEffect(() => {
+    setStatus(normalizeStatus(complaint?.status));
+    setRemarks("");
+    setResolutionPhoto(null);
+    setResolutionPreview("");
+    setError("");
+  }, [complaint]);
 
   /* ==========================================
-     NO COMPLAINT
+     NO COMPLAINT SELECTED
   ========================================== */
 
   if (!complaint) {
     return (
       <div className="complaint-details-page">
-
         <button
           className="details-back-btn"
           onClick={onBack}
@@ -80,113 +108,231 @@ function ComplaintDetails({
         </button>
 
         <div className="no-complaint">
-
-          <h2>
-            No complaint selected
-          </h2>
+          <h2>No complaint selected</h2>
 
           <p>
-            Please select a complaint from My Complaints.
+            Please select a complaint from My Assigned
+            Complaints.
           </p>
-
         </div>
-
       </div>
     );
   }
 
   /* ==========================================
-     COMPLAINT DATA
+     COMPLAINT INFORMATION
   ========================================== */
 
   const complaintData = {
     ...complaint,
 
+    id:
+      complaint.id ||
+      complaint.complaintId ||
+      "N/A",
+
+    type:
+      complaint.type ||
+      complaint.category ||
+      "General",
+
     description:
       complaint.description ||
-      `A ${complaint.type.toLowerCase()} issue has been reported at ${complaint.location}. Please inspect the location and take the necessary action.`,
+      "No complaint description provided.",
 
-    reportedBy: "Citizen",
-
-    reportedDate:
-      complaint.date || "18 Oct 2026, 08:30 AM",
+    location:
+      complaint.location ||
+      "Vidyagiri, Bagalkot",
 
     department:
-      complaint.department || "Waste Management",
+      complaint.department ||
+      "Not specified",
+
+    region:
+      complaint.region ||
+      "Not specified",
+
+    priority:
+      complaint.priority ||
+      complaint.severity ||
+      "Medium",
+
+    date:
+      complaint.date ||
+      complaint.reportedDate ||
+      "Not available",
 
     assignedOfficer:
-      complaint.assignedOfficer || "Current Officer",
+      complaint.assignedOfficer ||
+      complaint.officerName ||
+      "Current Officer",
+
+    aiConfidence:
+      complaint.aiConfidence ??
+      complaint.confidence ??
+      null,
   };
+
+  /* ==========================================
+     COMPLAINT IMAGE
+  ========================================== */
+
+  const complaintImage =
+    complaint.image ||
+    complaint.photo ||
+    complaint.imageUrl ||
+    complaint.photoUrl ||
+    null;
 
   /* ==========================================
      MAP COORDINATES
   ========================================== */
 
-  const complaintCoordinates =
-    locationCoordinates[complaintData.location] ||
-    defaultCoordinates;
+  const locationName = complaintData.location
+    .split(",")[0]
+    .trim();
+
+  const coordinates = useMemo(() => {
+    if (
+      complaint.latitude &&
+      complaint.longitude
+    ) {
+      return [
+        Number(complaint.latitude),
+        Number(complaint.longitude),
+      ];
+    }
+
+    if (
+      complaint.coordinates &&
+      Array.isArray(complaint.coordinates)
+    ) {
+      return complaint.coordinates;
+    }
+
+    return (
+      locationCoordinates[locationName] ||
+      defaultCoordinates
+    );
+  }, [complaint, locationName]);
 
   /* ==========================================
-     AI ASSIGNED WORKER
+     RESOLVED CHECK
   ========================================== */
 
-  const workerData = {
-
-    name:
-      complaint.worker ||
-      "Worker A",
-
-    task:
-      complaint.task ||
-      (
-        complaint.type === "Garbage"
-          ? "Clear and dispose of reported garbage"
-          : `Resolve the reported ${complaint.type.toLowerCase()} issue`
-      ),
-
-    location:
-      complaint.location,
-
-    priority:
-      complaint.priority,
-
-    status:
-      savedStatus === "Completed"
-        ? "Completed"
-        : savedStatus === "In Progress"
-        ? "Working"
-        : "Waiting",
-
-    progress:
-      savedStatus === "Completed"
-        ? 100
-        : savedStatus === "In Progress"
-        ? 65
-        : 0,
-  };
+  const isResolved = status === "Resolved";
+  const canAccept = status === "New";
+  const canStart = status === "Assigned";
+  const canResolve = status === "In Progress";
 
   /* ==========================================
-     STATUS UPDATE
+     PHOTO UPLOAD
   ========================================== */
 
-  const handleStatusUpdate = () => {
+  const handleResolutionPhoto = (event) => {
+    const file = event.target.files?.[0];
 
-    if (status === savedStatus) {
+    if (!file) return;
+
+    if (!file.type.startsWith("image/")) {
+      setError("Please upload a valid image file.");
       return;
     }
 
-    setSavedStatus(status);
-
-    if (onStatusUpdate) {
-      onStatusUpdate(
-        complaintData.id,
-        status
-      );
+    if (resolutionPreview) {
+      URL.revokeObjectURL(resolutionPreview);
     }
 
-    alert(
-      `Complaint ${complaintData.id} status updated to ${status}.`
+    setResolutionPhoto(file);
+
+    setResolutionPreview(
+      URL.createObjectURL(file)
     );
+
+    setError("");
+  };
+
+  /* ==========================================
+     UPDATE STATUS
+  ========================================== */
+
+  const updateComplaintStatus = async (nextStatus) => {
+    if (isResolved) {
+      return;
+    }
+
+    setError("");
+
+    if (
+      nextStatus === "Resolved" &&
+      !remarks.trim()
+    ) {
+      setError(
+        "Please enter resolution remarks before resolving the complaint."
+      );
+      return;
+    }
+
+    if (
+      nextStatus === "Resolved" &&
+      !resolutionPhoto
+    ) {
+      setError(
+        "Please upload a resolution photograph before resolving the complaint."
+      );
+      return;
+    }
+
+    if (
+      nextStatus === "Resolved" &&
+      !window.confirm(
+        "Are you sure you want to mark this complaint as resolved?"
+      )
+    ) {
+      return;
+    }
+
+    try {
+      setSaving(true);
+
+      const updateData = {
+        complaintId: complaintData.id,
+        status: nextStatus,
+        remarks: remarks.trim(),
+        resolutionPhoto,
+        updatedAt: new Date().toISOString(),
+      };
+
+      if (onStatusUpdate) {
+        await onStatusUpdate(
+          complaintData.id,
+          nextStatus,
+          updateData
+        );
+      }
+
+      setStatus(nextStatus);
+
+      if (nextStatus !== "Resolved") {
+        setRemarks("");
+      }
+
+      alert(
+        "Complaint " +
+          complaintData.id +
+          " updated to " +
+          nextStatus +
+          "."
+      );
+    } catch (err) {
+      console.error("Status update failed:", err);
+
+      setError(
+        "Unable to update complaint. Please try again."
+      );
+    } finally {
+      setSaving(false);
+    }
   };
 
   /* ==========================================
@@ -194,36 +340,46 @@ function ComplaintDetails({
   ========================================== */
 
   const handleOpenMap = () => {
-
-    const mapElement =
-      document.getElementById("complaint-map");
-
-    if (mapElement) {
-
-      mapElement.scrollIntoView({
+    document
+      .getElementById("complaint-map")
+      ?.scrollIntoView({
         behavior: "smooth",
         block: "center",
       });
-
-    }
   };
+
+  /* ==========================================
+     STATUS BADGE
+  ========================================== */
+
+  const statusClass = status
+    .toLowerCase()
+    .replace(/\s+/g, "-");
+
+  /* ==========================================
+     WORKFLOW STEPS
+  ========================================== */
+
+  const workflowSteps = [
+    "New",
+    "Assigned",
+    "In Progress",
+    "Resolved",
+  ];
+
+  const currentStep = workflowSteps.indexOf(status);
 
   /* ==========================================
      RETURN UI
   ========================================== */
 
   return (
-
     <div className="complaint-details-page">
 
-      {/* ======================================
-          TOP HEADER
-      ====================================== */}
+      {/* HEADER */}
 
       <div className="details-top">
-
         <div>
-
           <button
             className="details-back-btn"
             onClick={onBack}
@@ -231,543 +387,224 @@ function ComplaintDetails({
             ← Back to My Complaints
           </button>
 
-          <h1>
-            Complaint Details
-          </h1>
+          <h1>Complaint Details</h1>
 
           <p>
-            Review the complaint and update its status
-            after handling the work.
+            Review the complaint, inspect its location
+            and manage its progress.
           </p>
-
         </div>
 
-        <span
-          className={`large-status ${
-            savedStatus
-              .toLowerCase()
-              .replace(" ", "-")
-          }`}
-        >
-          {savedStatus}
+        <span className={"large-status " + statusClass}>
+          {status}
         </span>
-
       </div>
 
       <div className="details-layout">
 
-        {/* ======================================
-            MAIN CONTENT
-        ====================================== */}
+        {/* MAIN CONTENT */}
 
         <div className="details-main">
 
-          {/* ======================================
-              COMPLAINT OVERVIEW
-          ====================================== */}
+          {/* COMPLAINT OVERVIEW */}
 
           <div className="details-card complaint-overview">
 
             <div className="complaint-title-row">
-
               <div>
-
                 <span className="details-label">
                   Complaint ID
                 </span>
 
-                <h2>
-                  {complaintData.id}
-                </h2>
-
+                <h2>{complaintData.id}</h2>
               </div>
 
               <span
-                className={`large-priority ${
+                className={
+                  "large-priority " +
                   complaintData.priority.toLowerCase()
-                }`}
+                }
               >
                 {complaintData.priority} Priority
               </span>
-
             </div>
 
             <div className="details-info-grid">
 
               <div className="info-item">
-
-                <span>
-                  Complaint Type
-                </span>
-
-                <strong>
-                  {complaintData.type}
-                </strong>
-
+                <span>Complaint Type</span>
+                <strong>{complaintData.type}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  Department
-                </span>
-
-                <strong>
-                  {complaintData.department}
-                </strong>
-
+                <span>Department</span>
+                <strong>{complaintData.department}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  Reported By
-                </span>
-
-                <strong>
-                  {complaintData.reportedBy}
-                </strong>
-
+                <span>Assigned Region</span>
+                <strong>{complaintData.region}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  Reported Date
-                </span>
-
-                <strong>
-                  {complaintData.reportedDate}
-                </strong>
-
+                <span>Reported Date</span>
+                <strong>{complaintData.date}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  Assigned Officer
-                </span>
-
-                <strong>
-                  {complaintData.assignedOfficer}
-                </strong>
-
+                <span>Assigned Officer</span>
+                <strong>{complaintData.assignedOfficer}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  Location
-                </span>
-
+                <span>Location</span>
                 <strong>
                   📍 {complaintData.location}
                 </strong>
-
               </div>
 
             </div>
-
           </div>
 
-          {/* ======================================
-              AI ANALYSIS
-          ====================================== */}
+          {/* AI ANALYSIS */}
 
           <div className="details-card">
 
             <div className="section-heading">
-
               <div>
-
-                <h2>
-                  AI Complaint Analysis
-                </h2>
+                <h2>AI Complaint Analysis</h2>
 
                 <p>
                   Information detected and classified
-                  by CivicConnect AI
+                  by CivicConnect AI.
                 </p>
-
               </div>
 
+              <span className="ai-badge">
+                🤖 AI Analysed
+              </span>
             </div>
 
             <div className="details-info-grid">
 
               <div className="info-item">
-
-                <span>
-                  Detected Type
-                </span>
-
-                <strong>
-                  {complaintData.type}
-                </strong>
-
+                <span>AI Detected Category</span>
+                <strong>{complaintData.type}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  Detected Department
-                </span>
-
-                <strong>
-                  {complaintData.department}
-                </strong>
-
+                <span>Recommended Department</span>
+                <strong>{complaintData.department}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  Detected Priority
-                </span>
-
-                <strong>
-                  {complaintData.priority}
-                </strong>
-
+                <span>Detected Severity</span>
+                <strong>{complaintData.priority}</strong>
               </div>
 
               <div className="info-item">
-
-                <span>
-                  AI Assignment
-                </span>
+                <span>AI Confidence Score</span>
 
                 <strong>
-                  Assigned to Officer
+                  {complaintData.aiConfidence !== null
+                    ? complaintData.aiConfidence + "%"
+                    : "Not available"}
                 </strong>
+              </div>
 
+              <div className="info-item">
+                <span>Assignment Method</span>
+                <strong>AI Department Routing</strong>
+              </div>
+
+              <div className="info-item">
+                <span>Assignment Status</span>
+                <strong>{status}</strong>
               </div>
 
             </div>
-
           </div>
 
-          {/* ======================================
-              AI ASSIGNED WORKER
-          ====================================== */}
+          {/* DESCRIPTION */}
 
           <div className="details-card">
 
             <div className="section-heading">
-
               <div>
-
-                <h2>
-                  AI Assigned Worker
-                </h2>
+                <h2>Complaint Description</h2>
 
                 <p>
-                  Worker selected automatically by
-                  CivicConnect AI
+                  Details submitted by the citizen.
                 </p>
-
               </div>
-
-              <span className="ai-badge">
-                🤖 AI Assigned
-              </span>
-
-            </div>
-
-            <div className="worker-assignment-box">
-
-              <div className="worker-profile">
-
-                <div className="worker-avatar">
-                  W
-                </div>
-
-                <div>
-
-                  <strong>
-                    {workerData.name}
-                  </strong>
-
-                  <span>
-                    AI Selected Worker
-                  </span>
-
-                </div>
-
-              </div>
-
-              <div className="worker-task">
-
-                <span>
-                  Assigned Task
-                </span>
-
-                <strong>
-                  {workerData.task}
-                </strong>
-
-              </div>
-
-              <div className="worker-task">
-
-                <span>
-                  Location
-                </span>
-
-                <strong>
-                  📍 {workerData.location}
-                </strong>
-
-              </div>
-
-              <div className="worker-task">
-
-                <span>
-                  Priority
-                </span>
-
-                <strong>
-                  {workerData.priority}
-                </strong>
-
-              </div>
-
-              <div className="worker-progress">
-
-                <div className="progress-header">
-
-                  <span>
-                    Task Progress
-                  </span>
-
-                  <strong>
-                    {workerData.progress}%
-                  </strong>
-
-                </div>
-
-                <div className="progress-bar">
-
-                  <div
-                    className="progress-fill"
-                    style={{
-                      width:
-                        `${workerData.progress}%`,
-                    }}
-                  />
-
-                </div>
-
-                <span className="worker-status">
-                  {workerData.status}
-                </span>
-
-              </div>
-
-            </div>
-
-            <div className="officer-only-note">
-
-              <strong>
-                🤖 AI Worker Assignment
-              </strong>
-
-              <p>
-                The worker is assigned automatically by
-                AI based on complaint type, department,
-                location, priority and availability.
-                Officers only monitor the worker and
-                verify the completed work.
-              </p>
-
-            </div>
-
-          </div>
-
-          {/* ======================================
-              STATUS MANAGEMENT
-          ====================================== */}
-
-          <div className="details-card">
-
-            <div className="section-heading">
-
-              <div>
-
-                <h2>
-                  Update Complaint Status
-                </h2>
-
-                <p>
-                  Only the assigned officer can update
-                  the complaint status.
-                </p>
-
-              </div>
-
-            </div>
-
-            <div className="status-management">
-
-              <div className="status-current">
-
-                <span>
-                  Current Status
-                </span>
-
-                <strong
-                  className={`status ${
-                    savedStatus
-                      .toLowerCase()
-                      .replace(" ", "-")
-                  }`}
-                >
-                  {savedStatus}
-                </strong>
-
-              </div>
-
-              <div className="status-update-box">
-
-                <label>
-                  Change Status
-                </label>
-
-                <select
-                  value={status}
-                  onChange={(e) =>
-                    setStatus(e.target.value)
-                  }
-                  className="details-select"
-                >
-
-                  <option value="Pending">
-                    Pending
-                  </option>
-
-                  <option value="In Progress">
-                    In Progress
-                  </option>
-
-                  <option value="Completed">
-                    Completed
-                  </option>
-
-                </select>
-
-                <button
-                  className="primary-action"
-                  onClick={handleStatusUpdate}
-                  disabled={
-                    status === savedStatus
-                  }
-                >
-                  Update Status
-                </button>
-
-              </div>
-
-            </div>
-
-          </div>
-
-          {/* ======================================
-              DESCRIPTION
-          ====================================== */}
-
-          <div className="details-card">
-
-            <div className="section-heading">
-
-              <div>
-
-                <h2>
-                  Complaint Description
-                </h2>
-
-                <p>
-                  Details provided by the citizen
-                </p>
-
-              </div>
-
             </div>
 
             <div className="description-box">
               {complaintData.description}
             </div>
-
           </div>
 
-          {/* ======================================
-              PHOTO
-          ====================================== */}
+          {/* CITIZEN PHOTO */}
 
           <div className="details-card">
 
             <div className="section-heading">
-
               <div>
-
-                <h2>
-                  Complaint Photo
-                </h2>
+                <h2>Complaint Photo</h2>
 
                 <p>
-                  Photo submitted by the citizen
+                  Original photograph submitted by
+                  the citizen.
                 </p>
-
               </div>
-
             </div>
 
             <div className="complaint-photo">
 
-              <div className="photo-placeholder">
+              {complaintImage ? (
+                <img
+                  src={complaintImage}
+                  alt="Citizen complaint"
+                  style={{
+                    width: "100%",
+                    maxHeight: "420px",
+                    objectFit: "contain",
+                    borderRadius: "12px",
+                  }}
+                />
+              ) : (
+                <div className="photo-placeholder">
+                  <div className="photo-icon">
+                    📷
+                  </div>
 
-                <div className="photo-icon">
-                  📷
+                  <h3>No Complaint Photo</h3>
+
+                  <p>
+                    The citizen's uploaded image will
+                    appear here when image data is
+                    available.
+                  </p>
                 </div>
-
-                <h3>
-                  Complaint Photo
-                </h3>
-
-                <p>
-                  Citizen submitted image will appear
-                  here when connected to the backend.
-                </p>
-
-              </div>
+              )}
 
             </div>
-
           </div>
 
-          {/* ======================================
-              COMPLAINT LOCATION
-          ====================================== */}
+          {/* LOCATION */}
 
           <div className="details-card">
 
             <div className="section-heading">
-
               <div>
-
-                <h2>
-                  Complaint Location
-                </h2>
+                <h2>Complaint Location</h2>
 
                 <p>
                   Location detected from the citizen
-                  complaint
+                  complaint.
                 </p>
-
               </div>
-
             </div>
-
-            {/* LOCATION PREVIEW */}
 
             <div className="location-preview">
 
@@ -776,15 +613,14 @@ function ComplaintDetails({
               </div>
 
               <div className="location-info">
-
                 <strong>
                   {complaintData.location}
                 </strong>
 
                 <p>
+                  {complaintData.region},
                   Bagalkot, Karnataka
                 </p>
-
               </div>
 
               <button
@@ -797,107 +633,336 @@ function ComplaintDetails({
 
             </div>
 
-            {/* ==================================
-                INTERACTIVE HYBRID MAP
-            ================================== */}
+            {/* MAP WITH STREET AND SATELLITE LAYERS */}
 
             <div
               id="complaint-map"
               className="complaint-map-wrapper"
+              style={{
+                width: "100%",
+                height: "420px",
+                minHeight: "420px",
+                borderRadius: "12px",
+                overflow: "hidden",
+              }}
             >
-
               <MapContainer
-                center={complaintCoordinates}
+                key={complaintData.id}
+                center={coordinates}
                 zoom={17}
                 minZoom={14}
                 maxZoom={19}
                 scrollWheelZoom={true}
                 className="complaint-details-map"
+                style={{
+                  width: "100%",
+                  height: "100%",
+                }}
               >
 
-                <TileLayer
-                  url={`https://api.maptiler.com/maps/hybrid-v4/{z}/{x}/{y}.jpg?key=${mapTilerKey}`}
-                  tileSize={512}
-                  zoomOffset={-1}
-                  minZoom={1}
-                  maxZoom={22}
-                  attribution='&copy; <a href="https://www.maptiler.com/copyright/" target="_blank">MapTiler</a> &copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>'
-                  crossOrigin={true}
-                  detectRetina={true}
-                />
+                <LayersControl position="topright">
+
+                  {/* OPENSTREETMAP - DEFAULT STREET MAP */}
+
+                  <LayersControl.BaseLayer
+                    checked
+                    name="Street Map"
+                  >
+                    <TileLayer
+                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                      attribution="&copy; OpenStreetMap contributors"
+                      subdomains={["a", "b", "c"]}
+                      maxZoom={19}
+                    />
+                  </LayersControl.BaseLayer>
+
+                  {/* ESRI SATELLITE MAP */}
+
+                  <LayersControl.BaseLayer
+                    name="Satellite"
+                  >
+                    <TileLayer
+                      url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                      attribution="Tiles &copy; Esri, Maxar, Earthstar Geographics"
+                      maxZoom={19}
+                      maxNativeZoom={16}
+                    />
+                  </LayersControl.BaseLayer>
+
+                </LayersControl>
+
+                {/* COMPLAINT MARKER */}
 
                 <Marker
-                  position={complaintCoordinates}
+                  position={coordinates}
                   icon={complaintIcon}
                 >
-
                   <Popup>
-
                     <strong>
                       {complaintData.id}
                     </strong>
 
                     <br />
 
-                    Problem: {complaintData.type}
+                    Issue: {complaintData.type}
 
                     <br />
 
                     Location: {complaintData.location}
-
-                    <br />
-
-                    Bagalkot, Karnataka
-
                   </Popup>
-
                 </Marker>
 
               </MapContainer>
+            </div>
+          </div>
+
+          {/* OFFICER STATUS MANAGEMENT */}
+
+          <div className="details-card">
+
+            <div className="section-heading">
+              <div>
+                <h2>Complaint Progress Management</h2>
+
+                <p>
+                  Update the complaint as you handle
+                  the assigned work.
+                </p>
+              </div>
+            </div>
+
+            {/* WORKFLOW */}
+
+            <div className="progress-timeline">
+
+              {workflowSteps.map((step, index) => (
+                <div
+                  key={step}
+                  className={
+                    "timeline-item " +
+                    (index <= currentStep ? "active" : "")
+                  }
+                >
+                  <div className="timeline-dot">
+                    {index <= currentStep
+                      ? "✓"
+                      : index + 1}
+                  </div>
+
+                  <div>
+                    <strong>{step}</strong>
+
+                    <span>
+                      {step === "New" &&
+                        "Complaint received"}
+
+                      {step === "Assigned" &&
+                        "Complaint accepted by officer"}
+
+                      {step === "In Progress" &&
+                        "Officer is handling the complaint"}
+
+                      {step === "Resolved" &&
+                        "Complaint resolution completed"}
+                    </span>
+                  </div>
+                </div>
+              ))}
 
             </div>
+
+            {/* ERROR */}
+
+            {error && (
+              <div
+                style={{
+                  background: "#fff0f0",
+                  color: "#b42318",
+                  padding: "12px",
+                  borderRadius: "8px",
+                  marginTop: "18px",
+                }}
+              >
+                {error}
+              </div>
+            )}
+
+            {/* RESOLVED MESSAGE */}
+
+            {isResolved ? (
+              <div
+                className="officer-only-note"
+                style={{ marginTop: "20px" }}
+              >
+                <strong>
+                  ✓ Complaint Resolved
+                </strong>
+
+                <p>
+                  This complaint is now read-only.
+                  Contact the administrator if it
+                  needs to be reopened.
+                </p>
+              </div>
+            ) : (
+              <>
+                {/* REMARKS */}
+
+                <div
+                  className="status-update-box"
+                  style={{ marginTop: "20px" }}
+                >
+                  <label>
+                    Progress / Resolution Remarks
+                  </label>
+
+                  <textarea
+                    value={remarks}
+                    onChange={(e) =>
+                      setRemarks(e.target.value)
+                    }
+                    placeholder="Enter work progress or resolution details..."
+                    rows={4}
+                    disabled={saving}
+                    style={{
+                      width: "100%",
+                      padding: "12px",
+                      marginTop: "8px",
+                      borderRadius: "8px",
+                      border: "1px solid #d8ded8",
+                      resize: "vertical",
+                    }}
+                  />
+                </div>
+
+                {/* RESOLUTION PHOTO */}
+
+                {canResolve && (
+                  <div
+                    className="status-update-box"
+                    style={{ marginTop: "20px" }}
+                  >
+                    <label>
+                      Upload Resolution Photograph *
+                    </label>
+
+                    <p>
+                      Upload a photograph showing that
+                      the reported issue has been fixed.
+                    </p>
+
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleResolutionPhoto}
+                      disabled={saving}
+                      style={{ marginTop: "10px" }}
+                    />
+
+                    {resolutionPreview && (
+                      <div style={{ marginTop: "15px" }}>
+                        <img
+                          src={resolutionPreview}
+                          alt="Resolution proof"
+                          style={{
+                            width: "100%",
+                            maxWidth: "350px",
+                            maxHeight: "250px",
+                            objectFit: "contain",
+                            borderRadius: "10px",
+                          }}
+                        />
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* ACTION BUTTONS */}
+
+                <div
+                  style={{
+                    display: "flex",
+                    flexWrap: "wrap",
+                    gap: "12px",
+                    marginTop: "22px",
+                  }}
+                >
+
+                  {canAccept && (
+                    <button
+                      className="primary-action"
+                      disabled={saving}
+                      onClick={() =>
+                        updateComplaintStatus("Assigned")
+                      }
+                    >
+                      {saving
+                        ? "Updating..."
+                        : "Accept Complaint"}
+                    </button>
+                  )}
+
+                  {canStart && (
+                    <button
+                      className="primary-action"
+                      disabled={saving}
+                      onClick={() =>
+                        updateComplaintStatus("In Progress")
+                      }
+                    >
+                      {saving
+                        ? "Updating..."
+                        : "Start Work"}
+                    </button>
+                  )}
+
+                  {canResolve && (
+                    <button
+                      className="primary-action"
+                      disabled={saving}
+                      onClick={() =>
+                        updateComplaintStatus("Resolved")
+                      }
+                    >
+                      {saving
+                        ? "Updating..."
+                        : "✓ Mark as Resolved"}
+                    </button>
+                  )}
+
+                </div>
+
+              </>
+            )}
 
           </div>
 
         </div>
 
-        {/* ======================================
-            RIGHT SIDEBAR
-        ====================================== */}
+        {/* RIGHT SIDEBAR */}
 
         <aside className="details-sidebar">
 
-          {/* ======================================
-              OFFICER INFORMATION
-          ====================================== */}
+          {/* OFFICER INFORMATION */}
 
           <div className="details-card">
 
             <div className="section-heading">
-
               <div>
-
-                <h2>
-                  Assigned Officer
-                </h2>
+                <h2>Assigned Officer</h2>
 
                 <p>
-                  Officer responsible for this
-                  complaint
+                  Officer responsible for this complaint.
                 </p>
-
               </div>
-
             </div>
 
             <div className="worker-profile">
-
               <div className="worker-avatar">
                 O
               </div>
 
               <div>
-
                 <strong>
                   {complaintData.assignedOfficer}
                 </strong>
@@ -905,296 +970,106 @@ function ComplaintDetails({
                 <span>
                   {complaintData.department}
                 </span>
-
               </div>
-
             </div>
 
             <div className="officer-only-note">
-
               <strong>
-                🔐 Officer Control
+                🔐 Officer Access
               </strong>
 
               <p>
-                Complaint status can only be updated
-                by the assigned officer.
+                Officers can manage complaints assigned
+                to their authorized department and region.
               </p>
-
             </div>
 
           </div>
 
-          {/* ======================================
-              AI WORKER SUMMARY
-          ====================================== */}
+          {/* ASSIGNMENT INFORMATION */}
 
           <div className="details-card">
 
             <div className="section-heading">
-
               <div>
-
-                <h2>
-                  Worker Monitoring
-                </h2>
+                <h2>AI Assignment Information</h2>
 
                 <p>
-                  AI task assignment status
+                  Complaint routing information.
                 </p>
-
               </div>
-
             </div>
 
-            <div className="worker-mini-card">
+            <div className="info-item">
+              <span>Department</span>
 
-              <div className="worker-mini-header">
+              <strong>
+                {complaintData.department}
+              </strong>
+            </div>
 
-                <div className="worker-avatar">
-                  W
-                </div>
+            <div className="info-item">
+              <span>Assigned Region</span>
 
-                <div>
+              <strong>
+                {complaintData.region}
+              </strong>
+            </div>
 
-                  <strong>
-                    {workerData.name}
-                  </strong>
+            <div className="info-item">
+              <span>Issue Category</span>
 
-                  <span>
-                    {workerData.status}
-                  </span>
+              <strong>
+                {complaintData.type}
+              </strong>
+            </div>
 
-                </div>
+            <div className="info-item">
+              <span>Severity</span>
 
-              </div>
-
-              <div className="mini-task">
-
-                <span>
-                  Current Task
-                </span>
-
-                <strong>
-                  {workerData.task}
-                </strong>
-
-              </div>
-
-              <div className="mini-progress">
-
-                <div className="progress-header">
-
-                  <span>
-                    Progress
-                  </span>
-
-                  <strong>
-                    {workerData.progress}%
-                  </strong>
-
-                </div>
-
-                <div className="progress-bar">
-
-                  <div
-                    className="progress-fill"
-                    style={{
-                      width:
-                        `${workerData.progress}%`,
-                    }}
-                  />
-
-                </div>
-
-              </div>
-
+              <strong>
+                {complaintData.priority}
+              </strong>
             </div>
 
           </div>
 
-          {/* ======================================
-              WORKFLOW
-          ====================================== */}
+          {/* CURRENT STATUS */}
 
           <div className="details-card">
 
             <div className="section-heading">
-
               <div>
-
-                <h2>
-                  Complaint Workflow
-                </h2>
+                <h2>Current Status</h2>
 
                 <p>
-                  Current CivicConnect process
+                  Complaint progress.
                 </p>
-
               </div>
-
             </div>
 
-            <div className="progress-timeline">
+            <span className={"large-status " + statusClass}>
+              {status}
+            </span>
 
-              <div className="timeline-item active">
+            <p style={{ marginTop: "15px" }}>
+              {status === "New" &&
+                "This complaint is waiting for officer acceptance."}
 
-                <div className="timeline-dot">
-                  ✓
-                </div>
+              {status === "Assigned" &&
+                "This complaint has been accepted and is waiting for work to begin."}
 
-                <div>
+              {status === "In Progress" &&
+                "Work is currently being carried out."}
 
-                  <strong>
-                    Complaint Submitted
-                  </strong>
-
-                  <span>
-                    Citizen submitted the complaint
-                  </span>
-
-                </div>
-
-              </div>
-
-              <div className="timeline-item active">
-
-                <div className="timeline-dot">
-                  ✓
-                </div>
-
-                <div>
-
-                  <strong>
-                    AI Analysis
-                  </strong>
-
-                  <span>
-                    Complaint classified by AI
-                  </span>
-
-                </div>
-
-              </div>
-
-              <div className="timeline-item active">
-
-                <div className="timeline-dot">
-                  ✓
-                </div>
-
-                <div>
-
-                  <strong>
-                    Officer Assigned
-                  </strong>
-
-                  <span>
-                    AI assigned the work to this officer
-                  </span>
-
-                </div>
-
-              </div>
-
-              <div
-                className={`timeline-item ${
-                  savedStatus === "In Progress" ||
-                  savedStatus === "Completed"
-                    ? "active"
-                    : ""
-                }`}
-              >
-
-                <div className="timeline-dot">
-
-                  {savedStatus === "In Progress" ||
-                  savedStatus === "Completed"
-                    ? "✓"
-                    : "4"}
-
-                </div>
-
-                <div>
-
-                  <strong>
-                    Work In Progress
-                  </strong>
-
-                  <span>
-                    AI-assigned worker handles the task
-                  </span>
-
-                </div>
-
-              </div>
-
-              <div
-                className={`timeline-item ${
-                  savedStatus === "Completed"
-                    ? "active"
-                    : ""
-                }`}
-              >
-
-                <div className="timeline-dot">
-
-                  {savedStatus === "Completed"
-                    ? "✓"
-                    : "5"}
-
-                </div>
-
-                <div>
-
-                  <strong>
-                    Completed
-                  </strong>
-
-                  <span>
-                    Officer confirms the work is completed
-                  </span>
-
-                </div>
-
-              </div>
-
-            </div>
-
-          </div>
-
-          {/* ======================================
-              OFFICER ACTION
-          ====================================== */}
-
-          <div className="details-card action-card">
-
-            <h2>
-              Officer Action
-            </h2>
-
-            <p>
-              Monitor the AI-assigned worker and update
-              the complaint status after verifying the
-              work.
+              {status === "Resolved" &&
+                "The complaint has been marked as resolved."}
             </p>
-
-            <button
-              className="primary-action"
-              onClick={handleStatusUpdate}
-              disabled={
-                status === savedStatus
-              }
-            >
-              Update Status
-            </button>
 
           </div>
 
         </aside>
-
       </div>
-
     </div>
   );
 }
