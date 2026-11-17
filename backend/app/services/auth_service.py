@@ -8,6 +8,7 @@ from app.db.mongodb import database
 from app.services.otp_service import (
     OTPServiceError,
     consume_registration_ticket,
+    consume_password_reset_token,
 )
 
 password_hash = PasswordHash.recommended()
@@ -107,25 +108,93 @@ def register_citizen(
         "role": "citizen",
     }
 
-
 def authenticate_citizen(email: str, password: str):
     email = email.strip().lower()
 
     # Find the citizen using their email.
-    user = users_collection.find_one({"email": email})
+    user = users_collection.find_one({
+        "email": email,
+        "role": "citizen",
+    })
 
-    # Check whether the account exists and password matches.
-    if not user or not password_hash.verify(
-        password,
-        user["password_hash"]
-    ):
+    # Check whether the account exists.
+    if not user:
         raise AuthServiceError("Invalid email or password.")
 
-    # Return safe user details (never return the password hash).
+    # Check whether the account was created using Google.
+    if not user.get("password_hash"):
+        raise AuthServiceError(
+            "Password is not set for this account. Please continue with Google."
+        )
+
+    # Verify the password.
+    if not password_hash.verify(password, user["password_hash"]):
+        raise AuthServiceError("Invalid email or password.")
+
+    # Return safe user details.
     return {
         "id": str(user["_id"]),
         "name": user["name"],
         "email": user["email"],
-        "phone": user["phone"],
+        "phone": user.get("phone"),
         "role": user["role"],
+    }
+
+def reset_citizen_password(
+    reset_token: str,
+    new_password: str,
+):
+    # Validate the new password.
+    if len(new_password) < 8:
+        raise AuthServiceError(
+            "Password must contain at least 8 characters."
+        )
+
+    if not reset_token or not reset_token.strip():
+        raise AuthServiceError(
+            "Password reset verification is required."
+        )
+
+    # Validate and consume the single-use reset token.
+    try:
+        email = consume_password_reset_token(reset_token)
+    except OTPServiceError as exc:
+        raise AuthServiceError(
+            "Password reset service is unavailable. Please try again."
+        ) from exc
+
+    if not email:
+        raise AuthServiceError(
+            "Password reset token is invalid, expired, or already used."
+        )
+
+    # Hash the new password using Argon2.
+    hashed_password = password_hash.hash(new_password)
+
+    # Update the citizen's password in MongoDB.
+    try:
+        result = users_collection.update_one(
+            {
+                "email": email,
+                "role": "citizen",
+            },
+            {
+                "$set": {
+                    "password_hash": hashed_password,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+    except Exception as exc:
+        raise AuthServiceError(
+            "Unable to update the password. Please try again."
+        ) from exc
+
+    if result.matched_count == 0:
+        raise AuthServiceError(
+            "Citizen account not found."
+        )
+
+    return {
+        "message": "Password reset successfully."
     }
