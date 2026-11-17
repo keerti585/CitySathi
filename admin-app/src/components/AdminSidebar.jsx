@@ -21,7 +21,7 @@ const NAV_ITEMS = [
   { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, path: "/admin/dashboard" },
   { key: "complaints", label: "All Complaints", icon: ClipboardList, path: "/admin/complaints" },
   { key: "tracking", label: "Assignment & Tracking", icon: ClipboardCheck, path: "/admin/tracking" },
-  { key: "officers", label: "Officer Management", icon: Users, path: "/admin/officers" },
+  { key: "officers", label: "Region & Officer Management", icon: Users, path: "/admin/officers" },
   { key: "departments", label: "Department Management", icon: Building2, path: "/admin/departments" },
   { key: "ai", label: "AI Assignments", icon: Sparkles, path: "/admin/ai-assignments" },
   { key: "map", label: "Map View", icon: MapIcon, path: "/admin/map" },

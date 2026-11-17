@@ -13,7 +13,8 @@ import {
   statusClass,
   priorityClass,
 } from "../../data/complaintsData";
-import { useComplaints, useUrgentComplaints } from "../../data/complaintStore";
+import { useComplaints, useOfficers, useUrgentComplaints } from "../../data/complaintStore";
+import { DEPARTMENTS, REGIONS } from "../../data/officersData";
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
@@ -34,7 +35,10 @@ function AdministratorDashboard() {
   // Shared in-memory store (src/data/complaintStore.js), the same records every admin page reads.
   // Replace with a FastAPI request later.
   const complaints = useComplaints();
+  const officers = useOfficers();
   const urgentComplaints = useUrgentComplaints();
+  const [analyticsRegion, setAnalyticsRegion] = useState("All");
+  const [analyticsDepartment, setAnalyticsDepartment] = useState("All");
 
   /* ---------- Derived statistics (all from the same dataset) ---------- */
 
@@ -86,6 +90,21 @@ function AdministratorDashboard() {
   }, [complaints]);
 
   const maxHotspot = hotspots.length > 0 ? hotspots[0].count : 1;
+
+  const analyticsRows = useMemo(() => REGIONS.map((region) => {
+    const regionComplaints = complaints.filter((item) => (item.region || item.location) === region && (analyticsDepartment === "All" || TYPE_META[item.type]?.department === analyticsDepartment));
+    const regionOfficers = officers.filter((item) => item.region === region && (analyticsDepartment === "All" || item.department === analyticsDepartment));
+    return { region, complaints: regionComplaints.length, pending: regionComplaints.filter((item) => item.status === "Pending").length, resolved: regionComplaints.filter((item) => item.status === "Resolved").length, officers: regionOfficers.length };
+  }).filter((row) => analyticsRegion === "All" || row.region === analyticsRegion), [complaints, officers, analyticsRegion, analyticsDepartment]);
+
+  const departmentAnalytics = DEPARTMENTS.filter((department) => analyticsDepartment === "All" || department === analyticsDepartment).map((department) => ({
+    department,
+    complaints: complaints.filter((item) => TYPE_META[item.type]?.department === department && (analyticsRegion === "All" || (item.region || item.location) === analyticsRegion)).length,
+    officers: officers.filter((item) => item.department === department && (analyticsRegion === "All" || item.region === analyticsRegion)).length,
+    workload: officers.filter((item) => item.department === department && (analyticsRegion === "All" || item.region === analyticsRegion)).reduce((sum, item) => sum + item.assignedIds.length, 0),
+  }));
+  const assignedOpenIds = new Set(officers.flatMap((officer) => officer.assignedIds));
+  const unassignedCount = complaints.filter((item) => item.status !== "Resolved" && (analyticsRegion === "All" || (item.region || item.location) === analyticsRegion) && (analyticsDepartment === "All" || TYPE_META[item.type]?.department === analyticsDepartment) && !assignedOpenIds.has(item.id)).length;
 
   /* ---------- Donut chart geometry ---------- */
 
@@ -539,6 +558,18 @@ function AdministratorDashboard() {
               </div>
             </section>
           </div>
+
+          <section className="ad-card" aria-labelledby="ad-region-analytics-title">
+            <div className="ad-card-head"><h2 id="ad-region-analytics-title">Region & Department Analytics</h2>
+              <div className="ad-filters">
+                <select aria-label="Analytics region filter" value={analyticsRegion} onChange={(event) => setAnalyticsRegion(event.target.value)}><option value="All">All Regions</option>{REGIONS.map((region) => <option key={region}>{region}</option>)}</select>
+                <select aria-label="Analytics department filter" value={analyticsDepartment} onChange={(event) => setAnalyticsDepartment(event.target.value)}><option value="All">All Departments</option>{DEPARTMENTS.map((department) => <option key={department}>{department}</option>)}</select>
+              </div>
+            </div>
+            <p className="ad-table-foot">Unassigned open complaints: <strong>{unassignedCount}</strong></p>
+            <div className="ad-table-wrap"><table className="ad-table"><thead><tr><th>Region</th><th>Complaints</th><th>Pending</th><th>Resolved</th><th>Officers</th></tr></thead><tbody>{analyticsRows.map((row) => <tr key={row.region}><td>{row.region}</td><td>{row.complaints}</td><td>{row.pending}</td><td>{row.resolved}</td><td>{row.officers}</td></tr>)}</tbody></table></div>
+            <div className="ad-table-wrap"><table className="ad-table"><thead><tr><th>Department</th><th>Complaints</th><th>Officers</th><th>Open workload</th></tr></thead><tbody>{departmentAnalytics.map((row) => <tr key={row.department}><td>{row.department}</td><td>{row.complaints}</td><td>{row.officers}</td><td>{row.workload}</td></tr>)}</tbody></table></div>
+          </section>
         </main>
       </div>
 

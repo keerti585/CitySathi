@@ -1,4 +1,4 @@
-import { CATEGORY_COUNTS, COMPLAINTS, TYPE_META } from "./complaintsData";
+import { COMPLAINTS, TYPE_META } from "./complaintsData";
 
 /* ------------------------------------------------------------------ */
 /* Mock officer data (replace with API calls in a later step).         */
@@ -7,7 +7,8 @@ import { CATEGORY_COUNTS, COMPLAINTS, TYPE_META } from "./complaintsData";
 /* ------------------------------------------------------------------ */
 
 /* Same department names the complaint pages already use. */
-export const DEPARTMENTS = CATEGORY_COUNTS.map((item) => TYPE_META[item.type].department);
+export const REGIONS = ["Vidyagiri", "Old Bagalkote", "Navanagar", "Gaddankeri"];
+export const DEPARTMENTS = ["PWD Department", "Sanitation Department", "Streetlight Department", "Water Supply Department"];
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -21,7 +22,8 @@ const SEED_OFFICERS = [
     name: "Priya Patil",
     email: "priya.patil@civicconnect.example",
     phone: "+91 90000 10001",
-    department: "Roads & Infrastructure",
+    department: "PWD Department",
+    region: "Vidyagiri",
     status: "Active",
     joinedOn: "12 Jan 2024",
   },
@@ -30,7 +32,8 @@ const SEED_OFFICERS = [
     name: "Rohit Sharma",
     email: "rohit.sharma@civicconnect.example",
     phone: "+91 90000 10002",
-    department: "Waste Management",
+    department: "Sanitation Department",
+    region: "Navanagar",
     status: "Active",
     joinedOn: "03 Feb 2024",
   },
@@ -39,7 +42,8 @@ const SEED_OFFICERS = [
     name: "Amit Kumar",
     email: "amit.kumar@civicconnect.example",
     phone: "+91 90000 10003",
-    department: "Electrical",
+    department: "Streetlight Department",
+    region: "Gaddankeri",
     status: "Active",
     joinedOn: "21 Mar 2024",
   },
@@ -48,7 +52,8 @@ const SEED_OFFICERS = [
     name: "Arjun Desai",
     email: "arjun.desai@civicconnect.example",
     phone: "+91 90000 10004",
-    department: "Drainage",
+    department: "PWD Department",
+    region: "Old Bagalkote",
     status: "Active",
     joinedOn: "15 Apr 2024",
   },
@@ -57,7 +62,8 @@ const SEED_OFFICERS = [
     name: "Sneha Reddy",
     email: "sneha.reddy@civicconnect.example",
     phone: "+91 90000 10005",
-    department: "Water Supply",
+    department: "Water Supply Department",
+    region: "Vidyagiri",
     status: "Active",
     joinedOn: "09 May 2024",
   },
@@ -66,7 +72,8 @@ const SEED_OFFICERS = [
     name: "Neha Joshi",
     email: "neha.joshi@civicconnect.example",
     phone: "+91 90000 10006",
-    department: "Pollution Control",
+    department: "Sanitation Department",
+    region: "Old Bagalkote",
     status: "Active",
     joinedOn: "27 Jun 2024",
   },
@@ -75,7 +82,8 @@ const SEED_OFFICERS = [
     name: "Kiran Naik",
     email: "kiran.naik@civicconnect.example",
     phone: "+91 90000 10007",
-    department: "Roads & Infrastructure",
+    department: "PWD Department",
+    region: "Navanagar",
     status: "Active",
     joinedOn: "18 Aug 2024",
   },
@@ -84,7 +92,8 @@ const SEED_OFFICERS = [
     name: "Meera Kulkarni",
     email: "meera.kulkarni@civicconnect.example",
     phone: "+91 90000 10008",
-    department: "Waste Management",
+    department: "Sanitation Department",
+    region: "Gaddankeri",
     status: "Active",
     joinedOn: "02 Sep 2024",
   },
@@ -93,7 +102,8 @@ const SEED_OFFICERS = [
     name: "Vikram Singh",
     email: "vikram.singh@civicconnect.example",
     phone: "+91 90000 10009",
-    department: "Electrical",
+    department: "Streetlight Department",
+    region: "Vidyagiri",
     status: "Inactive",
     joinedOn: "11 Oct 2023",
   },
@@ -102,7 +112,8 @@ const SEED_OFFICERS = [
     name: "Anita Hegde",
     email: "anita.hegde@civicconnect.example",
     phone: "+91 90000 10010",
-    department: "Drainage",
+    department: "PWD Department",
+    region: "Gaddankeri",
     status: "Active",
     joinedOn: "30 Nov 2024",
   },
@@ -111,7 +122,8 @@ const SEED_OFFICERS = [
     name: "Rahul Mane",
     email: "rahul.mane@civicconnect.example",
     phone: "+91 90000 10011",
-    department: "Water Supply",
+    department: "Water Supply Department",
+    region: "Navanagar",
     status: "Inactive",
     joinedOn: "05 Dec 2023",
   },
@@ -120,14 +132,14 @@ const SEED_OFFICERS = [
     name: "Divya Shetty",
     email: "divya.shetty@civicconnect.example",
     phone: "+91 90000 10012",
-    department: "Pollution Control",
+    department: "Sanitation Department",
+    region: "Vidyagiri",
     status: "Active",
     joinedOn: "14 Jan 2025",
   },
 ];
 
-/* Open (not Resolved) complaints in a department are shared round-robin
-   between that department's active officers. Inactive officers start with none. */
+/* Local-only starter records. Complaints route only to matching department and region. */
 function assignComplaints(officers) {
   const result = officers.map((officer) => ({ ...officer, assignedIds: [] }));
 
@@ -140,8 +152,9 @@ function assignComplaints(officers) {
     COMPLAINTS.filter(
       (complaint) =>
         TYPE_META[complaint.type].department === department && complaint.status !== "Resolved"
-    ).forEach((complaint, index) => {
-      activeOfficers[index % activeOfficers.length].assignedIds.push(complaint.id);
+    ).forEach((complaint) => {
+      const officer = activeOfficers.find((candidate) => candidate.region === complaint.region);
+      if (officer) officer.assignedIds.push(complaint.id);
     });
   });
 

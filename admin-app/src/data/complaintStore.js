@@ -38,7 +38,7 @@ export function getEligibleOfficers(officers, complaint) {
   const department = getComplaintDepartment(complaint);
   if (department === UNASSIGNED_DEPARTMENT) return [];
   return officers.filter(
-    (officer) => officer.status === "Active" && normalize(officer.department) === normalize(department)
+    (officer) => officer.status === "Active" && normalize(officer.department) === normalize(department) && normalize(officer.region) === normalize(complaint.region || complaint.location)
   );
 }
 
@@ -145,6 +145,9 @@ export function assignOfficer(complaintId, officerId) {
   const department = getComplaintDepartment(complaint);
   if (normalize(officer.department) !== normalize(department)) {
     return fail(`${officer.name} belongs to ${officer.department}, not ${department}.`);
+  }
+  if (normalize(officer.region) !== normalize(complaint.region || complaint.location)) {
+    return fail(`${officer.name} is assigned to ${officer.region}, not this complaint's region.`);
   }
 
   const previousId = raw.assignments[complaintId] || null;
