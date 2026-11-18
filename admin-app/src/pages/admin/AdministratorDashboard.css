@@ -1162,3 +1162,397 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+
+/* ==========================================================================
+   CivicConnect Administrator Dashboard: hover & interaction polish
+   --------------------------------------------------------------------------
+   PASTE THIS BLOCK AT THE VERY END of AdministratorDashboard.css.
+   It only adds/overrides interaction styles (hover, active, focus, transition).
+   No layout, colour, JSX, routing or logic changes. It reuses the existing
+   --ad-* variables, so the current colour theme is untouched.
+   Every hover transform sits inside (hover: hover), so touch devices never
+   get "stuck" hover states and responsive behaviour is unchanged.
+   ========================================================================== */
+
+.ad-root {
+  --ad-ease: 0.25s ease;
+  --ad-gold-soft: rgba(212, 166, 42, 0.38);
+  --ad-gold-ring: rgba(212, 166, 42, 0.28);
+  --ad-hover-shadow: 0 10px 24px rgba(15, 74, 49, 0.12);
+}
+
+/* ---------------------------------------------------------------------- */
+/* 1. Statistic cards                                                      */
+/* ---------------------------------------------------------------------- */
+
+.ad-root .ad-stat-card {
+  transition: transform var(--ad-ease), box-shadow var(--ad-ease),
+    border-color var(--ad-ease), background-color var(--ad-ease);
+}
+
+.ad-root .ad-stat-icon {
+  transition: transform var(--ad-ease), box-shadow var(--ad-ease);
+}
+
+.ad-root .ad-stat-card:active {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 74, 49, 0.1);
+}
+
+@media (hover: hover) {
+  .ad-root .ad-stat-card:hover {
+    transform: translateY(-5px);
+    box-shadow: 0 14px 28px rgba(15, 74, 49, 0.14);
+    border-color: var(--ad-gold-soft);
+    background: #fff;
+  }
+
+  .ad-root .ad-stat-card:hover .ad-stat-icon {
+    transform: scale(1.08);
+    box-shadow: 0 4px 10px rgba(15, 74, 49, 0.15);
+  }
+
+  /* keep the "selected" gold ring while hovering */
+  .ad-root .ad-stat-card.ad-stat-selected:hover {
+    border-color: var(--ad-gold);
+    box-shadow: 0 0 0 2px var(--ad-gold-ring), 0 14px 28px rgba(15, 74, 49, 0.14);
+  }
+}
+
+.ad-root .ad-stat-card:focus-visible {
+  box-shadow: 0 0 0 4px var(--ad-gold-ring);
+}
+
+/* ---------------------------------------------------------------------- */
+/* 2. Sidebar navigation                                                   */
+/* ---------------------------------------------------------------------- */
+
+.ad-root .ad-nav-item {
+  transition: background-color var(--ad-ease), color var(--ad-ease),
+    box-shadow var(--ad-ease), transform var(--ad-ease);
+}
+
+.ad-root .ad-nav-item svg {
+  transition: transform var(--ad-ease);
+}
+
+.ad-root .ad-soon {
+  transition: background-color var(--ad-ease), color var(--ad-ease);
+}
+
+@media (hover: hover) {
+  .ad-root .ad-nav-item:hover {
+    background: rgba(255, 255, 255, 0.09);
+    color: var(--ad-gold);
+    box-shadow: inset 3px 0 0 rgba(212, 166, 42, 0.7);
+    transform: translateX(2px);
+  }
+
+  .ad-root .ad-nav-item:hover svg {
+    transform: scale(1.08);
+  }
+
+  .ad-root .ad-nav-item:hover .ad-soon {
+    background: rgba(212, 166, 42, 0.18);
+    color: var(--ad-gold);
+  }
+}
+
+/* keyboard users get the same cue as mouse users */
+.ad-root .ad-nav-item:focus-visible {
+  background: rgba(255, 255, 255, 0.09);
+  color: var(--ad-gold);
+  box-shadow: inset 3px 0 0 var(--ad-gold);
+}
+
+/* the active item keeps its white label and solid gold indicator */
+.ad-root .ad-nav-active:hover,
+.ad-root .ad-nav-active:focus-visible {
+  background: var(--ad-sidebar-active);
+  color: #fff;
+  box-shadow: inset 3px 0 0 var(--ad-gold);
+  transform: none;
+}
+
+/* ---------------------------------------------------------------------- */
+/* 3. Buttons                                                              */
+/* ---------------------------------------------------------------------- */
+
+.ad-root .ad-primary-btn,
+.ad-root .ad-secondary-btn,
+.ad-root .ad-map-btn,
+.ad-root .ad-view-btn,
+.ad-root .ad-icon-btn,
+.ad-root .ad-profile-btn {
+  transition: transform var(--ad-ease), box-shadow var(--ad-ease),
+    background-color var(--ad-ease), border-color var(--ad-ease),
+    color var(--ad-ease);
+}
+
+.ad-root .ad-link-btn {
+  border-radius: 6px;
+  transition: color var(--ad-ease), background-color var(--ad-ease);
+}
+
+.ad-root .ad-legend-btn,
+.ad-root .ad-dropdown-item {
+  transition: background-color var(--ad-ease), color var(--ad-ease);
+}
+
+@media (hover: hover) {
+  /* primary: slightly darker + lift */
+  .ad-root .ad-primary-btn:hover,
+  .ad-root .ad-map-btn:hover {
+    background: var(--ad-sidebar-dark);
+    transform: translateY(-2px);
+    box-shadow: 0 6px 14px rgba(10, 58, 38, 0.3);
+  }
+
+  /* secondary: soft tint, gold edge, lift */
+  .ad-root .ad-secondary-btn:hover {
+    background: #f0f4e4;
+    border-color: var(--ad-gold);
+    transform: translateY(-2px);
+    box-shadow: 0 4px 10px rgba(15, 74, 49, 0.1);
+  }
+
+  /* "View" button in the complaint table: fills in so it reads as clickable */
+  .ad-root .ad-view-btn:hover {
+    background: #1d6b43;
+    border-color: #1d6b43;
+    color: #fff;
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(29, 107, 67, 0.28);
+  }
+
+  .ad-root .ad-link-btn:hover {
+    color: #1d6b43;
+    background: rgba(47, 143, 91, 0.08);
+  }
+
+  .ad-root .ad-icon-btn:hover,
+  .ad-root .ad-profile-btn:hover {
+    border-color: var(--ad-gold-soft);
+    transform: translateY(-1px);
+    box-shadow: 0 3px 8px rgba(15, 74, 49, 0.1);
+  }
+
+  .ad-root .ad-dropdown-item:hover strong {
+    color: #1d6b43;
+  }
+}
+
+/* pressed state */
+.ad-root .ad-primary-btn:active,
+.ad-root .ad-map-btn:active {
+  background: #082f1f;
+  transform: translateY(0);
+  box-shadow: 0 1px 3px rgba(10, 58, 38, 0.3);
+}
+
+.ad-root .ad-secondary-btn:active,
+.ad-root .ad-view-btn:active,
+.ad-root .ad-icon-btn:active,
+.ad-root .ad-profile-btn:active {
+  transform: translateY(0);
+  box-shadow: none;
+}
+
+/* focus ring: keeps the existing gold outline and adds a soft halo */
+.ad-root .ad-primary-btn:focus-visible,
+.ad-root .ad-secondary-btn:focus-visible,
+.ad-root .ad-map-btn:focus-visible,
+.ad-root .ad-view-btn:focus-visible,
+.ad-root .ad-icon-btn:focus-visible,
+.ad-root .ad-profile-btn:focus-visible,
+.ad-root .ad-link-btn:focus-visible,
+.ad-root .ad-legend-btn:focus-visible,
+.ad-root .ad-dropdown-item:focus-visible {
+  box-shadow: 0 0 0 4px var(--ad-gold-ring);
+}
+
+/* ---------------------------------------------------------------------- */
+/* 4. Complaint table                                                      */
+/* ---------------------------------------------------------------------- */
+
+.ad-root .ad-table tbody tr,
+.ad-root .ad-table td {
+  transition: background-color var(--ad-ease), box-shadow var(--ad-ease);
+}
+
+.ad-root .ad-id {
+  transition: color var(--ad-ease);
+}
+
+.ad-root .ad-badge {
+  transition: box-shadow var(--ad-ease);
+}
+
+@media (hover: hover) {
+  .ad-root .ad-table tbody tr:hover {
+    background: #f1f6e3;
+  }
+
+  /* gold edge marks the row under the cursor */
+  .ad-root .ad-table tbody tr:hover td:first-child {
+    box-shadow: inset 3px 0 0 var(--ad-gold);
+  }
+
+  .ad-root .ad-table tbody tr:hover .ad-id {
+    color: #14522f;
+  }
+
+  /* badges keep their own colours; only a hairline ring is added */
+  .ad-root .ad-table tbody tr:hover .ad-badge {
+    box-shadow: 0 0 0 1px rgba(15, 74, 49, 0.1);
+  }
+
+  /* empty-state row should not look interactive */
+  .ad-root .ad-table tbody tr:hover td.ad-empty {
+    box-shadow: none;
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 5. Charts and analytics                                                 */
+/* ---------------------------------------------------------------------- */
+
+.ad-root .ad-card {
+  transition: box-shadow var(--ad-ease), border-color var(--ad-ease);
+}
+
+.ad-root .ad-dept-item {
+  transition: transform var(--ad-ease), box-shadow var(--ad-ease),
+    background-color var(--ad-ease), border-color var(--ad-ease);
+}
+
+.ad-root .ad-dept-icon {
+  transition: transform var(--ad-ease), box-shadow var(--ad-ease);
+}
+
+.ad-root .ad-dot {
+  transition: transform var(--ad-ease);
+}
+
+.ad-root .ad-hot-name {
+  transition: color var(--ad-ease);
+}
+
+.ad-root .ad-marker {
+  transition: transform var(--ad-ease), box-shadow var(--ad-ease);
+}
+
+.ad-root .ad-donut circle {
+  transition: opacity var(--ad-ease);
+}
+
+@media (hover: hover) {
+  /* large cards: shadow + border only, no movement (they hold tables and charts) */
+  .ad-root .ad-card:hover {
+    box-shadow: var(--ad-hover-shadow);
+    border-color: #cdd9b8;
+  }
+
+  .ad-root .ad-dept-item:hover {
+    transform: translateY(-3px);
+    background: #eef5de;
+    border-color: var(--ad-gold-soft);
+    box-shadow: 0 8px 16px rgba(15, 74, 49, 0.1);
+  }
+
+  .ad-root .ad-dept-item:hover .ad-dept-icon {
+    transform: scale(1.08);
+    box-shadow: 0 3px 8px rgba(15, 74, 49, 0.18);
+  }
+
+  .ad-root .ad-legend-btn:hover .ad-dot,
+  .ad-root .ad-hot-list li:hover .ad-dot {
+    transform: scale(1.3);
+  }
+
+  .ad-root .ad-hot-list li:hover .ad-hot-name {
+    color: #1d6b43;
+  }
+
+  .ad-root .ad-marker:hover {
+    transform: translate(-50%, -50%) scale(1.15);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+    z-index: 2;
+  }
+}
+
+/* ---------------------------------------------------------------------- */
+/* 6. Forms and input fields                                               */
+/* ---------------------------------------------------------------------- */
+
+.ad-root .ad-search,
+.ad-root .ad-filters select {
+  transition: border-color var(--ad-ease), box-shadow var(--ad-ease),
+    background-color var(--ad-ease);
+}
+
+.ad-root .ad-filters select {
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .ad-root .ad-search:hover,
+  .ad-root .ad-filters select:hover {
+    border-color: #b3c49b;
+  }
+}
+
+/* focus rules come after hover so focus always wins */
+.ad-root .ad-search:focus-within {
+  border-color: var(--ad-gold);
+  box-shadow: 0 0 0 3px var(--ad-gold-ring);
+}
+
+.ad-root .ad-filters select:focus-visible {
+  border-color: var(--ad-gold);
+  box-shadow: 0 0 0 3px var(--ad-gold-ring);
+}
+
+/* the wrapper now shows the focus ring, so drop the duplicate inner outline */
+.ad-root .ad-search input:focus-visible {
+  outline: none;
+}
+
+/* ---------------------------------------------------------------------- */
+/* 7. Reduced motion                                                       */
+/* ---------------------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ad-root *,
+  .ad-root *::before,
+  .ad-root *::after {
+    transition-duration: 0.01ms !important;
+    transition-delay: 0s !important;
+  }
+
+  /* colour, border and shadow feedback stays; movement and scaling are removed */
+  .ad-root :is(
+      .ad-stat-card,
+      .ad-nav-item,
+      .ad-primary-btn,
+      .ad-secondary-btn,
+      .ad-map-btn,
+      .ad-view-btn,
+      .ad-icon-btn,
+      .ad-profile-btn,
+      .ad-dept-item
+    ):is(:hover, :active) {
+    transform: none !important;
+  }
+
+  .ad-root :is(.ad-stat-card, .ad-nav-item, .ad-dept-item):hover :is(.ad-stat-icon, .ad-dept-icon, svg),
+  .ad-root :is(.ad-legend-btn, .ad-hot-list li):hover .ad-dot {
+    transform: none !important;
+  }
+
+  .ad-root .ad-marker:hover {
+    transform: translate(-50%, -50%) !important;
+  }
+}

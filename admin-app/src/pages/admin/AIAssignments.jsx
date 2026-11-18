@@ -15,7 +15,7 @@ import {
 import AdminSidebar from "../../components/AdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ModalShell from "../../components/ModalShell";
-import { assignOfficer, useComplaintStore } from "../../data/complaintStore";
+import { useComplaintStore } from "../../data/complaintStore";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../../data/complaintsData";
 import { PRIORITY_RANK, buildWorkloads, recommend } from "../../utils/assignmentEngine";
 
@@ -109,23 +109,8 @@ function OfficerCell({ rec }) {
 /* Recommendation modal                                                */
 /* ------------------------------------------------------------------ */
 
-function RecommendationModal({ row, onClose, onAssigned }) {
+function RecommendationModal({ row, onClose }) {
   const { complaint, rec } = row;
-  const [manualId, setManualId] = useState("");
-  const [error, setError] = useState("");
-
-  const manualOptions = rec.eligible.filter((candidate) => !candidate.isCurrent);
-  const canAssign = rec.status !== "not-assignable";
-
-  function submit(officerId) {
-    setError("");
-    const result = assignOfficer(complaint.id, officerId);
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-    onAssigned(result, complaint);
-  }
 
   const suggested = rec.recommended;
 
@@ -231,21 +216,6 @@ function RecommendationModal({ row, onClose, onAssigned }) {
           ))}
         </ul>
 
-        {rec.status === "ready" && suggested && (
-          <div className="ai-approve-row">
-            <button
-              type="button"
-              className="ad-primary-btn"
-              onClick={() => submit(suggested.officer.id)}
-              data-autofocus="true"
-            >
-              Approve assignment
-            </button>
-            <span className="ai-muted">
-              Only the assigned officer changes. The status stays {complaint.status}.
-            </span>
-          </div>
-        )}
       </section>
 
       {rec.eligible.length > 0 && (
@@ -286,52 +256,7 @@ function RecommendationModal({ row, onClose, onAssigned }) {
         </div>
       )}
 
-      {canAssign && (
-        <section className="ai-manual" aria-labelledby="ai-manual-title">
-          <h3 id="ai-manual-title">Assign manually instead</h3>
-          {manualOptions.length === 0 ? (
-            <p className="ai-muted">No other eligible officer is available to choose from.</p>
-          ) : (
-            <div className="ai-manual-row">
-              <label htmlFor="ai-manual-officer" className="ai-sr-only">
-                Choose an eligible officer
-              </label>
-              <select
-                id="ai-manual-officer"
-                className="ai-input"
-                value={manualOptions.some((c) => c.officer.id === manualId) ? manualId : ""}
-                onChange={(event) => setManualId(event.target.value)}
-              >
-                <option value="">Choose an officer</option>
-                {manualOptions.map((candidate) => (
-                  <option key={candidate.officer.id} value={candidate.officer.id}>
-                    {candidate.officer.name} ({candidate.officer.id}), {candidate.load.open} open
-                  </option>
-                ))}
-              </select>
-              <button
-                type="button"
-                className="ad-secondary-btn"
-                disabled={!manualOptions.some((c) => c.officer.id === manualId)}
-                onClick={() => submit(manualId)}
-              >
-                Assign manually
-              </button>
-            </div>
-          )}
-        </section>
-      )}
-
-      {error && (
-        <p className="ai-error" role="alert">
-          {error}
-        </p>
-      )}
-
-      <p className="ai-footnote">
-        Rule-based suggestion based on department, officer availability and open workload. It is not
-        a trained AI model.
-      </p>
+      <p className="ai-footnote">Automatic routing monitor. Complaints with no matching active officer remain unassigned.</p>
 
       <div className="ad-modal-actions">
         <button type="button" className="ad-primary-btn" onClick={onClose}>
@@ -351,7 +276,6 @@ function AIAssignments() {
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notice, setNotice] = useState("");
-  const [confirmation, setConfirmation] = useState(null);
   const [selectedId, setSelectedId] = useState(null);
 
   const [searchText, setSearchText] = useState("");
@@ -491,17 +415,6 @@ function AIAssignments() {
     setPage(1);
   }
 
-  function handleAssigned(result, complaint) {
-    setConfirmation({
-      complaintId: complaint.id,
-      officerName: result.officer.name,
-      officerId: result.officer.id,
-      previousName: result.previous ? result.previous.name : null,
-      status: complaint.status,
-    });
-    setSelectedId(null);
-  }
-
   const summaryCards = [
     {
       key: "unassigned",
@@ -527,7 +440,7 @@ function AIAssignments() {
       value: summary.ready,
       icon: Sparkles,
       tone: "teal",
-      note: "Can be approved now",
+      note: "Eligible automatic matches",
       pressed: assignmentFilter === "ready",
       onClick: () => applyQuickFilter("ready", "All"),
     },
@@ -564,8 +477,8 @@ function AIAssignments() {
 
       <div className="ad-main">
         <AdminHeader
-          title="AI Assignments"
-          subtitle="Rule-based officer recommendations from department, availability and workload."
+          title="Automatic Assignment Monitor"
+          subtitle="Monitor complaint routing by region, department and officer workload."
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={snapshot.urgent}
           onSelectComplaint={(complaint) => setSelectedId(complaint.id)}
@@ -573,25 +486,6 @@ function AIAssignments() {
         />
 
         <main className="ad-content">
-          {confirmation && (
-            <div className="ai-confirm" role="status" aria-live="polite">
-              <p>
-                <strong>Assignment saved.</strong> {confirmation.complaintId} is now assigned to{" "}
-                {confirmation.officerName} ({confirmation.officerId})
-                {confirmation.previousName ? `, moved from ${confirmation.previousName}` : ""}. The
-                complaint status is unchanged ({confirmation.status}).
-              </p>
-              <button
-                type="button"
-                className="ad-icon-btn"
-                onClick={() => setConfirmation(null)}
-                aria-label="Dismiss confirmation"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          )}
-
           {/* ---------- Summary ---------- */}
           <section className="ad-stats" aria-label="Assignment summary">
             {summaryCards.map((card) => {
@@ -906,7 +800,6 @@ function AIAssignments() {
           key={selectedRow.complaint.id}
           row={selectedRow}
           onClose={() => setSelectedId(null)}
-          onAssigned={handleAssigned}
         />
       )}
 

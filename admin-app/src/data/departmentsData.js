@@ -32,7 +32,6 @@ export function buildInitialDepartments() {
        It stays fixed if the display name is edited, so counts stay linked. */
     dataKey: name,
     description: DEPARTMENT_DESCRIPTIONS[name] || defaultDescription(name),
-    status: "Active",
   }));
 }
 

@@ -1,7 +1,7 @@
 ﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./DepartmentManagement.css";
 import { useEffect, useMemo, useState } from "react";
-import { Building2, ClipboardList, Eye, Pencil, Plus, Power, Search, Users, X } from "lucide-react";
+import { Building2, ClipboardList, Eye, Pencil, Plus, Search, Users, X } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
@@ -22,12 +22,12 @@ const DETAIL_LIST_LIMIT = 5;
 const ID_PATTERN = /^DEP-\d{3}$/;
 const NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} &.,'()/-]*$/u;
 
-function normalizeText(value) {
-  return value.trim().replace(/\s+/g, " ");
+function officerBadgeClass(status) {
+  return status === "Active" ? "ad-badge ad-badge-resolved" : "ad-badge dm-badge-inactive";
 }
 
-function departmentBadgeClass(status) {
-  return status === "Active" ? "ad-badge ad-badge-resolved" : "ad-badge dm-badge-inactive";
+function normalizeText(value) {
+  return value.trim().replace(/\s+/g, " ");
 }
 
 function validateDepartment(values, departments, editingId) {
@@ -118,9 +118,8 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
           id: department.id,
           name: department.name,
           description: department.description,
-          status: department.status,
         }
-      : { id: getNextDepartmentId(departments), name: "", description: "", status: "Active" }
+      : { id: getNextDepartmentId(departments), name: "", description: "" }
   );
   const [touched, setTouched] = useState({});
   const [submitted, setSubmitted] = useState(false);
@@ -160,7 +159,6 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
     };
     if (!isEdit) {
       payload.id = values.id.trim().toUpperCase();
-      payload.status = values.status;
     }
     onSubmit(payload);
   }
@@ -221,20 +219,6 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
               data-autofocus={isEdit ? undefined : true}
             />
           </FormField>
-
-          {!isEdit && (
-            <FormField id="dm-field-status" label="Initial status">
-              <select
-                id="dm-field-status"
-                className="dm-input"
-                value={values.status}
-                onChange={handleChange("status")}
-              >
-                <option value="Active">Active</option>
-                <option value="Inactive">Inactive</option>
-              </select>
-            </FormField>
-          )}
 
           <FormField
             id="dm-field-name"
@@ -310,8 +294,7 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
 /* Details modal                                                       */
 /* ------------------------------------------------------------------ */
 
-function DepartmentDetailsModal({ department, metrics, onClose, onEdit, onToggleStatus }) {
-  const isActive = department.status === "Active";
+function DepartmentDetailsModal({ department, metrics, onClose, onEdit }) {
   const { officers, activeOfficers, openComplaints, pending, inProgress } = metrics;
 
   return (
@@ -338,12 +321,6 @@ function DepartmentDetailsModal({ department, metrics, onClose, onEdit, onToggle
       </div>
 
       <dl className="ad-details">
-        <div>
-          <dt>Status</dt>
-          <dd>
-            <span className={departmentBadgeClass(department.status)}>{department.status}</span>
-          </dd>
-        </div>
         <div>
           <dt>Department ID</dt>
           <dd>{department.id}</dd>
@@ -386,7 +363,7 @@ function DepartmentDetailsModal({ department, metrics, onClose, onEdit, onToggle
                 <li key={officer.id}>
                   <strong>{officer.id}</strong>
                   <span className="dm-list-text">{officer.name}</span>
-                  <span className={departmentBadgeClass(officer.status)}>{officer.status}</span>
+                  <span className={officerBadgeClass(officer.status)}>{officer.status}</span>
                 </li>
               ))}
             </ul>
@@ -429,60 +406,8 @@ function DepartmentDetailsModal({ department, metrics, onClose, onEdit, onToggle
         <button type="button" className="ad-secondary-btn" onClick={onEdit}>
           Edit details
         </button>
-        <button
-          type="button"
-          className={`ad-secondary-btn ${isActive ? "dm-btn-warn" : ""}`}
-          onClick={onToggleStatus}
-        >
-          {isActive ? "Deactivate" : "Activate"}
-        </button>
         <button type="button" className="ad-primary-btn" onClick={onClose}>
           Close
-        </button>
-      </div>
-    </ModalShell>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Deactivate confirmation modal                                       */
-/* ------------------------------------------------------------------ */
-
-function DeactivateModal({ department, metrics, onCancel, onConfirm }) {
-  const officerCount = metrics.officers.length;
-  const complaintCount = metrics.openComplaints.length;
-
-  return (
-    <ModalShell labelledBy="dm-confirm-title" onClose={onCancel}>
-      <div className="ad-modal-head">
-        <h2 id="dm-confirm-title">Deactivate department?</h2>
-        <button
-          type="button"
-          className="ad-icon-btn"
-          onClick={onCancel}
-          aria-label="Close confirmation"
-        >
-          <X size={18} />
-        </button>
-      </div>
-
-      <p className="dm-confirm-text">
-        <strong>{department.name}</strong> ({department.id}) will be marked inactive.
-        {officerCount > 0 || complaintCount > 0
-          ? ` It currently has ${officerCount} ${officerCount === 1 ? "officer" : "officers"} and ${complaintCount} open ${complaintCount === 1 ? "complaint" : "complaints"}.`
-          : " It has no officers or open complaints."}
-      </p>
-      <p className="dm-confirm-text">
-        Officers and complaints are not reassigned or changed automatically. This demo only changes
-        the department status.
-      </p>
-
-      <div className="ad-modal-actions">
-        <button type="button" className="ad-secondary-btn" onClick={onCancel} data-autofocus>
-          Cancel
-        </button>
-        <button type="button" className="dm-danger-btn" onClick={onConfirm}>
-          Deactivate
         </button>
       </div>
     </ModalShell>
@@ -508,9 +433,7 @@ function DepartmentManagement() {
   const [departments, setDepartments] = useState(INITIAL_DEPARTMENTS);
 
   const [searchText, setSearchText] = useState("");
-  const [statusFilter, setStatusFilter] = useState("All");
-
-  // modal: null | { type: "details" | "add" | "edit" | "deactivate", departmentId?: string }
+  // modal: null | { type: "details" | "add" | "edit", departmentId?: string }
   const [modal, setModal] = useState(null);
 
   /* ---------- Derived data ---------- */
@@ -531,10 +454,8 @@ function DepartmentManagement() {
       activeOfficers += entry.activeOfficers;
       openComplaints += entry.openComplaints.length;
     });
-    const active = departments.filter((d) => d.status === "Active").length;
     return {
       total: departments.length,
-      active,
       officers: officerTotal,
       activeOfficers,
       openComplaints,
@@ -550,12 +471,11 @@ function DepartmentManagement() {
         department.id.toLowerCase().includes(query) ||
         department.name.toLowerCase().includes(query) ||
         (compactQuery !== "" && department.id.toLowerCase().replace("-", "").includes(compactQuery));
-      const matchesStatus = statusFilter === "All" || department.status === statusFilter;
-      return matchesSearch && matchesStatus;
+      return matchesSearch;
     });
-  }, [departments, searchText, statusFilter]);
+  }, [departments, searchText]);
 
-  const filtersActive = searchText.trim() !== "" || statusFilter !== "All";
+  const filtersActive = searchText.trim() !== "";
 
   const activeDepartment =
     modal && modal.departmentId
@@ -579,11 +499,6 @@ function DepartmentManagement() {
 
   function clearFilters() {
     setSearchText("");
-    setStatusFilter("All");
-  }
-
-  function updateDepartment(id, changes) {
-    setDepartments((list) => list.map((d) => (d.id === id ? { ...d, ...changes } : d)));
   }
 
   function handleAddDepartment(values) {
@@ -592,7 +507,6 @@ function DepartmentManagement() {
       name: values.name,
       dataKey: values.name,
       description: values.description,
-      status: values.status,
     };
     setDepartments((list) => [...list, newDepartment]);
     clearFilters(); // make sure the new department is visible
@@ -601,25 +515,11 @@ function DepartmentManagement() {
   }
 
   function handleEditDepartment(values) {
-    updateDepartment(activeDepartment.id, values);
+    setDepartments((list) => list.map((item) => item.id === activeDepartment.id
+      ? { ...item, name: values.name, description: values.description }
+      : item));
     setModal(null);
     setNotice(`Details updated for ${values.name} (${activeDepartment.id}).`);
-  }
-
-  function handleToggleStatus(department) {
-    if (department.status === "Active") {
-      setModal({ type: "deactivate", departmentId: department.id });
-    } else {
-      updateDepartment(department.id, { status: "Active" });
-      setModal(null);
-      setNotice(`${department.name} is now active.`);
-    }
-  }
-
-  function handleConfirmDeactivate() {
-    updateDepartment(activeDepartment.id, { status: "Inactive" });
-    setNotice(`${activeDepartment.name} is now inactive.`);
-    setModal(null);
   }
 
   const filterCards = [
@@ -629,15 +529,7 @@ function DepartmentManagement() {
       value: stats.total,
       icon: Building2,
       tone: "green",
-      note: "All departments",
-    },
-    {
-      key: "Active",
-      label: "Active Departments",
-      value: stats.active,
-      icon: Power,
-      tone: "leaf",
-      note: `${stats.total - stats.active} inactive`,
+      note: "All configured departments",
     },
   ];
 
@@ -669,15 +561,11 @@ function DepartmentManagement() {
           <section className="ad-stats" aria-label="Department statistics">
             {filterCards.map((card) => {
               const Icon = card.icon;
-              const selected = statusFilter === card.key;
               return (
-                <button
+                <div
                   key={card.key}
-                  type="button"
-                  className={`ad-stat-card ad-tone-${card.tone} ${selected ? "ad-stat-selected" : ""}`}
-                  onClick={() => setStatusFilter(card.key)}
-                  aria-pressed={selected}
-                  aria-label={`${card.label}: ${card.value}. Filter the directory.`}
+                  className={`ad-stat-card ad-tone-${card.tone}`}
+                  aria-label={`${card.label}: ${card.value}.`}
                 >
                   <span className="ad-stat-icon">
                     <Icon size={20} />
@@ -687,7 +575,7 @@ function DepartmentManagement() {
                     <span className="ad-stat-value">{card.value}</span>
                     <span className="ad-stat-note">{card.note}</span>
                   </span>
-                </button>
+                </div>
               );
             })}
 
@@ -750,20 +638,6 @@ function DepartmentManagement() {
                 </div>
               </div>
 
-              <div className="dm-field">
-                <label htmlFor="dm-status-filter">Status</label>
-                <select
-                  id="dm-status-filter"
-                  className="dm-input"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
-                  <option value="All">All statuses</option>
-                  <option value="Active">Active</option>
-                  <option value="Inactive">Inactive</option>
-                </select>
-              </div>
-
               <button
                 type="button"
                 className="ad-link-btn dm-clear-btn"
@@ -789,7 +663,7 @@ function DepartmentManagement() {
                 <p>
                   {searchText.trim() !== ""
                     ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
-                    : "No departments match the selected status."}{" "}
+                    : "No departments match your search."}{" "}
                   Try a different search or clear the filters.
                 </p>
                 <button type="button" className="ad-secondary-btn" onClick={clearFilters}>
@@ -799,13 +673,12 @@ function DepartmentManagement() {
             ) : (
               <ul className="dm-grid">
                 {filteredDepartments.map((department) => {
-                  const isActive = department.status === "Active";
                   const entry = metricsById.get(department.id);
                   return (
                     <li key={department.id}>
                       <article
-                        className={`dm-card ${isActive ? "" : "dm-card-inactive"}`}
-                        aria-label={`${department.name}, ${department.status}`}
+                        className="dm-card"
+                        aria-label={department.name}
                       >
                         <div className="dm-card-top">
                           <span className="dm-icon-box" aria-hidden="true">
@@ -815,9 +688,6 @@ function DepartmentManagement() {
                             <h3>{department.name}</h3>
                             <span className="dm-dept-id">{department.id}</span>
                           </div>
-                          <span className={departmentBadgeClass(department.status)}>
-                            {department.status}
-                          </span>
                         </div>
 
                         <p className="dm-desc">{department.description}</p>
@@ -852,14 +722,6 @@ function DepartmentManagement() {
                             aria-label={`Edit ${department.name}`}
                           >
                             <Pencil size={13} aria-hidden="true" /> Edit
-                          </button>
-                          <button
-                            type="button"
-                            className={`ad-view-btn ${isActive ? "dm-btn-warn" : ""}`}
-                            onClick={() => handleToggleStatus(department)}
-                            aria-label={`${isActive ? "Deactivate" : "Activate"} ${department.name}`}
-                          >
-                            <Power size={13} aria-hidden="true" /> {isActive ? "Deactivate" : "Activate"}
                           </button>
                         </div>
                       </article>
@@ -901,17 +763,6 @@ function DepartmentManagement() {
           metrics={metricsById.get(activeDepartment.id)}
           onClose={() => setModal(null)}
           onEdit={() => setModal({ type: "edit", departmentId: activeDepartment.id })}
-          onToggleStatus={() => handleToggleStatus(activeDepartment)}
-        />
-      )}
-
-      {modal && modal.type === "deactivate" && activeDepartment && (
-        <DeactivateModal
-          key={`deactivate-${activeDepartment.id}`}
-          department={activeDepartment}
-          metrics={metricsById.get(activeDepartment.id)}
-          onCancel={() => setModal(null)}
-          onConfirm={handleConfirmDeactivate}
         />
       )}
 

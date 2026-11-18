@@ -6,6 +6,7 @@ import {
   ClipboardList,
   Eye,
   Mail,
+  MapPin,
   Pencil,
   Phone,
   Power,
@@ -27,7 +28,7 @@ import {
   useOfficers,
   useUrgentComplaints,
 } from "../../data/complaintStore";
-import { DEPARTMENTS, formatJoinDate, getNextOfficerId } from "../../data/officersData";
+import { DEPARTMENTS, REGIONS, formatJoinDate, getNextOfficerId } from "../../data/officersData";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -87,6 +88,7 @@ function validateOfficer(values, officers, editingId) {
   else if (!/^[6-9]\d{9}$/.test(digits)) errors.phone = "Enter a valid 10-digit mobile number.";
 
   if (!DEPARTMENTS.includes(values.department)) errors.department = "Select a department.";
+  if (!REGIONS.includes(values.region)) errors.region = "Select a region.";
 
   return errors;
 }
@@ -143,9 +145,10 @@ function OfficerFormModal({ mode, officer, officers, onSubmit, onClose }) {
           email: officer.email,
           phone: officer.phone,
           department: officer.department,
+          region: officer.region,
           status: officer.status,
         }
-      : { name: "", email: "", phone: "", department: "", status: "Active" }
+      : { name: "", email: "", phone: "", department: "", region: "", status: "Active" }
   );
   const [touched, setTouched] = useState({});
   const [submitted, setSubmitted] = useState(false);
@@ -173,7 +176,7 @@ function OfficerFormModal({ mode, officer, officers, onSubmit, onClose }) {
     setSubmitted(true);
 
     if (hasErrors) {
-      const firstInvalid = ["name", "email", "phone", "department"].find((field) => errors[field]);
+      const firstInvalid = ["name", "email", "phone", "department", "region"].find((field) => errors[field]);
       const element = document.getElementById(`om-field-${firstInvalid}`);
       if (element) element.focus();
       return;
@@ -184,13 +187,14 @@ function OfficerFormModal({ mode, officer, officers, onSubmit, onClose }) {
       email: values.email.trim().toLowerCase(),
       phone: formatPhone(normalizePhoneDigits(values.phone)),
       department: values.department,
+      region: values.region,
     };
     if (!isEdit) payload.status = values.status;
     onSubmit(payload);
   }
 
-  const departmentChanged =
-    isEdit && values.department !== officer.department && officer.assignedIds.length > 0;
+  const assignmentScopeChanged =
+    isEdit && (values.department !== officer.department || values.region !== officer.region) && officer.assignedIds.length > 0;
 
   return (
     <ModalShell
@@ -301,6 +305,13 @@ function OfficerFormModal({ mode, officer, officers, onSubmit, onClose }) {
             </select>
           </FormField>
 
+          <FormField id="om-field-region" label="Assigned region" required error={showError("region")}>
+            <select id="om-field-region" className="om-input" value={values.region} onChange={handleChange("region")} onBlur={handleBlur("region")}>
+              <option value="">Select a region</option>
+              {REGIONS.map((region) => <option key={region} value={region}>{region}</option>)}
+            </select>
+          </FormField>
+
           {!isEdit && (
             <FormField id="om-field-status" label="Initial status">
               <select
@@ -316,10 +327,9 @@ function OfficerFormModal({ mode, officer, officers, onSubmit, onClose }) {
           )}
         </div>
 
-        {departmentChanged && (
+        {assignmentScopeChanged && (
           <p className="om-form-note">
-            This officer already has {officer.assignedIds.length} assigned complaints. In this demo,
-            existing assignments are not moved when the department changes.
+            This officer has {officer.assignedIds.length} open assigned complaints. Saving a new department or region will not silently transfer them; review the affected complaints in Assignment &amp; Tracking.
           </p>
         )}
 
@@ -385,6 +395,7 @@ function OfficerDetailsModal({ officer, onClose, onEdit, onToggleStatus }) {
           <dt>Department</dt>
           <dd>{officer.department}</dd>
         </div>
+        <div><dt>Region</dt><dd>{officer.region || "Unassigned"}</dd></div>
         <div>
           <dt>Email</dt>
           <dd className="om-wrap">
@@ -520,6 +531,7 @@ function OfficerManagement() {
 
   const [searchText, setSearchText] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
+  const [regionFilter, setRegionFilter] = useState("All");
   const [statusFilter, setStatusFilter] = useState("All");
 
   // modal: null | { type: "details" | "add" | "edit" | "deactivate", officerId?: string }
@@ -543,16 +555,18 @@ function OfficerManagement() {
         officer.name.toLowerCase().includes(query) ||
         officer.email.toLowerCase().includes(query) ||
         officer.department.toLowerCase().includes(query) ||
+        (officer.region || "").toLowerCase().includes(query) ||
         (compactQuery !== "" && officer.phone.replace(/\s/g, "").includes(compactQuery));
       const matchesDepartment =
         departmentFilter === "All" || officer.department === departmentFilter;
+      const matchesRegion = regionFilter === "All" || officer.region === regionFilter;
       const matchesStatus = statusFilter === "All" || officer.status === statusFilter;
-      return matchesSearch && matchesDepartment && matchesStatus;
+      return matchesSearch && matchesDepartment && matchesRegion && matchesStatus;
     });
-  }, [officers, searchText, departmentFilter, statusFilter]);
+  }, [officers, searchText, departmentFilter, regionFilter, statusFilter]);
 
   const filtersActive =
-    searchText.trim() !== "" || departmentFilter !== "All" || statusFilter !== "All";
+    searchText.trim() !== "" || departmentFilter !== "All" || regionFilter !== "All" || statusFilter !== "All";
 
   const activeOfficer = modal && modal.officerId
     ? officers.find((officer) => officer.id === modal.officerId)
@@ -576,6 +590,7 @@ function OfficerManagement() {
   function clearFilters() {
     setSearchText("");
     setDepartmentFilter("All");
+    setRegionFilter("All");
     setStatusFilter("All");
   }
 
@@ -659,7 +674,7 @@ function OfficerManagement() {
 
       <div className="ad-main">
         <AdminHeader
-          title="Officer Management"
+          title="Region & Officer Management"
           subtitle="View officers, update their details and control who can take complaints."
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}
@@ -739,6 +754,14 @@ function OfficerManagement() {
                     autoComplete="off"
                   />
                 </div>
+              </div>
+
+              <div className="om-field">
+                <label htmlFor="om-region-filter">Region</label>
+                <select id="om-region-filter" className="om-input" value={regionFilter} onChange={(e) => setRegionFilter(e.target.value)}>
+                  <option value="All">All Regions</option>
+                  {REGIONS.map((region) => <option key={region} value={region}>{region}</option>)}
+                </select>
               </div>
 
               <div className="om-field">
@@ -831,6 +854,7 @@ function OfficerManagement() {
                             <span className="om-sr-only">Department: </span>
                             {officer.department}
                           </li>
+                          <li><MapPin size={14} aria-hidden="true" /><span className="om-sr-only">Region: </span>{officer.region || "Unassigned"}</li>
                           <li>
                             <Mail size={14} aria-hidden="true" />
                             <span className="om-sr-only">Email: </span>

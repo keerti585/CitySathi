@@ -26,42 +26,42 @@ export const PRIORITY_OPTIONS = ["High", "Medium", "Low"];
 export const TYPE_META = {
   Pothole: {
     color: "#c9962b",
-    department: "Roads & Infrastructure",
+    department: "PWD Department",
     shortDepartment: "Roads",
     officer: "Priya Patil",
     icon: Construction,
   },
   Garbage: {
     color: "#2f8f5b",
-    department: "Waste Management",
+    department: "Sanitation Department",
     shortDepartment: "Garbage",
     officer: "Rohit Sharma",
     icon: Trash2,
   },
   "Street Light": {
     color: "#e0b83c",
-    department: "Electrical",
+    department: "Streetlight Department",
     shortDepartment: "Street Light",
     officer: "Amit Kumar",
     icon: Lightbulb,
   },
   Drainage: {
     color: "#3f8f8a",
-    department: "Drainage",
+    department: "PWD Department",
     shortDepartment: "Drainage",
     officer: "Arjun Desai",
     icon: Waves,
   },
   "Water Leakage": {
     color: "#4a90a4",
-    department: "Water Supply",
+    department: "Water Supply Department",
     shortDepartment: "Water Supply",
     officer: "Sneha Reddy",
     icon: Droplets,
   },
   Pollution: {
     color: "#7a6a9a",
-    department: "Pollution Control",
+    department: "Sanitation Department",
     shortDepartment: "Pollution",
     officer: "Neha Joshi",
     icon: Wind,
@@ -69,24 +69,18 @@ export const TYPE_META = {
 };
 
 export const LOCATIONS = [
-  "Main Road",
-  "College Road",
-  "Central Area",
-  "West Zone",
-  "Park Road",
-  "Station Road",
-  "Market Area",
+  "Vidyagiri",
+  "Old Bagalkote",
+  "Navanagar",
+  "Gaddankeri",
 ];
 
 /* Fixed positions for the simulated hotspot preview (percent of box) */
 export const HOTSPOT_POSITIONS = {
-  "Main Road": { x: 46, y: 42 },
-  "College Road": { x: 24, y: 28 },
-  "Central Area": { x: 62, y: 60 },
-  "West Zone": { x: 14, y: 62 },
-  "Park Road": { x: 78, y: 30 },
-  "Station Road": { x: 38, y: 78 },
-  "Market Area": { x: 84, y: 72 },
+  "Vidyagiri": { x: 46, y: 42 },
+  "Old Bagalkote": { x: 24, y: 28 },
+  "Navanagar": { x: 62, y: 60 },
+  "Gaddankeri": { x: 78, y: 30 },
 };
 
 const DESCRIPTIONS = {

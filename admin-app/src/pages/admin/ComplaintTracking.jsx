@@ -1,4 +1,4 @@
-﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
+import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./ComplaintTracking.css";
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -11,7 +11,6 @@ import {
   RefreshCw,
   Search,
   UserCheck,
-  UserPlus,
   UserX,
   X,
 } from "lucide-react";
@@ -29,10 +28,8 @@ import {
 import { DEPARTMENTS } from "../../data/officersData";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
 import {
-  assignOfficer,
   changeStatus,
   getAllowedNextStatuses,
-  getEligibleOfficers,
   useComplaintStore,
 } from "../../data/complaintStore";
 import { getSettings } from "../../data/settingsStore";
@@ -68,10 +65,6 @@ function normalize(value) {
   return String(value || "").trim().toLowerCase();
 }
 
-function plural(count, singular, pluralForm) {
-  return count === 1 ? singular : pluralForm;
-}
-
 /* ------------------------------------------------------------------ */
 /* Small presentational pieces                                         */
 /* ------------------------------------------------------------------ */
@@ -103,145 +96,6 @@ function ModalHead({ id, title, onClose, closeLabel }) {
         <X size={18} />
       </button>
     </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Assign / reassign modal                                             */
-/* ------------------------------------------------------------------ */
-
-function AssignModal({ row, officers, onSubmit, onClose }) {
-  const { complaint, department, officer: current } = row;
-  const eligible = useMemo(() => getEligibleOfficers(officers, complaint), [officers, complaint]);
-  const [selected, setSelected] = useState("");
-  const [error, setError] = useState("");
-
-  const noEligible = eligible.length === 0;
-  const currentIsEligible = Boolean(current) && eligible.some((officer) => officer.id === current.id);
-
-  let currentNote = "";
-  if (current && !currentIsEligible) {
-    currentNote =
-      current.status !== "Active"
-        ? `${current.name} is now inactive. Pick an active officer to reassign this complaint.`
-        : `${current.name} belongs to ${current.department}, not ${department}. Pick an eligible officer to reassign.`;
-  }
-
-  function handleSubmit(event) {
-    event.preventDefault();
-    if (!selected) {
-      setError("Select an officer to continue.");
-      return;
-    }
-    if (current && selected === current.id) {
-      setError(`${current.name} is already assigned. Choose a different officer to reassign.`);
-      return;
-    }
-    const result = onSubmit(selected);
-    if (!result.ok) setError(result.error);
-  }
-
-  return (
-    <ModalShell labelledBy="ct-assign-title" onClose={onClose} className="ct-modal" closeOnBackdrop={false}>
-      <ModalHead
-        id="ct-assign-title"
-        title={current ? "Reassign Officer" : "Assign Officer"}
-        onClose={onClose}
-        closeLabel="Close assignment form"
-      />
-
-      <form onSubmit={handleSubmit} noValidate>
-        <dl className="ad-details">
-          <div>
-            <dt>Complaint</dt>
-            <dd>{complaint.id}</dd>
-          </div>
-          <div>
-            <dt>Department</dt>
-            <dd>{department || DASH}</dd>
-          </div>
-          <div className="ct-dd-wide">
-            <dt>Title</dt>
-            <dd className="ct-wrap">{complaintTitle(complaint) || DASH}</dd>
-          </div>
-          <div className="ct-dd-wide">
-            <dt>Current assignment</dt>
-            <dd>
-              {current ? (
-                <>
-                  {current.name} ({current.id})
-                  {current.status !== "Active" && <span className="ct-tag ct-tag-muted">Inactive</span>}
-                </>
-              ) : (
-                "Not assigned"
-              )}
-            </dd>
-          </div>
-        </dl>
-
-        {currentNote && <p className="ct-note ct-note-warn">{currentNote}</p>}
-
-        {noEligible ? (
-          <p className="ct-note ct-note-error" role="alert">
-            No eligible officer is available. {department ? `${department} has` : "This complaint has"} no
-            active officers, so it cannot be assigned. Activate or add an officer in Officer Management
-            first.
-          </p>
-        ) : (
-          <div className="ct-field">
-            <label htmlFor="ct-officer">
-              Officer <span className="ct-required" aria-hidden="true">*</span>
-            </label>
-            <select
-              id="ct-officer"
-              className="ct-input"
-              value={selected}
-              onChange={(event) => {
-                setSelected(event.target.value);
-                setError("");
-              }}
-              aria-required="true"
-              aria-invalid={error ? "true" : undefined}
-              aria-describedby={error ? "ct-officer-error" : "ct-officer-hint"}
-              data-autofocus
-            >
-              <option value="">Select an officer</option>
-              {eligible.map((officer) => (
-                <option key={officer.id} value={officer.id}>
-                  {officer.name} ({officer.id}) Â· {officer.assignedIds.length} open
-                  {current && current.id === officer.id ? " Â· current" : ""}
-                </option>
-              ))}
-            </select>
-            {error ? (
-              <p className="ct-error" id="ct-officer-error" role="alert">
-                {error}
-              </p>
-            ) : (
-              <p className="ct-hint" id="ct-officer-hint">
-                Only active officers in {department} are listed. Assigning does not change the complaint
-                status.
-              </p>
-            )}
-          </div>
-        )}
-
-        {noEligible && error && (
-          <p className="ct-error" role="alert">
-            {error}
-          </p>
-        )}
-
-        <div className="ad-modal-actions ct-actions">
-          <button type="button" className="ad-secondary-btn" onClick={onClose} data-autofocus={noEligible ? true : undefined}>
-            Cancel
-          </button>
-          <button type="submit" className="ad-primary-btn" disabled={noEligible}>
-            {current ? "Reassign" : "Assign"}
-          </button>
-        </div>
-      </form>
-    </ModalShell>
   );
 }
 
@@ -517,19 +371,6 @@ function ComplaintTracking() {
     }
   }
 
-  function handleAssign(officerId) {
-    const result = assignOfficer(modal.id, officerId);
-    if (result.ok) {
-      setNotice(
-        result.previous
-          ? `${modal.id} reassigned from ${result.previous.name} to ${result.officer.name}.`
-          : `${modal.id} assigned to ${result.officer.name}.`
-      );
-      setModal(null);
-    }
-    return result;
-  }
-
   function handleStatus(nextStatus) {
     const result = changeStatus(modal.id, nextStatus);
     if (result.ok) {
@@ -555,7 +396,7 @@ function ComplaintTracking() {
       <div className="ad-main">
         <AdminHeader
           title="Complaint Assignment & Tracking"
-          subtitle="Assign complaints to officers and follow each one through to resolution."
+          subtitle="Monitor automatic complaint assignments and follow each one through to resolution."
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={store.urgent}
           onSelectComplaint={setSelectedComplaint}
@@ -736,7 +577,6 @@ function ComplaintTracking() {
                     <tbody>
                       {pageItems.map((row) => {
                         const { complaint, officer } = row;
-                        const resolved = complaint.status === "Resolved";
                         const meta = TYPE_META[complaint.type];
                         return (
                           <tr key={row.id}>
@@ -795,16 +635,6 @@ function ComplaintTracking() {
                                   aria-label={`View details for ${row.id}`}
                                 >
                                   <Eye size={13} aria-hidden="true" /> View
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ad-view-btn"
-                                  onClick={() => setModal({ type: "assign", id: row.id })}
-                                  disabled={resolved}
-                                  title={resolved ? "Resolved complaints cannot be assigned. Reopen it first." : undefined}
-                                  aria-label={`${officer ? "Reassign officer for" : "Assign officer to"} ${row.id}`}
-                                >
-                                  <UserPlus size={13} aria-hidden="true" /> {officer ? "Reassign" : "Assign"}
                                 </button>
                                 <button
                                   type="button"
@@ -888,16 +718,6 @@ function ComplaintTracking() {
       </div>
 
       {/* ---------------- Modals ---------------- */}
-      {modal && modal.type === "assign" && modalRow && (
-        <AssignModal
-          key={`assign-${modalRow.id}`}
-          row={modalRow}
-          officers={store.officers}
-          onSubmit={handleAssign}
-          onClose={() => setModal(null)}
-        />
-      )}
-
       {modal && modal.type === "status" && modalRow && (
         <StatusModal
           key={`status-${modalRow.id}`}

@@ -1,28 +1,52 @@
-
 import logging
 import os
 import jwt
 
-from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, EmailStr, Field
 from datetime import datetime, timedelta, timezone
 
-from app.services.auth_service import (
-    AuthServiceError,
-    register_citizen,
-)
+from fastapi import APIRouter, BackgroundTasks, HTTPException
+from pydantic import BaseModel, EmailStr, Field
+from pymongo.errors import PyMongoError
+from app.services.google_auth_service import authenticate_google_user
+
+from app.db.mongodb import database
+
 from app.services.auth_service import (
     AuthServiceError,
     register_citizen,
     authenticate_citizen,
+    reset_citizen_password,
 )
-class CitizenLoginRequest(BaseModel):
-    email: EmailStr
-    password: str = Field(min_length=1, max_length=128)
+
+from app.services.email_service import (
+    send_password_reset_email,
+)
+
+from app.services.otp_service import (
+    OTPServiceError,
+    create_and_store_password_reset_otp,
+    verify_password_reset_otp,
+    create_password_reset_token,
+)
+
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
 logger = logging.getLogger(__name__)
 
+
+# ---------- Constants ----------
+
+GENERIC_OTP_ERROR = "Invalid or expired code. Please request a new one."
+
+GENERIC_RESET_REQUEST_RESPONSE = {
+    "message": (
+        "If an account exists with this email, "
+        "a password-reset code will be sent."
+    )
+}
+
+
+# ---------- Request Models ----------
 
 class CitizenRegistrationRequest(BaseModel):
     name: str = Field(min_length=1, max_length=100)
@@ -31,6 +55,46 @@ class CitizenRegistrationRequest(BaseModel):
     password: str = Field(min_length=8, max_length=128)
     registration_token: str = Field(min_length=1, max_length=200)
 
+
+class CitizenLoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+class GoogleLoginRequest(BaseModel):
+    credential: str = Field(min_length=1)
+
+
+class ForgotPasswordRequest(BaseModel):
+    email: EmailStr
+
+
+class VerifyResetOTPRequest(BaseModel):
+    email: EmailStr
+    otp: str = Field(pattern=r"^[0-9]{6}$")
+
+
+class ResetPasswordRequest(BaseModel):
+    reset_token: str = Field(min_length=1, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+# ---------- Helpers ----------
+
+def _send_reset_email_safely(email: str, otp: str) -> None:
+    """
+    Send the reset email in the background.
+
+    Failures are only logged, so the API response never reveals
+    whether an account exists or whether delivery worked.
+    """
+
+    try:
+        send_password_reset_email(email, otp)
+
+    except Exception:
+        logger.exception("Password-reset email delivery failed.")
+
+
+# ---------- Registration ----------
 
 @router.post("/register", status_code=201)
 def register(request: CitizenRegistrationRequest):
@@ -81,48 +145,255 @@ def register(request: CitizenRegistrationRequest):
             detail="Registration could not be completed. Please try again.",
         ) from exc
 
+
+# ---------- Login ----------
+
 @router.post("/login")
 def login(request: CitizenLoginRequest):
     try:
-        # Verify email and password
         user = authenticate_citizen(
             email=str(request.email),
             password=request.password,
         )
 
-        # Read JWT secret
-        jwt_secret = os.getenv("JWT_SECRET")
-
-        if not jwt_secret:
-            raise HTTPException(
-                status_code=500,
-                detail="Authentication configuration error.",
-            )
-
-        # Create token payload
-        payload = {
-            "sub": user["id"],
-            "email": user["email"],
-            "role": user["role"],
-            "exp": datetime.now(timezone.utc) + timedelta(minutes=60),
-        }
-
-        # Generate JWT token
-        access_token = jwt.encode(
-            payload,
-            jwt_secret,
-            algorithm="HS256",
-        )
-
-        return {
-            "message": "Login successful.",
-            "access_token": access_token,
-            "token_type": "bearer",
-            "user": user,
-        }
-
-    except AuthServiceError:
+    except AuthServiceError as exc:
         raise HTTPException(
             status_code=401,
-            detail="Invalid email or password.",
+            detail=str(exc),
+        ) from exc
+
+    jwt_secret = os.getenv("JWT_SECRET")
+
+    if not jwt_secret:
+        logger.error("JWT_SECRET is not configured.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Authentication configuration error.",
         )
+
+    now = datetime.now(timezone.utc)
+
+    payload = {
+        "sub": user["id"],
+        "email": user["email"],
+        "role": user["role"],
+        "iat": now,
+        "exp": now + timedelta(minutes=60),
+    }
+
+    access_token = jwt.encode(
+        payload,
+        jwt_secret,
+        algorithm="HS256",
+    )
+
+    return {
+        "message": "Login successful.",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+# ---------- Google Login ----------
+
+@router.post("/google")
+def google_login(request: GoogleLoginRequest):
+    try:
+        user = authenticate_google_user(
+            credential=request.credential
+        )
+
+    except AuthServiceError as exc:
+        message = str(exc)
+
+        if "already exists" in message:
+            raise HTTPException(
+                status_code=409,
+                detail=message,
+            ) from exc
+
+        if "not configured" in message:
+            raise HTTPException(
+                status_code=500,
+                detail="Google authentication is not configured.",
+            ) from exc
+
+        raise HTTPException(
+            status_code=401,
+            detail="Google authentication failed.",
+        ) from exc
+
+    except Exception:
+        logger.exception("Google login failed.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to complete Google login.",
+        )
+
+    jwt_secret = os.getenv("JWT_SECRET")
+
+    if not jwt_secret:
+        logger.error("JWT_SECRET is not configured.")
+
+        raise HTTPException(
+            status_code=500,
+            detail="Authentication configuration error.",
+        )
+
+    now = datetime.now(timezone.utc)
+
+    payload = {
+        "sub": user["id"],
+        "email": user["email"],
+        "role": user["role"],
+        "iat": now,
+        "exp": now + timedelta(minutes=60),
+    }
+
+    access_token = jwt.encode(
+        payload,
+        jwt_secret,
+        algorithm="HS256",
+    )
+
+    return {
+        "message": "Google login successful.",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+# ---------- Forgot Password: Request OTP ----------
+
+@router.post("/forgot-password/request-otp")
+def request_password_reset(
+    request: ForgotPasswordRequest,
+    background_tasks: BackgroundTasks,
+):
+
+    email = str(request.email).strip().lower()
+
+    # The same response is returned in every case (unknown email,
+    # cooldown, email failure) so account existence is never revealed.
+    # Use an IP-based rate limiter to throttle abuse of this route.
+    try:
+        user = database["users"].find_one({
+            "email": email,
+            "role": "citizen",
+        })
+
+        if not user:
+            return GENERIC_RESET_REQUEST_RESPONSE
+
+        otp = create_and_store_password_reset_otp(email)
+
+        # Sent after the response, so response time is the same
+        # for existing and non-existing accounts.
+        background_tasks.add_task(_send_reset_email_safely, email, otp)
+
+    except OTPServiceError:
+        # Includes the resend cooldown. Not exposed to the caller.
+        logger.info("Password-reset OTP was not issued.")
+
+    except PyMongoError as exc:
+        logger.exception("Password-reset account lookup failed.")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to process the request. Please try again.",
+        ) from exc
+
+    return GENERIC_RESET_REQUEST_RESPONSE
+
+
+# ---------- Forgot Password: Verify OTP ----------
+
+@router.post("/forgot-password/verify-otp")
+def verify_reset_otp(request: VerifyResetOTPRequest):
+
+    email = str(request.email).strip().lower()
+
+    try:
+        is_valid, message = verify_password_reset_otp(
+            email=email,
+            otp=request.otp,
+        )
+
+        if not is_valid:
+            if "unavailable" in message:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Verification service is unavailable. Try again later.",
+                )
+
+            # One message for every failure, so nothing is revealed
+            # about whether a reset was requested for this email.
+            raise HTTPException(
+                status_code=400,
+                detail=GENERIC_OTP_ERROR,
+            )
+
+        # Generate a short-lived, single-use reset token.
+        reset_token = create_password_reset_token(email)
+
+        return {
+            "message": "OTP verified successfully.",
+            "reset_token": reset_token,
+        }
+
+    except HTTPException:
+        raise
+
+    except OTPServiceError as exc:
+        logger.warning("Password-reset token could not be created.")
+
+        raise HTTPException(
+            status_code=400,
+            detail=GENERIC_OTP_ERROR,
+        ) from exc
+
+
+# ---------- Forgot Password: Reset Password ----------
+
+@router.post("/forgot-password/reset")
+def reset_password(request: ResetPasswordRequest):
+
+    try:
+        result = reset_citizen_password(
+            reset_token=request.reset_token,
+            new_password=request.new_password,
+        )
+
+        return result
+
+    except AuthServiceError as exc:
+        message = str(exc)
+
+        if message == "Password must contain at least 8 characters.":
+            raise HTTPException(
+                status_code=400,
+                detail=message,
+            ) from exc
+
+        if message == "Citizen account not found.":
+            raise HTTPException(
+                status_code=404,
+                detail=message,
+            ) from exc
+
+        if "invalid, expired, or already used" in message:
+            raise HTTPException(
+                status_code=400,
+                detail=message,
+            ) from exc
+
+        logger.warning("Password reset could not be completed.")
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to reset password. Please try again.",
+        ) from exc
