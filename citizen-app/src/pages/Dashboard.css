@@ -1,4 +1,3 @@
-
 :root {
   --cc-green: #174e3d;
   --cc-green-dark: #103b2e;
@@ -27,7 +26,9 @@ body {
   background: var(--cc-beige);
 }
 
-/* Main layout */
+/* ==============================
+   MAIN LAYOUT
+================================ */
 
 .dashboard-layout {
   display: flex;
@@ -37,7 +38,9 @@ body {
   background: var(--cc-beige);
 }
 
-/* Sidebar */
+/* ==============================
+   SIDEBAR
+================================ */
 
 .sidebar {
   position: sticky;
@@ -47,40 +50,58 @@ body {
   flex-direction: column;
   width: 274px;
   height: 100vh;
-  padding: 0 20px 16px;
+  padding: 15px 14px;
   overflow-x: hidden;
   overflow-y: auto;
-  background: var(--cc-green);
+  background: #104b35;
   color: var(--cc-white);
 }
 
+/* ==============================
+   LOGO SECTION
+================================ */
+
 .sidebar .brand {
   display: flex;
-  flex: 0 0 175px;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  min-height: 175px;
+
+  width: 50%;
+  height: 110px;
+  min-height: 110px;
+
   margin: 0;
-  padding: 12px 0 20px;
-  background: transparent;
-  border-bottom: 1px solid rgba(245, 244, 233, 0.2);
+  padding: 0;
+
+  box-sizing: border-box;
+  background: #f5f4e9;
+  border-bottom: 2px solid #0a3829;
+  border-radius: 10px;
+  margin-left: auto;
+margin-right: auto;
+
+border-bottom: 3px solid #0a3829;
+  box-sizing: border-box;
 }
 
 .sidebar .brand-logo {
   display: block;
-  width: 100%;
-  max-width: 210px;
-  height: 145px;
+  width: 150px;
+  height: 105px;
+
+  margin: 0 auto;
   object-fit: contain;
   object-position: center;
-  background: transparent;
 }
+/* ==============================
+   NAVIGATION
+================================ */
 
 .sidebar-nav {
   flex: 1 0 auto;
-  padding-top: 25px;
+  padding-top: 18pxe;
 }
+
 
 .nav-heading {
   margin: 8px 12px 16px;
@@ -90,25 +111,38 @@ body {
   letter-spacing: 1.4px;
 }
 
+/* NAVIGATION BUTTONS */
+
 .nav-link {
   display: flex;
   align-items: center;
   gap: 14px;
   width: 100%;
-  min-height: 54px;
-  margin: 0 0 8px;
-  padding: 12px 16px;
+  min-height: 48px;
+  margin: 0 0 7px;
+  padding: 12px 13px;
+
   border: none;
-  border-radius: 12px;
+  border-left: 3px solid transparent;
+  border-radius: 10px;
+
   background: transparent;
   color: var(--cc-white);
+
   font-family: inherit;
   font-size: 14px;
   font-weight: 500;
   text-align: left;
+
   cursor: pointer;
-  transition: background 0.2s ease;
+
+  transition:
+    background-color 0.25s ease,
+    color 0.25s ease,
+    transform 0.25s ease;
 }
+
+/* NAVIGATION ICONS */
 
 .nav-link span {
   display: inline-flex;
@@ -116,27 +150,62 @@ body {
   align-items: center;
   justify-content: center;
   font-size: 20px;
+
+  transition: transform 0.25s ease;
 }
+
+/* HOVER EFFECT */
 
 .nav-link:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: #216b4c;
+  color: #ffffff;
+  transform: translateX(3px);
 }
 
+.nav-link:hover span {
+  transform: scale(1.12);
+}
+
+/* ACTIVE MENU ITEM */
+
 .nav-link.active {
-  background: #f1dfa7;
-  color: var(--cc-green);
+  background: #216b4c;
+  border-left: 3px solid var(--cc-gold);
+  color: #ffffff;
   font-weight: 700;
 }
+
+/* KEYBOARD ACCESSIBILITY */
+
+.nav-link:focus-visible {
+  outline: 2px solid var(--cc-gold);
+  outline-offset: 2px;
+}
+
+/* ==============================
+   SIDEBAR BOTTOM
+================================ */
 
 .sidebar-bottom {
   flex-shrink: 0;
   margin-top: auto;
   padding-top: 12px;
+  border-top: 1px solid rgba(245, 244, 233, 0.2);
 }
 
+/* LOGOUT */
+
 .logout-link {
-  color: #f1dfa7;
+  color: #f5f4e9;
 }
+
+.logout-link:hover {
+  background: #216b4c;
+}
+
+/* ==============================
+   CITIZEN PROFILE
+================================ */
 
 .sidebar-footer {
   display: flex;
@@ -144,6 +213,7 @@ body {
   gap: 12px;
   margin-top: 14px;
   padding: 14px 5px 4px;
+
   border-top: 1px solid rgba(245, 244, 233, 0.2);
 }
 
@@ -152,11 +222,14 @@ body {
   flex: 0 0 46px;
   align-items: center;
   justify-content: center;
+
   width: 46px;
   height: 46px;
+
   border-radius: 50%;
   background: #f1dfa7;
   color: var(--cc-green);
+
   font-size: 20px;
   font-weight: 700;
 }
@@ -178,7 +251,9 @@ body {
   font-size: 12px;
 }
 
-/* Main content */
+/* ==============================
+   MAIN CONTENT
+================================ */
 
 .dashboard-main {
   flex: 1 1 0;
@@ -219,7 +294,9 @@ body {
   line-height: 1.6;
 }
 
-/* Report button */
+/* ==============================
+   REPORT BUTTON
+================================ */
 
 .header-report-button {
   display: inline-flex;
@@ -227,16 +304,23 @@ body {
   align-items: center;
   justify-content: center;
   gap: 10px;
+
   min-height: 54px;
   padding: 0 22px;
+
   border: none;
   border-radius: 12px;
+
   background: var(--cc-green);
   color: white;
+
   font-family: inherit;
   font-size: 14px;
   font-weight: 700;
+
   cursor: pointer;
+
+  transition: background-color 0.2s ease;
 }
 
 .header-report-button:hover {
@@ -247,7 +331,9 @@ body {
   font-size: 21px;
 }
 
-/* Section headings */
+/* ==============================
+   SECTION HEADINGS
+================================ */
 
 .report-issues-section,
 .stats-section,
@@ -278,7 +364,9 @@ body {
   line-height: 1.5;
 }
 
-/* Issue cards: three columns on desktop */
+/* ==============================
+   ISSUE CARDS
+================================ */
 
 .issue-cards {
   display: grid;
@@ -291,14 +379,18 @@ body {
   position: relative;
   display: flex;
   align-items: flex-end;
+
   min-width: 0;
   height: 275px;
   padding: 0;
+
   overflow: hidden;
   border: none;
   border-radius: 17px;
+
   background: var(--cc-green);
   color: white;
+
   text-align: left;
   cursor: pointer;
   isolation: isolate;
@@ -308,24 +400,26 @@ body {
   position: absolute;
   z-index: -2;
   inset: 0;
+
   width: 100%;
   height: 100%;
-  object-fit: cover;
-  transition: transform 0.3s ease;
-}
 
-.issue-card:hover .issue-image {
-  transform: scale(1.04);
+  object-fit: cover;
+  transition: none;
+  transform: none;
 }
 
 .image-overlay {
   position: absolute;
   z-index: -1;
   inset: 0;
+
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
+
   padding: 22px;
+
   background: linear-gradient(
     to bottom,
     rgba(9, 36, 27, 0.02) 20%,
@@ -341,6 +435,7 @@ body {
 .issue-category {
   display: block;
   margin-bottom: 10px;
+
   color: #f1dfa7;
   font-size: 10px;
   font-weight: 800;
@@ -367,16 +462,21 @@ body {
   flex: 0 0 44px;
   align-items: center;
   justify-content: center;
+
   width: 44px;
   height: 44px;
   margin-left: 8px;
+
   border-radius: 50%;
   background: #f8e9b5;
   color: var(--cc-green);
+
   font-size: 23px;
 }
 
-/* Statistics */
+/* ==============================
+   STATISTICS
+================================ */
 
 .stats-grid {
   display: grid;
@@ -388,10 +488,13 @@ body {
   display: flex;
   align-items: center;
   gap: 16px;
+
   min-width: 0;
   padding: 24px 20px;
+
   border: 1px solid var(--cc-border);
   border-radius: 15px;
+
   background: var(--cc-white);
 }
 
@@ -400,11 +503,14 @@ body {
   flex: 0 0 48px;
   align-items: center;
   justify-content: center;
+
   width: 48px;
   height: 48px;
+
   border-radius: 13px;
   background: #e8f0e9;
   color: var(--cc-green);
+
   font-size: 23px;
 }
 
@@ -443,7 +549,9 @@ body {
   font-size: 13px;
 }
 
-/* Recent complaints */
+/* ==============================
+   RECENT COMPLAINTS
+================================ */
 
 .recent-heading {
   margin-bottom: 18px;
@@ -452,12 +560,15 @@ body {
 .text-button {
   flex-shrink: 0;
   padding: 8px 0;
+
   border: none;
   background: transparent;
   color: var(--cc-green);
+
   font-family: inherit;
   font-size: 14px;
   font-weight: 700;
+
   cursor: pointer;
 }
 
@@ -469,9 +580,12 @@ body {
   display: flex;
   align-items: center;
   flex-direction: column;
+
   padding: 32px 20px;
+
   border: 1px dashed #d5d9cf;
   border-radius: 15px;
+
   background: rgba(255, 254, 249, 0.7);
   text-align: center;
 }
@@ -480,11 +594,14 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
+
   width: 50px;
   height: 50px;
+
   border-radius: 14px;
   background: #e8f0e9;
   color: var(--cc-green);
+
   font-size: 24px;
 }
 
@@ -502,34 +619,45 @@ body {
 
 .empty-complaints button {
   padding: 12px 18px;
+
   border: none;
   border-radius: 9px;
+
   background: var(--cc-green);
   color: white;
+
   font-family: inherit;
   font-weight: 700;
+
   cursor: pointer;
 }
+
+/* ==============================
+   DASHBOARD FOOTER
+================================ */
 
 .dashboard-footer {
   display: flex;
   justify-content: space-between;
   gap: 12px;
+
   padding-top: 20px;
+
   border-top: 1px solid var(--cc-border);
   color: var(--cc-muted);
+
   font-size: 12px;
 }
 
-/* Responsive layout */
-
-/* Responsive layout */
+/* ==============================
+   TABLET RESPONSIVE
+================================ */
 
 @media (max-width: 1100px) {
   .sidebar {
     flex-basis: 240px;
     width: 240px;
-    padding: 0 14px 16px;
+    padding: 15px 12px;
   }
 
   .dashboard-main {
@@ -553,7 +681,10 @@ body {
   }
 }
 
-/* Tablet and mobile: sidebar becomes a top bar */
+/* ==============================
+   MOBILE AND TABLET
+================================ */
+
 @media (max-width: 800px) {
   .dashboard-layout {
     flex-direction: column;
@@ -569,22 +700,33 @@ body {
     overflow: visible;
   }
 
+  /* MOBILE LOGO */
+
   .sidebar .brand {
-    max-width: 130px;
+    flex: none;
+
+    width: 150px;
+    height: 90px;
+    min-height: 90px;
+
     margin: 0 auto;
-    padding: 6px 10px;
+    padding: 5px;
+
+    background: transparent;
+    border-bottom: 2px solid #0a3829;
   }
 
   .sidebar .brand-logo {
-    max-height: 70px;
+    width: 130px;
+    height: 80px;
   }
 
-  /* Menu becomes one horizontally scrollable row */
   .sidebar-nav {
     flex: none;
     display: flex;
     gap: 8px;
     padding-top: 12px;
+
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
     scrollbar-width: none;
@@ -614,9 +756,9 @@ body {
     align-items: center;
     justify-content: space-between;
     gap: 12px;
+
     margin-top: 8px;
     padding-top: 8px;
-    border-top: 1px solid rgba(245, 244, 233, 0.2);
   }
 
   .sidebar-bottom .nav-link {
@@ -650,7 +792,10 @@ body {
   }
 }
 
-/* Small phones */
+/* ==============================
+   SMALL PHONES
+================================ */
+
 @media (max-width: 520px) {
   .dashboard-main {
     padding: 22px 14px;
@@ -691,39 +836,13 @@ body {
   }
 }
 
-.sidebar .brand {
-  flex: 0 0 110px;
-  width: 55%;
-  height: 110px;
-  min-height: 0;
-  max-height: 110px;
-  margin: 4px auto 0;
-  padding: 0;
-  box-sizing: border-box;
-  background: var(--cc-beige);
-  border-radius: 12px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-}
+/* ==============================
+   ACCESSIBILITY
+================================ */
 
-.sidebar .brand-logo {
-  display: block;
-  width: 100%;
-  height: 100%;
-  max-width: 100%;
-  max-height: 100%;
-  object-fit: cover;
-  background: transparent;
-}
-
-/* Remove hover effects from issue images */
-.issue-card .issue-image {
-  transition: none;
-  transform: none;
-}
-
-.issue-card:hover .issue-image {
-  transform: none;
+@media (prefers-reduced-motion: reduce) {
+  .nav-link,
+  .nav-link span {
+    transition: none;
+  }
 }

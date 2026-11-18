@@ -1,22 +1,20 @@
 
 import { useState, useEffect } from "react";
-import { useNavigate, useSearchParams } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import LocationPicker from "../components/LocationPicker";
 import "./Complaint.css";
 
 function Complaint() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
 
-  const issueFromUrl = searchParams.get("type") || "";
-
-  const [issueType, setIssueType] = useState(issueFromUrl);
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
+  const [selectedLocation, setSelectedLocation] = useState(null);
+
   const [photo, setPhoto] = useState(null);
   const [photoPreview, setPhotoPreview] = useState("");
-  const [locationStatus, setLocationStatus] = useState("");
-  const [isLocating, setIsLocating] = useState(false);
 
+  // Generate and clean up the photo preview.
   useEffect(() => {
     if (!photo) {
       setPhotoPreview("");
@@ -29,78 +27,41 @@ function Complaint() {
     return () => URL.revokeObjectURL(previewUrl);
   }, [photo]);
 
-  // Share current GPS location.
-  function handleShareLocation() {
-    if (!navigator.geolocation) {
-      setLocationStatus(
-        "Your browser does not support location sharing."
-      );
-      return;
-    }
-
-    setIsLocating(true);
-    setLocationStatus("Fetching your current location...");
-
-    navigator.geolocation.getCurrentPosition(
-      (position) => {
-        const latitude = position.coords.latitude;
-        const longitude = position.coords.longitude;
-
-        setLocation(
-          `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`
-        );
-
-        setLocationStatus("Location fetched successfully!");
-        setIsLocating(false);
-      },
-      (error) => {
-        let message = "Unable to fetch your location.";
-
-        if (error.code === error.PERMISSION_DENIED) {
-          message =
-            "Location permission denied. Enter your location manually.";
-        } else if (error.code === error.POSITION_UNAVAILABLE) {
-          message = "Your location is unavailable. Please try again.";
-        } else if (error.code === error.TIMEOUT) {
-          message = "Location request timed out. Please try again.";
-        }
-
-        setLocationStatus(message);
-        setIsLocating(false);
-      },
-      {
-        enableHighAccuracy: true,
-        timeout: 15000,
-        maximumAge: 0,
-      }
-    );
+  // Receive location from GPS, search or map selection.
+  function handleLocationSelect(locationData) {
+    setSelectedLocation(locationData);
+    setLocation(locationData.address || "");
   }
 
-  // Select an image.
+  // Clear old coordinates when the address is manually changed.
+  function handleManualLocationChange(event) {
+    setLocation(event.target.value);
+    setSelectedLocation(null);
+  }
+
+  // Handle image upload and camera capture.
   function handlePhotoChange(event) {
     const selectedPhoto = event.target.files?.[0];
 
-    if (selectedPhoto) {
-      if (!selectedPhoto.type.startsWith("image/")) {
-        alert("Please select a valid image.");
-        event.target.value = "";
-        return;
-      }
+    if (!selectedPhoto) return;
 
-      // Limit image size for this prototype.
-      if (selectedPhoto.size > 5 * 1024 * 1024) {
-        alert("Please select an image smaller than 5 MB.");
-        event.target.value = "";
-        return;
-      }
-
-      setPhoto(selectedPhoto);
+    if (!selectedPhoto.type.startsWith("image/")) {
+      alert("Please select a valid image.");
+      event.target.value = "";
+      return;
     }
 
+    if (selectedPhoto.size > 5 * 1024 * 1024) {
+      alert("Please select an image smaller than 5 MB.");
+      event.target.value = "";
+      return;
+    }
+
+    setPhoto(selectedPhoto);
     event.target.value = "";
   }
 
-  // Save complaint to localStorage.
+  // Save complaint.
   function handleSubmit(event) {
     event.preventDefault();
 
@@ -110,7 +71,7 @@ function Complaint() {
     }
 
     if (!location.trim()) {
-      alert("Please share your current location or enter it manually.");
+      alert("Please select or enter the complaint location.");
       return;
     }
 
@@ -125,10 +86,19 @@ function Complaint() {
 
       const newComplaint = {
         id: `CMP-${Date.now()}`,
-        issueType: issueType || "Not specified",
+
         location: location.trim(),
+        locationName: location.trim(),
+
+        latitude: selectedLocation?.latitude ?? null,
+        longitude: selectedLocation?.longitude ?? null,
+        gpsAccuracy: selectedLocation?.accuracy ?? null,
+        locationSource: selectedLocation?.source ?? "manual",
+
         description: description.trim(),
+
         photoName: photo.name,
+
         status: "Pending",
         createdAt: new Date().toISOString(),
       };
@@ -141,7 +111,6 @@ function Complaint() {
       );
 
       alert("Complaint submitted successfully!");
-
       navigate("/my-reports");
     } catch (error) {
       console.error("Error saving complaint:", error);
@@ -152,180 +121,179 @@ function Complaint() {
   return (
     <div className="complaint-page">
       <div className="complaint-card">
-        <button
-          type="button"
-          className="back-btn"
-          onClick={() => navigate("/dashboard")}
-        >
-          ← Back to Dashboard
-        </button>
 
-        <h1>Report an Issue</h1>
+        {/* Page heading */}
+        <div className="complaint-header">
+          <button
+            type="button"
+            className="back-btn"
+            onClick={() => navigate("/dashboard")}
+          >
+            ← Back to Dashboard
+          </button>
 
-        <p className="form-subtitle">
-          Help us make your city cleaner, safer and better.
-        </p>
+          <h1>Report an Issue</h1>
+
+          <p className="form-subtitle">
+            Help us make your city cleaner, safer and better.
+          </p>
+        </div>
 
         <form onSubmit={handleSubmit}>
-          {/* Optional issue type */}
-          <label htmlFor="issueType">
-            Issue Type <span className="optional-label">(Optional)</span>
-          </label>
 
-          <select
-            id="issueType"
-            value={issueType}
-            onChange={(event) => setIssueType(event.target.value)}
-          >
-            <option value="">Select an issue (Optional)</option>
-            <option value="Pothole">Pothole</option>
-            <option value="Garbage">Garbage</option>
-            <option value="Streetlight">Streetlight</option>
-          </select>
 
-          {/* Location sharing */}
-          <label>Location</label>
-
-          <div className="location-box">
-            <div className="location-heading">
-              <span className="location-pin">📍</span>
-
-              <div>
-                <p className="location-title">
-                  Share your current location
-                </p>
-                <p className="location-subtitle">
-                  Help us identify where the issue is
-                </p>
-              </div>
+          {/* 2. Location picker */}
+          <section className="form-section">
+            <div className="section-heading">
+              <h2>Select Complaint Location</h2>
+              <span className="required-label">Required</span>
             </div>
 
-            <button
-              type="button"
-              className="share-location-btn"
-              onClick={handleShareLocation}
-              disabled={isLocating}
-            >
-              {isLocating
-                ? "Fetching Location..."
-                : "⌖ Share Current Location"}
-            </button>
+            <p className="section-description">
+              Search for an area, use your current location
+              or select the exact issue location on the map.
+            </p>
 
-            {locationStatus && (
-              <p
-                className={`location-status ${
-                  locationStatus === "Location fetched successfully!"
-                    ? "location-success"
-                    : locationStatus.startsWith("Fetching")
-                    ? "location-loading"
-                    : "location-error"
-                }`}
-                role="status"
-              >
-                {locationStatus}
+            <div className="location-picker-container">
+              <LocationPicker
+                onLocationSelect={handleLocationSelect}
+              />
+            </div>
+
+            
+            
+          {/* 1. Photo upload */}
+          <section className="form-section">
+            <div className="section-heading">
+              <h2>Upload or Capture Photo</h2>
+              <span className="required-label">Required</span>
+            </div>
+
+            <div className="photo-upload-box">
+              <p className="photo-box-title">
+                Add a photo of the issue
               </p>
-            )}
-          </div>
 
-          <label htmlFor="locationDetails">
-            Location Details
-          </label>
+              <p className="photo-box-subtitle">
+                Upload an existing image or capture a new one
+              </p>
 
-          <input
-            id="locationDetails"
-            type="text"
-            value={location}
-            onChange={(event) => {
-              setLocation(event.target.value);
-              setLocationStatus("");
-            }}
-            placeholder="Enter street / area"
-            required
-          />
+              <div className="photo-options">
 
-          {/* Photo upload */}
-          <label className="photo-section-label">
-            Upload or Capture Photo <span>(Required)</span>
-          </label>
-
-          <div className="photo-upload-box">
-            <p className="photo-box-title">
-              Add a photo of the issue
-            </p>
-
-            <p className="photo-box-subtitle">
-              Upload an existing image or capture a new one
-            </p>
-
-            <div className="photo-options">
-              <label htmlFor="uploadPhoto" className="photo-option">
-                <div className="photo-icon">📁</div>
-                <span className="photo-option-title">Upload Image</span>
-                <small>Choose from your device</small>
-              </label>
-
-              <input
-                id="uploadPhoto"
-                type="file"
-                accept="image/*"
-                hidden
-                onChange={handlePhotoChange}
-              />
-
-              <label htmlFor="capturePhoto" className="photo-option">
-                <div className="photo-icon">📷</div>
-                <span className="photo-option-title">Capture Photo</span>
-                <small>Take a new picture</small>
-              </label>
-
-              <input
-                id="capturePhoto"
-                type="file"
-                accept="image/*"
-                capture="environment"
-                hidden
-                onChange={handlePhotoChange}
-              />
-            </div>
-
-            {photo ? (
-              <div className="photo-preview">
-                <img src={photoPreview} alt="Selected complaint" />
-
-                <p>Selected: {photo.name}</p>
-
-                <button
-                  type="button"
-                  className="remove-photo-btn"
-                  onClick={() => setPhoto(null)}
+                <label
+                  htmlFor="uploadPhoto"
+                  className="photo-option"
                 >
-                  Remove Photo
-                </button>
+                  <div className="photo-icon">📁</div>
+                  <span className="photo-option-title">
+                    Upload Image
+                  </span>
+                  <small>Choose from your device</small>
+                </label>
+
+                <input
+                  id="uploadPhoto"
+                  type="file"
+                  accept="image/*"
+                  hidden
+                  onChange={handlePhotoChange}
+                />
+
+                <label
+                  htmlFor="capturePhoto"
+                  className="photo-option"
+                >
+                  <div className="photo-icon">📷</div>
+                  <span className="photo-option-title">
+                    Capture Photo
+                  </span>
+                  <small>Take a new picture</small>
+                </label>
+
+                <input
+                  id="capturePhoto"
+                  type="file"
+                  accept="image/*"
+                  capture="environment"
+                  hidden
+                  onChange={handlePhotoChange}
+                />
+
               </div>
-            ) : (
-              <p className="photo-hint">
-                JPG, PNG or other supported image formats (max 5 MB)
+
+              {photo ? (
+                <div className="photo-preview">
+                  <img
+                    src={photoPreview}
+                    alt="Selected complaint"
+                  />
+
+                  <p>Selected: {photo.name}</p>
+
+                  <button
+                    type="button"
+                    className="remove-photo-btn"
+                    onClick={() => setPhoto(null)}
+                  >
+                    Remove Photo
+                  </button>
+                </div>
+              ) : (
+                <p className="photo-hint">
+                  JPG, PNG or other supported image formats
+                  (maximum 5 MB)
+                </p>
+              )}
+            </div>
+          </section>
+
+            {/* Editable address */}
+            <div className="address-field">
+              <label htmlFor="locationDetails">
+                Location Details
+              </label>
+
+              <input
+                id="locationDetails"
+                type="text"
+                value={location}
+                onChange={handleManualLocationChange}
+                placeholder="Enter street, area or landmark"
+                autoComplete="street-address"
+                required
+              />
+
+              <p className="location-input-hint">
+                Verify the selected address. Edit it if it does
+                not match the actual issue location.
               </p>
-            )}
-          </div>
+            </div>
+          </section>
 
-          {/* Optional description */}
-          <label htmlFor="description">
-            Describe the Problem
-            <span className="optional-label"> (Optional)</span>
-          </label>
+          {/* 3. Description */}
+          <section className="form-section">
+            <div className="section-heading">
+              <h2>Describe the Problem</h2>
+              <span className="optional-label">(Optional)</span>
+            </div>
 
-          <textarea
-            id="description"
-            value={description}
-            onChange={(event) => setDescription(event.target.value)}
-            placeholder="Describe the issue (optional)..."
-            rows="4"
-          />
+            <textarea
+              id="description"
+              value={description}
+              onChange={(event) => setDescription(event.target.value)}
+              placeholder="Describe the issue in detail..."
+              rows="5"
+            />
+          </section>
 
-          <button type="submit" className="submit-btn">
+          {/* 4. Submit */}
+          <button
+            type="submit"
+            className="submit-btn"
+          >
             Submit Complaint
           </button>
+
         </form>
       </div>
     </div>
