@@ -235,7 +235,7 @@
       rgba(250, 248, 237, 0.12) 65%,
       rgba(250, 248, 237, 0) 100%
     ),
-    url("/images/smart-city-banner.jpg");
+    url("/images/smart-city-banner.jpeg");
 
   background-size: cover;
   background-position: center;
@@ -1331,4 +1331,33 @@
     font-size: 13px;
     min-height: 42px;
   }
+}
+
+
+.sidebar-profile-button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 6px;
+  border: none;
+  background: transparent;
+  color: white;
+  text-align: left;
+  cursor: pointer;
+  font: inherit;
+}
+
+.sidebar-profile-button .profile-info {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.sidebar-profile-button .profile-info strong {
+  font-size: 14px;
+}
+
+.sidebar-profile-button .profile-info span {
+  font-size: 12px;
 }

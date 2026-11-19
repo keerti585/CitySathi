@@ -350,7 +350,7 @@ function Profile() {
       </section>
 
       {/* Account Security */}
-      <section className="profile-section">
+      {/*<section className="profile-section">
         <div className="profile-section-header">
           <div>
             <h2>Account Security</h2>
@@ -424,7 +424,7 @@ function Profile() {
 
         <div className="notification-settings">
           <div className="notification-setting">
-            <div>
+            {/*<div>
               <h3>Complaint Status Updates</h3>
               <p>Get notified when your complaint status changes.</p>
             </div>
@@ -437,7 +437,7 @@ function Profile() {
                 onChange={handleNotificationChange}
               />
               <span></span>
-            </label>
+            </label>*/}
           </div>
 
           <div className="notification-setting">
@@ -506,31 +506,7 @@ function Profile() {
         </div>
       </section>
 
-      {/* Account Information */}
-      <section className="profile-section account-info">
-        <div className="profile-section-header">
-          <div>
-            <h2>Account Information</h2>
-            <p>Information about your CivicConnect account.</p>
-          </div>
-        </div>
-
-        <div className="account-info-row">
-          <span>Account Type</span>
-          <strong>Citizen</strong>
-        </div>
-
-        <div className="account-info-row">
-          <span>Account Status</span>
-          <strong className="active-account">Active</strong>
-        </div>
-
-        <div className="account-info-row">
-          <span>Platform</span>
-          <strong>CivicConnect</strong>
-        </div>
-      </section>
-
+      
     </div>
   );
 }
