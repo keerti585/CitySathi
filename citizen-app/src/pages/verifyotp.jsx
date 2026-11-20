@@ -14,8 +14,13 @@ function VerifyOTP() {
     const location = useLocation();
     const navigate = useNavigate();
 
-    // Details received from Register.jsx
-    const registrationData = location.state;
+    // Details received from the previous page
+    const verificationData = location.state;
+
+    // If purpose is not specified, treat it as registration
+    const purpose = verificationData?.purpose || "register";
+
+    const isForgotPassword = purpose === "forgot-password";
 
     function handleChange(value, index) {
         if (!/^\d*$/.test(value)) return;
@@ -24,9 +29,11 @@ function VerifyOTP() {
 
         if (digits.length > 1) {
             const updatedOtp = ["", "", "", "", "", ""];
+
             digits.forEach((digit, i) => {
                 updatedOtp[i] = digit;
             });
+
             setOtp(updatedOtp);
             inputRefs.current[Math.min(digits.length, 5)]?.focus();
             return;
@@ -65,8 +72,8 @@ function VerifyOTP() {
         event.preventDefault();
         setError("");
 
-        if (!registrationData?.email) {
-            setError("Registration details are missing. Please register again.");
+        if (!verificationData?.email) {
+            setError("Email details are missing. Please try again.");
             return;
         }
 
@@ -80,7 +87,44 @@ function VerifyOTP() {
         try {
             setLoading(true);
 
-            // Step 1: Verify OTP
+            // FORGOT PASSWORD FLOW
+            if (isForgotPassword) {
+                const response = await fetch(
+                    `${API_URL}/auth/forgot-password/verify-otp`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            email: verificationData.email,
+                            otp: enteredOtp,
+                        }),
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.detail || "OTP verification failed."
+                    );
+                }
+
+                // Navigate to Reset Password page
+                navigate("/reset-password", {
+                    state: {
+                        email: verificationData.email,
+                        resetToken: data.reset_token,
+                    },
+                });
+
+                return;
+            }
+
+            // REGISTRATION FLOW (existing functionality)
+
+            // Step 1: Verify registration OTP
             const verifyResponse = await fetch(
                 `${API_URL}/auth/verify-otp`,
                 {
@@ -89,7 +133,7 @@ function VerifyOTP() {
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({
-                        email: registrationData.email,
+                        email: verificationData.email,
                         otp: enteredOtp,
                     }),
                 }
@@ -103,7 +147,7 @@ function VerifyOTP() {
                 );
             }
 
-            // Step 2: Register citizen using the registration token
+            // Step 2: Register citizen
             const registerResponse = await fetch(
                 `${API_URL}/auth/register`,
                 {
@@ -112,10 +156,10 @@ function VerifyOTP() {
                         "Content-Type": "application/json",
                     },
                     body: JSON.stringify({
-                        name: registrationData.name,
-                        email: registrationData.email,
-                        phone: registrationData.phone,
-                        password: registrationData.password,
+                        name: verificationData.name,
+                        email: verificationData.email,
+                        phone: verificationData.phone,
+                        password: verificationData.password,
                         registration_token: verifyData.registration_token,
                     }),
                 }
@@ -137,26 +181,76 @@ function VerifyOTP() {
             });
 
         } catch (err) {
-            setError(err.message || "Something went wrong. Please try again.");
+            setError(
+                err.message || "Something went wrong. Please try again."
+            );
         } finally {
             setLoading(false);
         }
     }
 
-    function handleResendOTP() {
-        setOtp(["", "", "", "", "", ""]);
+    async function handleResendOTP() {
         setError("");
+        setOtp(["", "", "", "", "", ""]);
         inputRefs.current[0]?.focus();
+
+        if (!verificationData?.email) {
+            setError("Email details are missing. Please try again.");
+            return;
+        }
+
+        // Resend integration for Forgot Password
+        if (isForgotPassword) {
+            try {
+                setLoading(true);
+
+                const response = await fetch(
+                    `${API_URL}/auth/forgot-password/request-otp`,
+                    {
+                        method: "POST",
+                        headers: {
+                            "Content-Type": "application/json",
+                        },
+                        body: JSON.stringify({
+                            email: verificationData.email,
+                        }),
+                    }
+                );
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    throw new Error(
+                        data.detail || "Unable to resend OTP."
+                    );
+                }
+
+                alert(data.message);
+
+            } catch (err) {
+                setError(err.message || "Unable to resend OTP.");
+            } finally {
+                setLoading(false);
+            }
+
+            return;
+        }
+
+        // Existing registration resend behavior
         alert("Resend OTP integration will be added next.");
     }
 
     return (
         <AuthLayout mode="register">
-            <h2 className="auth-heading">Verify Your Email</h2>
+            <h2 className="auth-heading">
+                {isForgotPassword ? "Verify Your Identity" : "Verify Your Email"}
+            </h2>
 
             <p className="card-description">
-                We've sent a 6-digit verification code to your email address.
-                Enter the code below to continue creating your account.
+                {isForgotPassword
+                    ? "We've sent a password-reset code to your email address. Enter the 6-digit code below to continue."
+                    : "We've sent a 6-digit verification code to your email address. Enter the code below to continue creating your account."
+                }
             </p>
 
             <form className="auth-form" onSubmit={handleSubmit}>
@@ -199,7 +293,12 @@ function VerifyOTP() {
                     type="submit"
                     disabled={loading}
                 >
-                    {loading ? "Verifying..." : "Verify OTP"}
+                    {loading
+                        ? "Verifying..."
+                        : isForgotPassword
+                            ? "Verify Code"
+                            : "Verify OTP"
+                    }
                     {!loading && <span>→</span>}
                 </button>
 
@@ -209,6 +308,7 @@ function VerifyOTP() {
                         type="button"
                         className="resend-button"
                         onClick={handleResendOTP}
+                        disabled={loading}
                     >
                         Resend OTP
                     </button>
