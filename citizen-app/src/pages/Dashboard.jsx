@@ -1,7 +1,6 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-
 import "./Dashboard.css";
 
 function Dashboard() {
@@ -14,7 +13,6 @@ function Dashboard() {
         const saved = JSON.parse(
           localStorage.getItem("complaints") || "[]"
         );
-
         setComplaints(Array.isArray(saved) ? saved : []);
       } catch (error) {
         console.error("Unable to load complaints:", error);
@@ -23,17 +21,12 @@ function Dashboard() {
     }
 
     loadComplaints();
-
     window.addEventListener("focus", loadComplaints);
 
     return () => {
       window.removeEventListener("focus", loadComplaints);
     };
   }, []);
-
-  function openComplaint(issueType) {
-    navigate(`/complaint?type=${encodeURIComponent(issueType)}`);
-  }
 
   const inProgressCount = complaints.filter(
     (complaint) =>
@@ -48,111 +41,45 @@ function Dashboard() {
   const recentComplaints = complaints.slice(0, 3);
 
   return (
-    <>
-      {/* Dashboard Header */}
+    <main className="dashboard-page">
+      {/* Welcome heading */}
       <header className="dashboard-header">
         <div>
           <p className="eyebrow">CITIZEN PORTAL</p>
-
           <h1>Welcome to CivicConnect</h1>
-
           <p className="header-subtitle">
             Together, let's make our community a better place.
           </p>
         </div>
-
-        <button
-          className="header-report-button"
-          onClick={() => navigate("/complaint")}
-        >
-          <span>＋</span> Report an Issue
-        </button>
       </header>
 
-      {/* Report Issue Cards */}
-      <section className="report-issues-section">
-        <div className="section-heading">
-          <div>
-            <p className="eyebrow">TAKE ACTION</p>
-            <h2>What would you like to report?</h2>
-          </div>
-        </div>
+      {/* Single large banner */}
+      <section className="dashboard-hero">
+        <div className="hero-overlay">
+          <p className="eyebrow">SMART CITY. BETTER TOMORROW.</p>
 
-        <div className="issue-cards">
+          <h2>
+            Smart City.
+            <span>Green City.</span>
+          </h2>
 
-          {/* Pothole */}
-          <div className="issue-card">
-            <img
-              src="/images/pothole.jpg"
-              alt="Damaged road with a pothole"
-              className="issue-image"
-            />
+          <p className="hero-description">
+            Report issues, build a cleaner
+            <br />
+            and brighter tomorrow.
+          </p>
 
-            <div className="issue-card-content">
-              <span className="issue-category">
-                ROAD SAFETY
-              </span>
-
-              <button
-                type="button"
-                className="report-issue-button"
-                onClick={() => openComplaint("Pothole")}
-              >
-                Report Pothole
-              </button>
-            </div>
-          </div>
-
-          {/* Garbage */}
-          <div className="issue-card">
-            <img
-              src="/images/garbage.jpg"
-              alt="Garbage that needs to be collected"
-              className="issue-image"
-            />
-
-            <div className="issue-card-content">
-              <span className="issue-category">
-                CLEANLINESS
-              </span>
-
-              <button
-                type="button"
-                className="report-issue-button"
-                onClick={() => openComplaint("Garbage")}
-              >
-                Report Garbage
-              </button>
-            </div>
-          </div>
-
-          {/* Streetlight */}
-          <div className="issue-card">
-            <img
-              src="/images/streetlight.jpg"
-              alt="Streetlight illuminating a road"
-              className="issue-image"
-            />
-
-            <div className="issue-card-content">
-              <span className="issue-category">
-                PUBLIC SAFETY
-              </span>
-
-              <button
-                type="button"
-                className="report-issue-button"
-                onClick={() => openComplaint("Streetlight")}
-              >
-                Report Streetlight
-              </button>
-            </div>
-          </div>
-
+          <button
+            type="button"
+            className="hero-report-button"
+            onClick={() => navigate("/complaint")}
+          >
+            <span>＋</span> Report New Issue <span>→</span>
+          </button>
         </div>
       </section>
 
-      {/* Complaint Statistics */}
+      {/* Complaint statistics */}
       <section className="stats-section">
         <div className="section-heading">
           <div>
@@ -162,10 +89,8 @@ function Dashboard() {
         </div>
 
         <div className="stats-grid">
-
           <div className="stat-card">
             <div className="stat-icon total-icon">▤</div>
-
             <div>
               <p>Total Complaints</p>
               <h3>{complaints.length}</h3>
@@ -175,7 +100,6 @@ function Dashboard() {
 
           <div className="stat-card">
             <div className="stat-icon progress-icon">◷</div>
-
             <div>
               <p>In Progress</p>
               <h3>{inProgressCount}</h3>
@@ -185,14 +109,12 @@ function Dashboard() {
 
           <div className="stat-card">
             <div className="stat-icon resolved-icon">✓</div>
-
             <div>
               <p>Resolved</p>
               <h3>{resolvedCount}</h3>
               <span>Successfully completed</span>
             </div>
           </div>
-
         </div>
 
         <p className="stats-note">
@@ -200,20 +122,17 @@ function Dashboard() {
         </p>
       </section>
 
-      {/* Recent Complaints */}
+      {/* Recent complaints */}
       <section className="recent-complaints-section">
         <div className="section-heading recent-heading">
           <div>
             <p className="eyebrow">KEEP TRACK</p>
-
             <h2>Recent complaints</h2>
-
-            <p>
-              Follow the status of issues you have reported.
-            </p>
+            <p>Follow the status of issues you have reported.</p>
           </div>
 
           <button
+            type="button"
             className="text-button"
             onClick={() => navigate("/my-reports")}
           >
@@ -224,31 +143,29 @@ function Dashboard() {
         {recentComplaints.length === 0 ? (
           <div className="empty-complaints">
             <div className="empty-icon">▤</div>
-
             <h3>No complaints to display yet</h3>
-
             <p>
               When you report an issue, you can track it here.
             </p>
-
-            <button onClick={() => navigate("/complaint")}>
+            <button
+              type="button"
+              onClick={() => navigate("/complaint")}
+            >
               Report your first issue
             </button>
           </div>
         ) : (
           <div className="recent-complaints-list">
-            {recentComplaints.map((complaint) => (
+            {recentComplaints.map((complaint, index) => (
               <div
                 className="recent-complaint-item"
-                key={complaint.id}
+                key={complaint.id || index}
               >
-                <div>
-                  <h3>
-                    {complaint.issueType || "General Issue"}
-                  </h3>
+                <div className="recent-complaint-icon">▤</div>
 
-                  <p>{complaint.id}</p>
-
+                <div className="recent-complaint-details">
+                  <h3>{complaint.issueType || "General Issue"}</h3>
+                  <p>{complaint.id || "Complaint"}</p>
                   <p>
                     {complaint.location || "Location not specified"}
                   </p>
@@ -270,12 +187,11 @@ function Dashboard() {
         )}
       </section>
 
-      {/* Footer */}
       <footer className="dashboard-footer">
-        <span>CivicConnect</span>
+        <strong>CivicConnect</strong>
         <span>Report · Track · Transform</span>
       </footer>
-    </>
+    </main>
   );
 }
 
