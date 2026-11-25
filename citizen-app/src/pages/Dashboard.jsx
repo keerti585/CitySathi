@@ -1,6 +1,7 @@
 
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { AlertTriangle } from "lucide-react";
 import "./Dashboard.css";
 
 function Dashboard() {
@@ -42,8 +43,10 @@ function Dashboard() {
 
   return (
     <main className="dashboard-page">
-      {/* Welcome heading */}
+
+      {/* Dashboard Header */}
       <header className="dashboard-header">
+
         <div>
           <p className="eyebrow">CITIZEN PORTAL</p>
           <h1>Welcome to CivicConnect</h1>
@@ -51,9 +54,20 @@ function Dashboard() {
             Together, let's make our community a better place.
           </p>
         </div>
+
+        {/* Emergency Button */}
+        <button
+          type="button"
+          className="emergency-button"
+          onClick={() => navigate("/emergency")}
+        >
+          <AlertTriangle size={21} strokeWidth={2.5} />
+          <span>Emergency</span>
+        </button>
+
       </header>
 
-      {/* Single large banner */}
+      {/* Single Large Banner */}
       <section className="dashboard-hero">
         <div className="hero-overlay">
           <p className="eyebrow">SMART CITY. BETTER TOMORROW.</p>
@@ -79,7 +93,7 @@ function Dashboard() {
         </div>
       </section>
 
-      {/* Complaint statistics */}
+      {/* Complaint Statistics */}
       <section className="stats-section">
         <div className="section-heading">
           <div>
@@ -122,7 +136,7 @@ function Dashboard() {
         </p>
       </section>
 
-      {/* Recent complaints */}
+      {/* Recent Complaints */}
       <section className="recent-complaints-section">
         <div className="section-heading recent-heading">
           <div>
@@ -187,10 +201,12 @@ function Dashboard() {
         )}
       </section>
 
+      {/* Footer */}
       <footer className="dashboard-footer">
         <strong>CivicConnect</strong>
         <span>Report · Track · Transform</span>
       </footer>
+
     </main>
   );
 }
