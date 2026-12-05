@@ -49,7 +49,7 @@ function Dashboard() {
 
         <div>
           <p className="eyebrow">CITIZEN PORTAL</p>
-          <h1>Welcome to CivicConnect</h1>
+          <h1>Welcome to CitySathi</h1>
           <p className="header-subtitle">
             Together, let's make our community a better place.
           </p>
