@@ -3,6 +3,7 @@ import "./AdminSettings.css";
 import { useEffect, useState } from "react";
 import { Bell, Eye, EyeOff, Info, LayoutDashboard, ShieldCheck, User, X } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
+import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import ModalShell from "../../components/ModalShell";
@@ -794,7 +795,7 @@ function AboutSection({ onRequestResetAll }) {
 /* ------------------------------------------------------------------ */
 
 function AdminSettings() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
   const [notice, setNotice] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [activeTab, setActiveTab] = useState("profile");
@@ -811,7 +812,6 @@ function AdminSettings() {
 
   function showUnavailable(label) {
     setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
-    setSidebarOpen(false);
   }
 
   function handleTabKeyDown(event, index) {
@@ -843,7 +843,7 @@ function AdminSettings() {
   const defaults = createDefaultSettings();
 
   return (
-    <div className="ad-root">
+    <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
         activeKey="settings"
         isOpen={sidebarOpen}
@@ -855,6 +855,7 @@ function AdminSettings() {
         <AdminHeader
           title="Settings"
           subtitle="Manage your profile, notifications and how the admin pages look."
+          sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}
           onSelectComplaint={setSelectedComplaint}

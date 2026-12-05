@@ -18,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
+import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import ModalShell from "../../components/ModalShell";
@@ -519,7 +520,7 @@ function DeactivateModal({ officer, onCancel, onConfirm }) {
 /* ------------------------------------------------------------------ */
 
 function OfficerManagement() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
   const [notice, setNotice] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
@@ -584,7 +585,6 @@ function OfficerManagement() {
 
   function showUnavailable(label) {
     setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
-    setSidebarOpen(false);
   }
 
   function clearFilters() {
@@ -664,7 +664,7 @@ function OfficerManagement() {
   /* ---------------------------------------------------------------- */
 
   return (
-    <div className="ad-root">
+    <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
         activeKey="officers"
         isOpen={sidebarOpen}
@@ -676,6 +676,7 @@ function OfficerManagement() {
         <AdminHeader
           title="Region & Officer Management"
           subtitle="View officers, update their details and control who can take complaints."
+          sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}
           onSelectComplaint={setSelectedComplaint}

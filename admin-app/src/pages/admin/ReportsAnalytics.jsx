@@ -3,6 +3,7 @@ import "./ReportsAnalytics.css";
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BadgeCheck, Ban, ClipboardList, Clock, Download, Percent } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
+import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import { TYPE_META } from "../../data/complaintsData";
@@ -361,7 +362,7 @@ function ChartEmpty({ children }) {
 /* ------------------------------------------------------------------ */
 
 function ReportsAnalytics() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
   const [notice, setNotice] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
@@ -461,7 +462,6 @@ function ReportsAnalytics() {
 
   function showUnavailable(label) {
     setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
-    setSidebarOpen(false);
   }
 
   function clearFilters() {
@@ -490,7 +490,7 @@ function ReportsAnalytics() {
   /* ---------------------------------------------------------------- */
 
   return (
-    <div className="ad-root">
+    <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
         activeKey="reports"
         isOpen={sidebarOpen}
@@ -502,6 +502,7 @@ function ReportsAnalytics() {
         <AdminHeader
           title="Reports & Analytics"
           subtitle="Complaint statistics, department performance and exportable reports."
+          sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}
           onSelectComplaint={setSelectedComplaint}

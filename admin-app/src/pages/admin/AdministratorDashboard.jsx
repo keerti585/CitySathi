@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Search, FileText, Clock, Loader, CheckCircle2, MapPin, Eye } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
+import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
@@ -23,7 +24,7 @@ import { DEPARTMENTS, REGIONS } from "../../data/officersData";
 function AdministratorDashboard() {
   const navigate = useNavigate();
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
   const [notice, setNotice] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
@@ -156,7 +157,6 @@ function AdministratorDashboard() {
 
   function showUnavailable(label) {
     setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
-    setSidebarOpen(false);
   }
 
   function handleStatCard(status) {
@@ -214,7 +214,7 @@ function AdministratorDashboard() {
   /* ---------------------------------------------------------------- */
 
   return (
-    <div className="ad-root">
+    <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
         activeKey="dashboard"
         isOpen={sidebarOpen}
@@ -227,6 +227,7 @@ function AdministratorDashboard() {
         <AdminHeader
           title="Welcome, Administrator ðŸ‘‹"
           subtitle="Here's what's happening in your city today."
+          sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}
           onSelectComplaint={setSelectedComplaint}
