@@ -797,3 +797,114 @@
 .location-info {
   flex: 1;
 }
+/* ==========================================
+   CLEAN RESOLUTION FORM LAYOUT
+========================================== */
+
+.details-card .resolution-field {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: 100%;
+  margin-top: 24px;
+  gap: 10px;
+}
+
+/* FIELD LABEL */
+
+.details-card .resolution-label {
+  position: static !important;
+  display: block;
+  width: 100%;
+  margin: 0 !important;
+  padding: 0;
+  color: #173f30;
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+/* REMARKS TEXTAREA */
+
+.details-card .resolution-textarea {
+  display: block;
+  width: 100%;
+  min-height: 110px;
+  box-sizing: border-box;
+  padding: 14px;
+  margin: 0 !important;
+  border: 1px solid #d5e2dc;
+  border-radius: 10px;
+  background: #fbfdfb;
+  color: #253a31;
+  font-family: inherit;
+  font-size: 14px;
+  line-height: 1.6;
+  resize: vertical;
+  outline: none;
+}
+
+.details-card .resolution-textarea:focus {
+  border-color: #16845b;
+  box-shadow: 0 0 0 3px rgba(22, 132, 91, 0.10);
+}
+
+/* PHOTO DESCRIPTION */
+
+.details-card .resolution-help {
+  display: block;
+  margin: 0 !important;
+  padding: 0;
+  color: #718079;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+/* FILE UPLOAD */
+
+.details-card .resolution-file-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 14px;
+  margin: 0 !important;
+  border: 1px dashed #9bcbb0;
+  border-radius: 10px;
+  background: #f5fbf7;
+  color: #34483d;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* IMAGE PREVIEW */
+
+.details-card .resolution-preview {
+  margin-top: 8px;
+}
+
+.details-card .resolution-preview img {
+  display: block;
+  width: 100%;
+  max-width: 350px;
+  max-height: 250px;
+  object-fit: contain;
+  border: 1px solid #dce9e1;
+  border-radius: 12px;
+  background: #f8fbf9;
+}
+
+/* ACTION BUTTON SPACING */
+
+.details-card .primary-action {
+  margin-top: 2px;
+}
+
+@media (max-width: 750px) {
+  .details-card .resolution-field {
+    margin-top: 20px;
+  }
+
+  .details-card .resolution-textarea {
+    min-height: 120px;
+  }
+}
