@@ -9,6 +9,7 @@ import {
 } from "react-leaflet";
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { reverseGeocode } from "../services/locationService";
 import "./LocationPicker.css";
 
 // Fix default Leaflet marker icons in Vite.
@@ -24,33 +25,6 @@ L.Icon.Default.mergeOptions({
 });
 
 const DEFAULT_CENTER = [16.18, 75.69];
-
-// Convert coordinates into a readable address.
-async function reverseGeocode(lat, lon) {
-  const params = new URLSearchParams({
-    format: "jsonv2",
-    lat: String(lat),
-    lon: String(lon),
-    addressdetails: "1",
-    "accept-language": "en",
-  });
-
-  const response = await fetch(
-    `https://nominatim.openstreetmap.org/reverse?${params.toString()}`,
-    {
-      headers: {
-        Accept: "application/json",
-      },
-    }
-  );
-
-  if (!response.ok) {
-    throw new Error("Unable to find this address.");
-  }
-
-  const data = await response.json();
-  return data.display_name || "";
-}
 
 // Move map when a location is selected.
 function MapUpdater({ position }) {
@@ -78,16 +52,28 @@ function MapClickHandler({ onSelect }) {
   return null;
 }
 
-function LocationPicker({ onLocationSelect }) {
+function LocationPicker({ onLocationSelect, initialLocation = null }) {
   const [searchText, setSearchText] = useState("");
   const [searchResults, setSearchResults] = useState([]);
 
-  const [position, setPosition] = useState(null);
-  const [address, setAddress] = useState("");
+  const [position, setPosition] = useState(() => {
+    if (
+      initialLocation?.latitude === null ||
+      initialLocation?.latitude === undefined ||
+      initialLocation?.longitude === null ||
+      initialLocation?.longitude === undefined
+    ) {
+      return null;
+    }
+    return [Number(initialLocation.latitude), Number(initialLocation.longitude)];
+  });
+  const [address, setAddress] = useState(initialLocation?.address || "");
 
   const [status, setStatus] = useState("");
   const [loading, setLoading] = useState(false);
-  const [gpsAccuracy, setGpsAccuracy] = useState(null);
+  const [gpsAccuracy, setGpsAccuracy] = useState(
+    initialLocation?.accuracy ?? null
+  );
 
   // Select a location from GPS, search or map.
   async function selectLocation(

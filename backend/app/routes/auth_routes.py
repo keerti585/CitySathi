@@ -4,10 +4,11 @@ import jwt
 
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import PyMongoError
 from app.services.google_auth_service import authenticate_google_user
+from app.dependencies.auth_dependencies import require_role
 
 from app.db.mongodb import database
 
@@ -16,6 +17,10 @@ from app.services.auth_service import (
     register_citizen,
     authenticate_citizen,
     reset_citizen_password,
+    get_citizen_profile,
+    update_citizen_profile,
+    change_citizen_password,
+    update_citizen_preferences,
 )
 
 from app.services.email_service import (
@@ -31,6 +36,7 @@ from app.services.otp_service import (
 
 
 router = APIRouter(prefix="/auth", tags=["Authentication"])
+users_router = APIRouter(prefix="/api/users", tags=["Citizen Profile"])
 logger = logging.getLogger(__name__)
 
 
@@ -75,6 +81,25 @@ class VerifyResetOTPRequest(BaseModel):
 class ResetPasswordRequest(BaseModel):
     reset_token: str = Field(min_length=1, max_length=200)
     new_password: str = Field(min_length=8, max_length=128)
+
+
+class CitizenProfileUpdateRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    full_name: str | None = Field(default=None, min_length=1, max_length=100)
+    phone: str | None = Field(default=None, pattern=r"^([0-9]{10})?$")
+    address: str | None = Field(default=None, max_length=300)
+
+
+class ChangePasswordRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class CitizenPreferencesUpdateRequest(BaseModel):
+    complaint_updates: bool = True
+    email_notifications: bool = True
+    in_app_notifications: bool = True
+    language: str = "English"
 
 
 # ---------- Helpers ----------
@@ -397,3 +422,182 @@ def reset_password(request: ResetPasswordRequest):
             status_code=503,
             detail="Unable to reset password. Please try again.",
         ) from exc
+
+
+# ---------- Authenticated Citizen Profile ----------
+
+@router.get("/me")
+def get_profile(
+    current_user: dict = Depends(require_role("citizen")),
+):
+    return get_citizen_profile(current_user)
+
+
+@router.put("/profile")
+def update_profile(
+    request: CitizenProfileUpdateRequest,
+    current_user: dict = Depends(require_role("citizen")),
+):
+    name = request.name if request.name is not None else request.full_name
+
+    try:
+        return update_citizen_profile(
+            user=current_user,
+            name=name,
+            phone=request.phone,
+            address=request.address,
+        )
+    except AuthServiceError as exc:
+        message = str(exc)
+
+        if message in (
+            "Name is required.",
+            "Phone number must contain exactly 10 digits.",
+        ):
+            raise HTTPException(status_code=400, detail=message) from exc
+
+        if message == "Citizen account not found.":
+            raise HTTPException(status_code=404, detail=message) from exc
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to update the profile.",
+        ) from exc
+
+
+@router.put("/change-password")
+def change_password(
+    request: ChangePasswordRequest,
+    current_user: dict = Depends(require_role("citizen")),
+):
+    try:
+        return change_citizen_password(
+            user=current_user,
+            current_password=request.current_password,
+            new_password=request.new_password,
+        )
+    except AuthServiceError as exc:
+        message = str(exc)
+
+        if message in (
+            "Password must contain at least 8 characters.",
+            "Current password is incorrect.",
+            "Password is not set for this account. "
+            "Please continue with Google.",
+        ):
+            raise HTTPException(status_code=400, detail=message) from exc
+
+        if message == "Citizen account not found.":
+            raise HTTPException(status_code=404, detail=message) from exc
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to change the password.",
+        ) from exc
+
+
+@users_router.get("/me")
+def get_user_profile(
+    current_user: dict = Depends(require_role("citizen")),
+):
+    return get_citizen_profile(current_user)
+
+
+@users_router.put("/me")
+def update_user_profile(
+    request: CitizenProfileUpdateRequest,
+    current_user: dict = Depends(require_role("citizen")),
+):
+    name = request.name if request.name is not None else request.full_name
+
+    try:
+        return update_citizen_profile(
+            user=current_user,
+            name=name,
+            phone=request.phone,
+            address=request.address,
+        )
+    except AuthServiceError as exc:
+        message = str(exc)
+
+        if message in (
+            "Name is required.",
+            "Phone number must contain exactly 10 digits.",
+        ):
+            raise HTTPException(status_code=400, detail=message) from exc
+
+        if message == "Citizen account not found.":
+            raise HTTPException(status_code=404, detail=message) from exc
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to update the profile.",
+        ) from exc
+
+
+@users_router.put("/change-password")
+def change_user_password(
+    request: ChangePasswordRequest,
+    current_user: dict = Depends(require_role("citizen")),
+):
+    try:
+        return change_citizen_password(
+            user=current_user,
+            current_password=request.current_password,
+            new_password=request.new_password,
+        )
+    except AuthServiceError as exc:
+        message = str(exc)
+
+        if message in (
+            "Password must contain at least 8 characters.",
+            "Current password is incorrect.",
+            "Password is not set for this account. "
+            "Please continue with Google.",
+        ):
+            raise HTTPException(status_code=400, detail=message) from exc
+
+        if message == "Citizen account not found.":
+            raise HTTPException(status_code=404, detail=message) from exc
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to change the password.",
+        ) from exc
+
+
+@users_router.put("/preferences")
+def update_preferences(
+    request: CitizenPreferencesUpdateRequest,
+    current_user: dict = Depends(require_role("citizen")),
+):
+    try:
+        return update_citizen_preferences(
+            user=current_user,
+            complaint_updates=request.complaint_updates,
+            email_notifications=request.email_notifications,
+            in_app_notifications=request.in_app_notifications,
+            language=request.language,
+        )
+    except AuthServiceError as exc:
+        message = str(exc)
+
+        if message == "Invalid notification preference.":
+            raise HTTPException(status_code=400, detail=message) from exc
+
+        if message == "Citizen account not found.":
+            raise HTTPException(status_code=404, detail=message) from exc
+
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to update preferences.",
+        ) from exc
+
+
+@router.post("/logout")
+def logout(
+    current_user: dict = Depends(require_role("citizen")),
+):
+    return {
+        "message": "Logout successful.",
+    }

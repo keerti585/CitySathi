@@ -33,7 +33,9 @@ function Sidebar() {
   }, []);
 
   const handleLogout = () => {
+    localStorage.removeItem("access_token");
     localStorage.removeItem("token");
+    localStorage.removeItem("user");
     setMenuOpen(false);
     navigate("/login");
   };
