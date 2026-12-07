@@ -510,6 +510,79 @@
   margin-top: 16px;
 }
 
+/* ---------------- Creation credentials ---------------- */
+
+.om-created-note,
+.om-created-region,
+.om-created-expiry,
+.om-copy-status {
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.om-created-note {
+  color: var(--ad-muted);
+}
+
+.om-created-region {
+  margin-top: 6px;
+  color: var(--ad-muted);
+}
+
+.om-created-credentials {
+  display: grid;
+  gap: 10px;
+  margin: 16px 0;
+}
+
+.om-created-credentials > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 12px;
+  align-items: center;
+  padding: 12px;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+  background: #fff;
+}
+
+.om-created-credentials dt {
+  grid-column: 1 / -1;
+  color: var(--ad-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.om-created-credentials dd {
+  min-width: 0;
+  margin: 0;
+  color: var(--ad-text);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 15px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.om-created-credentials .om-setup-code {
+  color: #1d6b43;
+  letter-spacing: 0.12em;
+}
+
+.om-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.om-created-expiry {
+  color: var(--ad-muted);
+}
+
+.om-copy-status {
+  color: #1d6b43;
+}
+
 /* ---------------- Responsive ---------------- */
 
 @media (max-width: 1000px) {

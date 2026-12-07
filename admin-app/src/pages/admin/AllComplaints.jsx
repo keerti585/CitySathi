@@ -7,7 +7,6 @@ import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
-  CATEGORY_COUNTS,
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
   TYPE_META,
@@ -50,6 +49,10 @@ function AllComplaints() {
   // Same shared in-memory store the dashboard uses. Replace with an API request later.
   const complaints = useComplaints();
   const urgentComplaints = useUrgentComplaints();
+  const categoryOptions = useMemo(
+    () => [...new Set(complaints.map((complaint) => complaint.type).filter(Boolean))].sort(),
+    [complaints]
+  );
 
   /* ---------- Filtering ---------- */
 
@@ -223,9 +226,9 @@ function AllComplaints() {
                   onChange={handleFilterChange(setTypeFilter)}
                 >
                   <option value="All">All categories</option>
-                  {CATEGORY_COUNTS.map((item) => (
-                    <option key={item.type} value={item.type}>
-                      {item.type}
+                  {categoryOptions.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
                     </option>
                   ))}
                 </select>
@@ -255,10 +258,12 @@ function AllComplaints() {
                 <Search size={28} aria-hidden="true" />
                 <h3>No complaints found</h3>
                 <p>
-                  {searchText.trim() !== ""
+                  {complaints.length === 0
+                    ? "No complaint records are available yet."
+                    : searchText.trim() !== ""
                     ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No complaints match the selected filters."}{" "}
-                  Try a different search or clear the filters.
+                  {complaints.length > 0 && "Try a different search or clear the filters."}
                 </p>
                 <button type="button" className="ad-secondary-btn" onClick={clearFilters}>
                   Clear filters
@@ -295,7 +300,7 @@ function AllComplaints() {
                             <span className="ac-type">
                               <span
                                 className="ad-dot"
-                                style={{ background: TYPE_META[item.type].color }}
+                                style={{ background: TYPE_META[item.type]?.color || "#8a9a90" }}
                                 aria-hidden="true"
                               />
                               {item.type}

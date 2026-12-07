@@ -1,21 +1,18 @@
 ﻿import "./AdministratorDashboard.css";
 import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { Search, FileText, Clock, Loader, CheckCircle2, MapPin, Eye } from "lucide-react";
+import { Search, FileText, Clock, Loader, CheckCircle2, MapPin, Eye, Building2 } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
-  CATEGORY_COUNTS,
   TYPE_META,
-  LOCATIONS,
-  HOTSPOT_POSITIONS,
   statusClass,
   priorityClass,
 } from "../../data/complaintsData";
+import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
 import { useComplaints, useOfficers, useUrgentComplaints } from "../../data/complaintStore";
-import { DEPARTMENTS, REGIONS } from "../../data/officersData";
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
@@ -33,13 +30,15 @@ function AdministratorDashboard() {
   const [priorityFilter, setPriorityFilter] = useState("All");
   const [typeFilter, setTypeFilter] = useState("All");
 
-  // Shared in-memory store (src/data/complaintStore.js), the same records every admin page reads.
-  // Replace with a FastAPI request later.
   const complaints = useComplaints();
   const officers = useOfficers();
   const urgentComplaints = useUrgentComplaints();
   const [analyticsRegion, setAnalyticsRegion] = useState("All");
   const [analyticsDepartment, setAnalyticsDepartment] = useState("All");
+  const complaintTypes = useMemo(
+    () => [...new Set(complaints.map((complaint) => complaint.type).filter(Boolean))].sort(),
+    [complaints]
+  );
 
   /* ---------- Derived statistics (all from the same dataset) ---------- */
 
@@ -52,66 +51,69 @@ function AdministratorDashboard() {
   }, [complaints]);
 
   const categoryData = useMemo(() => {
-    return CATEGORY_COUNTS.map((item) => ({
-      type: item.type,
-      color: TYPE_META[item.type].color,
-      count: complaints.filter((c) => c.type === item.type).length,
+    return complaintTypes.map((type) => ({
+      type,
+      color: TYPE_META[type]?.color || "#8a9a90",
+      count: complaints.filter((complaint) => complaint.type === type).length,
     }));
-  }, [complaints]);
+  }, [complaints, complaintTypes]);
 
   const departmentData = useMemo(() => {
-    return CATEGORY_COUNTS.map((item) => {
-      const meta = TYPE_META[item.type];
-      return {
-        type: item.type,
-        name: meta.shortDepartment,
-        icon: meta.icon,
-        count: complaints.filter((c) => TYPE_META[c.type].department === meta.department).length,
-      };
-    });
-  }, [complaints]);
+    const departmentNames = [...new Set([
+      ...complaints.map(getComplaintDepartment),
+      ...officers.map((officer) => officer.department),
+    ].filter((department) => department && department !== UNASSIGNED_DEPARTMENT))].sort();
+    return departmentNames.map((name) => ({
+      name,
+      icon: Building2,
+      count: complaints.filter((complaint) => getComplaintDepartment(complaint) === name).length,
+    }));
+  }, [complaints, officers]);
 
   const hotspots = useMemo(() => {
-    return LOCATIONS.map((location) => {
-      const items = complaints.filter((c) => c.location === location);
+    const locations = [...new Set(complaints.map((complaint) => complaint.region || complaint.location).filter(Boolean))];
+    return locations.map((location) => {
+      const items = complaints.filter((c) => (c.region || c.location) === location);
       const typeCounts = {};
       items.forEach((c) => {
         typeCounts[c.type] = (typeCounts[c.type] || 0) + 1;
       });
-      let dominantType = "Pothole";
-      let best = -1;
-      Object.keys(typeCounts).forEach((type) => {
-        if (typeCounts[type] > best) {
-          best = typeCounts[type];
-          dominantType = type;
-        }
-      });
+      const dominantType = Object.keys(typeCounts).sort((a, b) => typeCounts[b] - typeCounts[a])[0];
       return { location, count: items.length, dominantType };
     }).sort((a, b) => b.count - a.count);
   }, [complaints]);
 
-  const maxHotspot = hotspots.length > 0 ? hotspots[0].count : 1;
+  const regions = useMemo(() => [...new Set([
+    ...complaints.map((item) => item.region || item.location),
+    ...officers.map((item) => item.region),
+  ].filter(Boolean))].sort(), [complaints, officers]);
+  const departments = useMemo(() => [...new Set([
+    ...complaints.map(getComplaintDepartment).filter((department) => department !== UNASSIGNED_DEPARTMENT),
+    ...officers.map((item) => item.department),
+  ].filter(Boolean))].sort(), [complaints, officers]);
 
-  const analyticsRows = useMemo(() => REGIONS.map((region) => {
-    const regionComplaints = complaints.filter((item) => (item.region || item.location) === region && (analyticsDepartment === "All" || TYPE_META[item.type]?.department === analyticsDepartment));
+  const analyticsRows = useMemo(() => regions.map((region) => {
+    const regionComplaints = complaints.filter((item) => (item.region || item.location) === region && (analyticsDepartment === "All" || getComplaintDepartment(item) === analyticsDepartment));
     const regionOfficers = officers.filter((item) => item.region === region && (analyticsDepartment === "All" || item.department === analyticsDepartment));
     return { region, complaints: regionComplaints.length, pending: regionComplaints.filter((item) => item.status === "Pending").length, resolved: regionComplaints.filter((item) => item.status === "Resolved").length, officers: regionOfficers.length };
-  }).filter((row) => analyticsRegion === "All" || row.region === analyticsRegion), [complaints, officers, analyticsRegion, analyticsDepartment]);
+  }).filter((row) => analyticsRegion === "All" || row.region === analyticsRegion), [complaints, officers, regions, analyticsRegion, analyticsDepartment]);
 
-  const departmentAnalytics = DEPARTMENTS.filter((department) => analyticsDepartment === "All" || department === analyticsDepartment).map((department) => ({
+  const departmentAnalytics = departments.filter((department) => analyticsDepartment === "All" || department === analyticsDepartment).map((department) => ({
     department,
-    complaints: complaints.filter((item) => TYPE_META[item.type]?.department === department && (analyticsRegion === "All" || (item.region || item.location) === analyticsRegion)).length,
+    complaints: complaints.filter((item) => getComplaintDepartment(item) === department && (analyticsRegion === "All" || (item.region || item.location) === analyticsRegion)).length,
     officers: officers.filter((item) => item.department === department && (analyticsRegion === "All" || item.region === analyticsRegion)).length,
     workload: officers.filter((item) => item.department === department && (analyticsRegion === "All" || item.region === analyticsRegion)).reduce((sum, item) => sum + item.assignedIds.length, 0),
   }));
   const assignedOpenIds = new Set(officers.flatMap((officer) => officer.assignedIds));
-  const unassignedCount = complaints.filter((item) => item.status !== "Resolved" && (analyticsRegion === "All" || (item.region || item.location) === analyticsRegion) && (analyticsDepartment === "All" || TYPE_META[item.type]?.department === analyticsDepartment) && !assignedOpenIds.has(item.id)).length;
+  const unassignedCount = complaints.filter((item) => item.status !== "Resolved" && (analyticsRegion === "All" || (item.region || item.location) === analyticsRegion) && (analyticsDepartment === "All" || getComplaintDepartment(item) === analyticsDepartment) && !assignedOpenIds.has(item.id)).length;
+  const percentage = (count) => (stats.total ? Math.round((count / stats.total) * 100) : 0);
 
   /* ---------- Donut chart geometry ---------- */
 
   const radius = 52;
   const circumference = 2 * Math.PI * radius;
   const donutSegments = useMemo(() => {
+    if (stats.total === 0) return [];
     let offset = 0;
     return categoryData.map((item) => {
       const length = (item.count / stats.total) * circumference;
@@ -189,7 +191,7 @@ function AdministratorDashboard() {
       value: stats.pending,
       icon: Clock,
       tone: "gold",
-      note: `${Math.round((stats.pending / stats.total) * 100)}% of total`,
+      note: `${percentage(stats.pending)}% of total`,
     },
     {
       key: "In Progress",
@@ -197,7 +199,7 @@ function AdministratorDashboard() {
       value: stats.inProgress,
       icon: Loader,
       tone: "teal",
-      note: `${Math.round((stats.inProgress / stats.total) * 100)}% of total`,
+      note: `${percentage(stats.inProgress)}% of total`,
     },
     {
       key: "Resolved",
@@ -205,7 +207,7 @@ function AdministratorDashboard() {
       value: stats.resolved,
       icon: CheckCircle2,
       tone: "leaf",
-      note: `${Math.round((stats.resolved / stats.total) * 100)}% of total`,
+      note: `${percentage(stats.resolved)}% of total`,
     },
   ];
 
@@ -309,7 +311,9 @@ function AdministratorDashboard() {
                 </div>
 
                 <ul className="ad-legend">
-                  {categoryData.map((item) => (
+                  {categoryData.length === 0 ? (
+                    <li className="ad-empty-state">No complaint data available.</li>
+                  ) : categoryData.map((item) => (
                     <li key={item.type}>
                       <button
                         type="button"
@@ -322,7 +326,7 @@ function AdministratorDashboard() {
                         <span className="ad-legend-name">{item.type}</span>
                         <span className="ad-legend-count">{item.count}</span>
                         <span className="ad-legend-pct">
-                          ({Math.round((item.count / stats.total) * 100)}%)
+                          ({percentage(item.count)}%)
                         </span>
                       </button>
                     </li>
@@ -380,9 +384,9 @@ function AdministratorDashboard() {
                   aria-label="Filter by type"
                 >
                   <option value="All">Type: All</option>
-                  {CATEGORY_COUNTS.map((item) => (
-                    <option key={item.type} value={item.type}>
-                      {item.type}
+                  {complaintTypes.map((type) => (
+                    <option key={type} value={type}>
+                      {type}
                     </option>
                   ))}
                 </select>
@@ -404,7 +408,9 @@ function AdministratorDashboard() {
                     {visibleComplaints.length === 0 ? (
                       <tr>
                         <td colSpan="6" className="ad-empty">
-                          No complaints match the current filters.
+                          {complaints.length === 0
+                            ? "No complaints available."
+                            : "No complaints match the current filters."}
                         </td>
                       </tr>
                     ) : (
@@ -464,11 +470,13 @@ function AdministratorDashboard() {
                 </button>
               </div>
               <ul className="ad-dept-grid">
-                {departmentData.map((dept) => {
+                {departmentData.length === 0 ? (
+                  <li className="ad-empty-state">No department data available.</li>
+                ) : departmentData.map((dept) => {
                   const Icon = dept.icon;
                   return (
-                    <li key={dept.type} className="ad-dept-item">
-                      <span className="ad-dept-icon" style={{ color: TYPE_META[dept.type].color }}>
+                    <li key={dept.name} className="ad-dept-item">
+                      <span className="ad-dept-icon" style={{ color: "var(--ad-sidebar-dark)" }}>
                         <Icon size={20} />
                       </span>
                       <span className="ad-dept-name">{dept.name}</span>
@@ -494,46 +502,10 @@ function AdministratorDashboard() {
               <div className="ad-hot-body">
                 <div
                   className="ad-map"
-                  role="img"
-                  aria-label="Simulated hotspot preview. Not a real map."
                 >
-                  <svg
-                    className="ad-map-svg"
-                    viewBox="0 0 200 120"
-                    width="200"
-                    height="120"
-                    preserveAspectRatio="none"
-                    aria-hidden="true"
-                  >
-                    <rect width="200" height="120" fill="#eaf0dc" />
-                    <path d="M0 90 C40 70 70 100 110 80 S170 60 200 70" stroke="#bcd9d4" strokeWidth="9" fill="none" />
-                    <path d="M0 30 L200 50" stroke="#fffdf2" strokeWidth="4" />
-                    <path d="M60 0 L90 120" stroke="#fffdf2" strokeWidth="4" />
-                    <path d="M130 0 L110 120" stroke="#fffdf2" strokeWidth="3" />
-                    <path d="M0 65 L200 95" stroke="#fffdf2" strokeWidth="2.5" />
-                    <rect x="150" y="8" width="38" height="22" rx="4" fill="#d3e5c6" />
-                    <rect x="10" y="95" width="34" height="18" rx="4" fill="#d3e5c6" />
-                  </svg>
-
-                  {hotspots.map((spot) => {
-                    const pos = HOTSPOT_POSITIONS[spot.location];
-                    const size = 12 + Math.round((spot.count / maxHotspot) * 10);
-                    return (
-                      <span
-                        key={spot.location}
-                        className="ad-marker"
-                        style={{
-                          left: `${pos.x}%`,
-                          top: `${pos.y}%`,
-                          width: size,
-                          height: size,
-                          background: TYPE_META[spot.dominantType].color,
-                        }}
-                        title={`${spot.location}: ${spot.count} complaints (mostly ${spot.dominantType})`}
-                      />
-                    );
-                  })}
-
+                  <span className="ad-map-empty" role="status">
+                    {hotspots.length ? "Location map data is not available." : "No complaint location data available."}
+                  </span>
                   <button
                     type="button"
                     className="ad-map-btn"
@@ -541,13 +513,14 @@ function AdministratorDashboard() {
                   >
                     <MapPin size={12} /> View Map
                   </button>
-                  <span className="ad-map-tag">Simulated preview</span>
                 </div>
 
                 <ol className="ad-hot-list">
-                  {hotspots.slice(0, 5).map((spot) => (
+                  {hotspots.length === 0 ? (
+                    <li className="ad-empty-state">No complaint locations available.</li>
+                  ) : hotspots.slice(0, 5).map((spot) => (
                     <li key={spot.location}>
-                      <span className="ad-dot" style={{ background: TYPE_META[spot.dominantType].color }} />
+                      <span className="ad-dot" style={{ background: TYPE_META[spot.dominantType]?.color }} />
                       <span className="ad-hot-name">
                         {spot.location}
                         <small>Mostly {spot.dominantType}</small>
@@ -563,13 +536,13 @@ function AdministratorDashboard() {
           <section className="ad-card" aria-labelledby="ad-region-analytics-title">
             <div className="ad-card-head"><h2 id="ad-region-analytics-title">Region & Department Analytics</h2>
               <div className="ad-filters">
-                <select aria-label="Analytics region filter" value={analyticsRegion} onChange={(event) => setAnalyticsRegion(event.target.value)}><option value="All">All Regions</option>{REGIONS.map((region) => <option key={region}>{region}</option>)}</select>
-                <select aria-label="Analytics department filter" value={analyticsDepartment} onChange={(event) => setAnalyticsDepartment(event.target.value)}><option value="All">All Departments</option>{DEPARTMENTS.map((department) => <option key={department}>{department}</option>)}</select>
+                <select aria-label="Analytics region filter" value={analyticsRegion} onChange={(event) => setAnalyticsRegion(event.target.value)}><option value="All">All Regions</option>{regions.map((region) => <option key={region}>{region}</option>)}</select>
+                <select aria-label="Analytics department filter" value={analyticsDepartment} onChange={(event) => setAnalyticsDepartment(event.target.value)}><option value="All">All Departments</option>{departments.map((department) => <option key={department}>{department}</option>)}</select>
               </div>
             </div>
             <p className="ad-table-foot">Unassigned open complaints: <strong>{unassignedCount}</strong></p>
-            <div className="ad-table-wrap"><table className="ad-table"><thead><tr><th>Region</th><th>Complaints</th><th>Pending</th><th>Resolved</th><th>Officers</th></tr></thead><tbody>{analyticsRows.map((row) => <tr key={row.region}><td>{row.region}</td><td>{row.complaints}</td><td>{row.pending}</td><td>{row.resolved}</td><td>{row.officers}</td></tr>)}</tbody></table></div>
-            <div className="ad-table-wrap"><table className="ad-table"><thead><tr><th>Department</th><th>Complaints</th><th>Officers</th><th>Open workload</th></tr></thead><tbody>{departmentAnalytics.map((row) => <tr key={row.department}><td>{row.department}</td><td>{row.complaints}</td><td>{row.officers}</td><td>{row.workload}</td></tr>)}</tbody></table></div>
+            <div className="ad-table-wrap"><table className="ad-table"><thead><tr><th>Region</th><th>Complaints</th><th>Pending</th><th>Resolved</th><th>Officers</th></tr></thead><tbody>{analyticsRows.length === 0 ? <tr><td colSpan="5" className="ad-empty">No region data available.</td></tr> : analyticsRows.map((row) => <tr key={row.region}><td>{row.region}</td><td>{row.complaints}</td><td>{row.pending}</td><td>{row.resolved}</td><td>{row.officers}</td></tr>)}</tbody></table></div>
+            <div className="ad-table-wrap"><table className="ad-table"><thead><tr><th>Department</th><th>Complaints</th><th>Officers</th><th>Open workload</th></tr></thead><tbody>{departmentAnalytics.length === 0 ? <tr><td colSpan="4" className="ad-empty">No department data available.</td></tr> : departmentAnalytics.map((row) => <tr key={row.department}><td>{row.department}</td><td>{row.complaints}</td><td>{row.officers}</td><td>{row.workload}</td></tr>)}</tbody></table></div>
           </section>
         </main>
       </div>

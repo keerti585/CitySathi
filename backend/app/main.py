@@ -6,6 +6,11 @@ from fastapi.middleware.cors import CORSMiddleware
 from app.db.mongodb import check_database_connection
 from app.routes.otp_routes import router as otp_router
 from app.routes.auth_routes import router as auth_router
+from app.routes.admin_auth_routes import router as admin_auth_router
+from app.routes.admin_department_routes import router as admin_department_router
+from app.routes.admin_region_routes import router as admin_region_router
+from app.routes.admin_officer_routes import router as admin_officer_router
+from app.routes.officer_setup_routes import router as officer_setup_router
 
 
 # Create the application
@@ -28,6 +33,11 @@ app.add_middleware(
 # Register API routes
 app.include_router(otp_router)
 app.include_router(auth_router)
+app.include_router(admin_auth_router)
+app.include_router(admin_department_router)
+app.include_router(admin_region_router)
+app.include_router(admin_officer_router)
+app.include_router(officer_setup_router)
 
 
 # Home endpoint
