@@ -13,40 +13,53 @@ import {
   Users,
 } from "lucide-react";
 
+import { loginAdministrator } from "../../services/adminAuthService";
 import "./AdministratorLogin.css";
-import { loginAuthority } from "../../services/auth";
+
+const ADMIN_ACCESS_TOKEN_KEY = "adminAccessToken";
+const ADMIN_TOKEN_TYPE_KEY = "adminTokenType";
 
 function AdministratorLogin() {
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
 
   const handleLogin = async (event) => {
     event.preventDefault();
     setError("");
+
+    if (isLoading) {
+      return;
+    }
 
     if (!email.trim() || !password) {
       setError("Please enter your email address and password.");
       return;
     }
 
-    setLoading(true);
-    try {
-      await loginAuthority("admin", email.trim(), password);
-      navigate("/admin/dashboard", { replace: true });
-    } catch (loginError) {
-      setError(loginError.message || "Unable to log in. Please try again.");
-    } finally {
-      setLoading(false);
-    }
-  };
+    setIsLoading(true);
 
-  const handleForgotPassword = () => {
-    setError("Password reset is not connected yet. Please connect the backend.");
+    try {
+      const { access_token, token_type } = await loginAdministrator({
+        email: email.trim(),
+        password,
+      });
+      window.localStorage.setItem(ADMIN_ACCESS_TOKEN_KEY, access_token);
+      window.localStorage.setItem(ADMIN_TOKEN_TYPE_KEY, token_type);
+
+      navigate("/admin/dashboard");
+    } catch (loginError) {
+      setError(
+        loginError instanceof Error
+          ? loginError.message
+          : "Unable to log in. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -149,10 +162,10 @@ function AdministratorLogin() {
                   id="admin-email"
                   type="email"
                   inputMode="email"
-                  placeholder="Email address"
+                  placeholder="Enter your email address"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="username"
+                  autoComplete="email"
                   required
                 />
               </div>
@@ -187,33 +200,19 @@ function AdministratorLogin() {
               </div>
             </div>
 
-            <div className="admin-login-options">
-              <label className="admin-login-remember">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(event) => setRememberMe(event.target.checked)}
-                />
-                <span>Remember me</span>
-              </label>
-
-              <button
-                type="button"
-                className="admin-login-forgot"
-                onClick={handleForgotPassword}
-              >
-                Forgot password?
-              </button>
-            </div>
-
             {error && (
               <p className="admin-login-error" role="alert">
                 {error}
               </p>
             )}
 
-            <button type="submit" className="admin-login-submit" disabled={loading}>
-              <span>{loading ? "Logging in..." : "Login"}</span>
+            <button
+              type="submit"
+              className="admin-login-submit"
+              disabled={isLoading}
+              aria-busy={isLoading}
+            >
+              <span>{isLoading ? "Logging in..." : "Login"}</span>
               <ArrowRight size={21} aria-hidden="true" />
             </button>
           </form>
@@ -238,7 +237,7 @@ function AdministratorLogin() {
           </button>
 
           <footer className="admin-login-footer">
-            CivicConnect <span>â€¢</span> Safe Cities <span>â€¢</span> Stronger
+            CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
             Communities
           </footer>
         </section>

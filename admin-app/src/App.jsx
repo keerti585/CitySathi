@@ -8,8 +8,10 @@ import AllComplaints from "./pages/admin/AllComplaints";
 import ComplaintTracking from "./pages/admin/ComplaintTracking";
 import OfficerManagement from "./pages/admin/OfficerManagement";
 import DepartmentManagement from "./pages/admin/DepartmentManagement";
+import RegionManagement from "./pages/admin/RegionManagement";
 import ReportsAnalytics from "./pages/admin/ReportsAnalytics";
 import AdminSettings from "./pages/admin/AdminSettings";
+import AIAssignments from "./pages/admin/AIAssignments";
 import ComplaintMap from "./pages/admin/ComplaintMap";
 
 import OfficerLogin from "./pages/officer/OfficerLogin";
@@ -17,6 +19,7 @@ import OfficerDashboard from "./pages/officer/OfficerDashboard";
 
 import LandingGate from "./components/LandingGate";
 import RequireAuthority from "./components/RequireAuthority";
+import ProtectedRoute from "./components/ProtectedRoute";
 
 function App() {
   return (
@@ -28,25 +31,25 @@ function App() {
         {/* Administrator */}
         <Route path="/admin/login" element={<AdministratorLogin />} />
 
-        <Route
-          path="/admin/dashboard"
-          element={
-            <RequireAuthority role="admin">
+        <Route path="/admin" element={<ProtectedRoute />}>
+          <Route
+            path="dashboard"
+            element={
               <LandingGate>
                 <AdministratorDashboard />
               </LandingGate>
-            </RequireAuthority>
-          }
-        />
-
-        <Route path="/admin/complaints" element={<AllComplaints />} />
-        <Route path="/admin/tracking" element={<ComplaintTracking />} />
-        <Route path="/admin/officers" element={<OfficerManagement />} />
-        <Route path="/admin/departments" element={<DepartmentManagement />} />
-        <Route path="/admin/reports" element={<ReportsAnalytics />} />
-        <Route path="/admin/settings" element={<AdminSettings />} />
-        <Route path="/admin/ai-assignments" element={<AIAssignments />} />
-        <Route path="/admin/map" element={<ComplaintMap />} />
+            }
+          />
+          <Route path="complaints" element={<AllComplaints />} />
+          <Route path="tracking" element={<ComplaintTracking />} />
+          <Route path="officers" element={<OfficerManagement />} />
+          <Route path="departments" element={<DepartmentManagement />} />
+          <Route path="regions" element={<RegionManagement />} />
+          <Route path="reports" element={<ReportsAnalytics />} />
+          <Route path="settings" element={<AdminSettings />} />
+          <Route path="ai-assignments" element={<AIAssignments />} />
+          <Route path="map" element={<ComplaintMap />} />
+        </Route>
 
         {/* Officer */}
         <Route path="/officer/login" element={<OfficerLogin />} />

@@ -1,16 +1,50 @@
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import "./Profile.css";
 
 const API = "http://127.0.0.1:8000";
+const USER_UPDATED_EVENT = "citysathi:user-updated";
+const EMPTY_PROFILE = {
+  full_name: "",
+  email: "",
+  phone: "",
+  address: ""
+};
+
+function mapProfile(data) {
+  return {
+    full_name: data.full_name || data.name || "",
+    email: data.email || "",
+    phone: data.phone || "",
+    address: data.address || ""
+  };
+}
+
+function syncStoredUserName(name) {
+  try {
+    const storedUser = JSON.parse(localStorage.getItem("user") || "null");
+    const user =
+      storedUser && typeof storedUser === "object" && !Array.isArray(storedUser)
+        ? storedUser
+        : {};
+    localStorage.setItem(
+      "user",
+      JSON.stringify({ ...user, name, full_name: name })
+    );
+  } catch (error) {
+    console.error("Unable to update the stored citizen name:", error);
+  }
+
+  window.dispatchEvent(new Event(USER_UPDATED_EVENT));
+}
 
 function Profile() {
-  const [profile, setProfile] = useState({
-    full_name: "",
-    email: "",
-    phone: "",
-    address: ""
-  });
+  const token =
+    localStorage.getItem("access_token") ||
+    localStorage.getItem("token");
+
+  const [profile, setProfile] = useState({ ...EMPTY_PROFILE });
+  const [savedProfile, setSavedProfile] = useState({ ...EMPTY_PROFILE });
 
   const [password, setPassword] = useState({
     current_password: "",
@@ -26,12 +60,12 @@ function Profile() {
 
   const [language, setLanguage] = useState("English");
   const [editing, setEditing] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(Boolean(token));
   const [saving, setSaving] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [message, setMessage] = useState("");
-
-  const token = localStorage.getItem("token");
+  const [message, setMessage] = useState(
+    token ? "" : "Please log in to view your profile."
+  );
 
   const authHeaders = {
     "Content-Type": "application/json",
@@ -40,24 +74,28 @@ function Profile() {
 
   // Fetch citizen profile
   useEffect(() => {
+    if (!token) return undefined;
+
+    const controller = new AbortController();
+
     const fetchProfile = async () => {
       try {
         const response = await fetch(`${API}/api/users/me`, {
-          headers: authHeaders
+          headers: {
+            Authorization: `Bearer ${token}`
+          },
+          signal: controller.signal
         });
-
-        if (!response.ok) {
-          throw new Error("Unable to load profile");
-        }
-
         const data = await response.json();
 
-        setProfile({
-          full_name: data.full_name || "",
-          email: data.email || "",
-          phone: data.phone || "",
-          address: data.address || ""
-        });
+        if (!response.ok) {
+          throw new Error(data.detail || "Unable to load profile.");
+        }
+
+        const loadedProfile = mapProfile(data);
+        setProfile(loadedProfile);
+        setSavedProfile(loadedProfile);
+        syncStoredUserName(loadedProfile.full_name);
 
         if (data.preferences) {
           setNotifications({
@@ -72,20 +110,20 @@ function Profile() {
           setLanguage(data.preferences.language || "English");
         }
       } catch (error) {
-        console.error("Profile loading error:", error);
-        setMessage("Unable to load profile. Please try again.");
+        if (!controller.signal.aborted) {
+          console.error("Profile loading error:", error);
+          setMessage("Unable to load profile. Please try again.");
+        }
       } finally {
-        setLoading(false);
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
       }
     };
 
-    if (token) {
-      fetchProfile();
-    } else {
-      setLoading(false);
-      setMessage("Please log in to view your profile.");
-    }
-  }, []);
+    fetchProfile();
+    return () => controller.abort();
+  }, [token]);
 
   // Handle profile input changes
   const handleProfileChange = (e) => {
@@ -99,6 +137,30 @@ function Profile() {
 
   // Save profile information
   const handleSaveProfile = async () => {
+    const fullName = profile.full_name.trim();
+    const phone = profile.phone.trim();
+    const address = profile.address.trim();
+
+    if (!fullName) {
+      setMessage("Full name is required.");
+      return;
+    }
+
+    if (fullName.length > 100) {
+      setMessage("Full name must be 100 characters or fewer.");
+      return;
+    }
+
+    if (phone && !/^[0-9]{10}$/.test(phone)) {
+      setMessage("Phone number must contain exactly 10 digits.");
+      return;
+    }
+
+    if (address.length > 300) {
+      setMessage("Address must be 300 characters or fewer.");
+      return;
+    }
+
     setSaving(true);
     setMessage("");
 
@@ -106,21 +168,39 @@ function Profile() {
       const response = await fetch(`${API}/api/users/me`, {
         method: "PUT",
         headers: authHeaders,
-        body: JSON.stringify(profile)
+        body: JSON.stringify({
+          full_name: fullName,
+          phone,
+          address
+        })
       });
+      const data = await response.json();
 
       if (!response.ok) {
-        throw new Error("Profile update failed");
+        throw new Error(data.detail || "Profile update failed.");
       }
 
+      const updatedProfile = mapProfile(data);
+      setProfile(updatedProfile);
+      setSavedProfile(updatedProfile);
+      syncStoredUserName(updatedProfile.full_name);
       setEditing(false);
       setMessage("Profile updated successfully!");
     } catch (error) {
       console.error("Profile update error:", error);
-      setMessage("Unable to update profile. Please try again.");
+      setMessage(
+        error.message === "Failed to fetch"
+          ? "Unable to update profile. Please try again."
+          : error.message || "Unable to update profile. Please try again."
+      );
     } finally {
       setSaving(false);
     }
+  };
+
+  const handleCancelProfileEdit = () => {
+    setProfile(savedProfile);
+    setEditing(false);
   };
 
   // Handle notification settings
@@ -290,6 +370,7 @@ function Profile() {
               value={profile.full_name}
               onChange={handleProfileChange}
               disabled={!editing}
+              maxLength={100}
               placeholder="Enter your full name"
             />
           </div>
@@ -312,6 +393,8 @@ function Profile() {
               value={profile.phone}
               onChange={handleProfileChange}
               disabled={!editing}
+              maxLength={10}
+              inputMode="numeric"
               placeholder="Enter phone number"
             />
           </div>
@@ -324,6 +407,7 @@ function Profile() {
               value={profile.address}
               onChange={handleProfileChange}
               disabled={!editing}
+              maxLength={300}
               placeholder="Enter your address"
             />
           </div>
@@ -333,7 +417,8 @@ function Profile() {
           <div className="profile-actions">
             <button
               className="profile-cancel-btn"
-              onClick={() => setEditing(false)}
+              onClick={handleCancelProfileEdit}
+              disabled={saving}
             >
               Cancel
             </button>

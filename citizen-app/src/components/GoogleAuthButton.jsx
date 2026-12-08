@@ -37,6 +37,7 @@ function GoogleAuthButton({ onError, variant = "standard" }) {
             }
 
             localStorage.setItem("access_token", data.access_token);
+            localStorage.setItem("token", data.access_token);
             localStorage.setItem("user", JSON.stringify(data.user));
 
             navigate("/dashboard", { replace: true });

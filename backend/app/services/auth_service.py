@@ -238,3 +238,156 @@ def reset_citizen_password(
     return {
         "message": "Password reset successfully."
     }
+
+
+def get_citizen_profile(user: dict) -> dict:
+    if user.get("role") != "citizen":
+        raise AuthServiceError("Citizen account not found.")
+
+    return {
+        "id": str(user["_id"]),
+        "name": user.get("name", ""),
+        "full_name": user.get("name", ""),
+        "email": user.get("email", ""),
+        "phone": user.get("phone") or "",
+        "address": user.get("address") or "",
+        "role": "citizen",
+        "preferences": user.get("preferences", {}),
+    }
+
+
+def update_citizen_profile(
+    user: dict,
+    name: str | None,
+    phone: str | None,
+    address: str | None,
+) -> dict:
+    update_data = {"updated_at": datetime.now(timezone.utc)}
+
+    if name is not None:
+        normalized_name = name.strip()
+        if not normalized_name:
+            raise AuthServiceError("Name is required.")
+        update_data["name"] = normalized_name
+
+    if phone is not None:
+        normalized_phone = phone.strip()
+        if normalized_phone and (
+            not normalized_phone.isdigit() or len(normalized_phone) != 10
+        ):
+            raise AuthServiceError(
+                "Phone number must contain exactly 10 digits."
+            )
+        update_data["phone"] = normalized_phone or None
+
+    if address is not None:
+        update_data["address"] = address.strip()
+
+    try:
+        result = users_collection.update_one(
+            {
+                "_id": user["_id"],
+                "role": "citizen",
+            },
+            {"$set": update_data},
+        )
+    except Exception as exc:
+        raise AuthServiceError(
+            "Unable to update the profile. Please try again."
+        ) from exc
+
+    if result.matched_count == 0:
+        raise AuthServiceError("Citizen account not found.")
+
+    updated_user = users_collection.find_one({"_id": user["_id"]})
+    if updated_user is None:
+        raise AuthServiceError("Citizen account not found.")
+
+    return get_citizen_profile(updated_user)
+
+
+def change_citizen_password(
+    user: dict,
+    current_password: str,
+    new_password: str,
+) -> dict:
+    if len(new_password) < 8:
+        raise AuthServiceError(
+            "Password must contain at least 8 characters."
+        )
+
+    current_hash = user.get("password_hash")
+    if not current_hash:
+        raise AuthServiceError(
+            "Password is not set for this account. Please continue with Google."
+        )
+
+    if not password_hash.verify(current_password, current_hash):
+        raise AuthServiceError("Current password is incorrect.")
+
+    try:
+        result = users_collection.update_one(
+            {
+                "_id": user["_id"],
+                "role": "citizen",
+            },
+            {
+                "$set": {
+                    "password_hash": password_hash.hash(new_password),
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+    except Exception as exc:
+        raise AuthServiceError(
+            "Unable to change the password. Please try again."
+        ) from exc
+
+    if result.matched_count == 0:
+        raise AuthServiceError("Citizen account not found.")
+
+    return {"message": "Password changed successfully."}
+
+
+def update_citizen_preferences(
+    user: dict,
+    complaint_updates: bool,
+    email_notifications: bool,
+    in_app_notifications: bool,
+    language: str,
+) -> dict:
+    if language not in ("English", "Kannada", "Hindi"):
+        raise AuthServiceError("Invalid notification preference.")
+
+    preferences = {
+        "complaint_updates": complaint_updates,
+        "email_notifications": email_notifications,
+        "in_app_notifications": in_app_notifications,
+        "language": language,
+    }
+
+    try:
+        result = users_collection.update_one(
+            {
+                "_id": user["_id"],
+                "role": "citizen",
+            },
+            {
+                "$set": {
+                    "preferences": preferences,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+    except Exception as exc:
+        raise AuthServiceError(
+            "Unable to update preferences. Please try again."
+        ) from exc
+
+    if result.matched_count == 0:
+        raise AuthServiceError("Citizen account not found.")
+
+    return {
+        "message": "Preferences saved successfully.",
+        "preferences": preferences,
+    }

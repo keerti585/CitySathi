@@ -6,9 +6,9 @@ import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
-import { TYPE_META } from "../../data/complaintsData";
+import { STATUS_OPTIONS } from "../../data/complaintsData";
 import { useComplaints, useUrgentComplaints } from "../../data/complaintStore";
-import { INITIAL_DEPARTMENTS, getComplaintDepartment } from "../../data/departmentsData";
+import { getComplaintDepartment } from "../../data/departmentsData";
 
 /* ------------------------------------------------------------------ */
 /* Constants                                                           */
@@ -17,9 +17,7 @@ import { INITIAL_DEPARTMENTS, getComplaintDepartment } from "../../data/departme
 const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const MONTH_INDEX = Object.fromEntries(MONTH_LABELS.map((label, index) => [label.toLowerCase(), index]));
 
-/* Status values used by complaintsData.js: Pending, In Progress, Resolved.
-   "Rejected" is not used by the demo data, but is counted if it ever appears. */
-const STATUS_ORDER = ["Pending", "In Progress", "Resolved", "Rejected"];
+const STATUS_ORDER = [...STATUS_OPTIONS, "Rejected"];
 const STATUS_COLORS = {
   Pending: "#d4a62a",
   "In Progress": "#3f8f8a",
@@ -97,14 +95,6 @@ function formatDate(date) {
 /* Prepared records (built once from the shared complaints data)       */
 /* ------------------------------------------------------------------ */
 
-const CANONICAL_DEPARTMENTS = new Map(
-  INITIAL_DEPARTMENTS.map((department) => [department.dataKey.toLowerCase(), department.dataKey])
-);
-
-function canonicalDepartment(name) {
-  return CANONICAL_DEPARTMENTS.get(name.toLowerCase()) || name;
-}
-
 /* Skips duplicate complaint IDs so nothing is counted twice, and tolerates
    missing status, department or date. The shared records are never modified. */
 function prepareRecords(complaints) {
@@ -123,23 +113,12 @@ function prepareRecords(complaints) {
         typeof complaint.status === "string" && complaint.status.trim() !== ""
           ? complaint.status.trim()
           : UNKNOWN_STATUS,
-      department: canonicalDepartment(getComplaintDepartment(complaint)),
+      department: getComplaintDepartment(complaint),
       date,
       time: date ? date.getTime() : null,
     });
   });
   return records;
-}
-
-const DEPARTMENT_COLORS = new Map();
-Object.values(TYPE_META).forEach((meta) => {
-  if (meta && meta.department && meta.color) {
-    DEPARTMENT_COLORS.set(canonicalDepartment(meta.department).toLowerCase(), meta.color);
-  }
-});
-
-function departmentColor(name) {
-  return DEPARTMENT_COLORS.get(name.toLowerCase()) || FALLBACK_COLOR;
 }
 
 /* Everything the page needs from one snapshot of the shared complaints. */
@@ -153,13 +132,7 @@ function buildDataset(complaints) {
   ];
 
   const presentDepartments = new Set(records.map((record) => record.department));
-  const orderedDepartments = INITIAL_DEPARTMENTS.map((department) => department.dataKey).filter((name) =>
-    presentDepartments.has(name)
-  );
-  const departmentList = [
-    ...orderedDepartments,
-    ...[...presentDepartments].filter((name) => !orderedDepartments.includes(name)).sort(),
-  ];
+  const departmentList = [...presentDepartments].sort();
 
   const datedTimes = records.filter((record) => record.time !== null).map((record) => record.time);
   const dataMin = datedTimes.length > 0 ? new Date(datedTimes.reduce((a, b) => Math.min(a, b))) : null;
@@ -250,7 +223,11 @@ function plural(count, singular, pluralForm) {
 }
 
 function describeReport(summary, rows, totalRecords) {
-  if (summary.total === 0) return "No complaints match the current filters.";
+  if (summary.total === 0) {
+    return totalRecords === 0
+      ? "No complaint records are available yet."
+      : "No complaints match the current filters.";
+  }
   const parts = [
     `${summary.total} of ${totalRecords} complaints are included in this report.`,
     `${summary.resolved} resolved, ${summary.inProgress} in progress and ${summary.pending} pending, a resolution rate of ${formatPercent(summary.rate)}.`,
@@ -515,12 +492,10 @@ function ReportsAnalytics() {
             <div className="ad-card-head rs-head">
               <div className="rs-title">
                 <h2 id="rs-filters-title">Report Filters</h2>
-                <span className="ad-sim-tag">Demo data</span>
               </div>
             </div>
             <p className="rs-demo-note">
-              Figures are calculated in your browser from the shared sample complaints. Nothing is read
-              from or saved to a server or database.
+              Reports are calculated from the complaint records currently loaded in the portal.
             </p>
 
             <div className="rs-filters">
@@ -614,7 +589,7 @@ function ReportsAnalytics() {
               <p>{describeReport(summary, rows, records.length)}</p>
               <ul className="rs-chips" aria-label="Active filters">
                 {chips.length === 0 ? (
-                  <li className="rs-chip rs-chip-muted">No filters applied: all complaints</li>
+                  <li className="rs-chip rs-chip-muted">No filters applied</li>
                 ) : (
                   chips.map((chip) => (
                     <li className="rs-chip" key={chip}>
@@ -631,7 +606,7 @@ function ReportsAnalytics() {
             <StatCard
               label="Total Complaints"
               value={summary.total}
-              note={filtersActive ? `of ${records.length} in the sample data` : "All sample complaints"}
+              note={filtersActive ? `of ${records.length} loaded complaints` : "All loaded complaints"}
               icon={ClipboardList}
               tone="green"
             />
@@ -659,7 +634,7 @@ function ReportsAnalytics() {
             <StatCard
               label="Rejected Complaints"
               value={summary.rejected}
-              note={presentStatuses.has("Rejected") ? "Declined" : "Status not used in the demo data"}
+              note={presentStatuses.has("Rejected") ? "Declined" : "None recorded"}
               icon={Ban}
               tone="gold"
               extraClass="rs-tone-red"
@@ -680,7 +655,7 @@ function ReportsAnalytics() {
                 <h2 id="rs-status-title">Complaint Status Distribution</h2>
               </div>
               {summary.total === 0 ? (
-                <ChartEmpty>No complaints match the current filters.</ChartEmpty>
+                <ChartEmpty>{describeReport(summary, rows, records.length)}</ChartEmpty>
               ) : (
                 <div className="rs-donut-layout">
                   <div
@@ -719,7 +694,7 @@ function ReportsAnalytics() {
                 <h2 id="rs-dept-chart-title">Complaints by Department</h2>
               </div>
               {rows.length === 0 ? (
-                <ChartEmpty>No complaints match the current filters.</ChartEmpty>
+                <ChartEmpty>{describeReport(summary, rows, records.length)}</ChartEmpty>
               ) : (
                 <ul className="rs-bars">
                   {rows.map((row) => (
@@ -730,7 +705,7 @@ function ReportsAnalytics() {
                           className="rs-bar-fill"
                           style={{
                             width: `${Math.max((row.total / maxDepartmentTotal) * 100, 2)}%`,
-                            background: departmentColor(row.department),
+                            background: FALLBACK_COLOR,
                           }}
                         />
                       </span>
@@ -750,7 +725,7 @@ function ReportsAnalytics() {
             {trend.length === 0 ? (
               <ChartEmpty>
                 {summary.total === 0
-                  ? "No complaints match the current filters."
+                  ? describeReport(summary, rows, records.length)
                   : "The matching complaints have no usable dates, so no monthly trend can be shown."}
               </ChartEmpty>
             ) : (
@@ -799,7 +774,7 @@ function ReportsAnalytics() {
                   ))}
                 </ul>
                 <p className="rs-note">
-                  Based only on the sample records, which were reported between {formatDate(dataMin)} and{" "}
+                  Based on the complaint records reported between {formatDate(dataMin)} and{" "}
                   {formatDate(dataMax)}. Only months present in that data are shown, and no historical
                   records have been added.
                   {trend.length < 3 && " Too few months are available to show a long-term trend."}
@@ -832,11 +807,13 @@ function ReportsAnalytics() {
             {rows.length === 0 ? (
               <div className="rs-empty">
                 <ClipboardList size={28} aria-hidden="true" />
-                <h3>No complaints match these filters</h3>
+                <h3>{records.length === 0 ? "No complaint data available" : "No complaints match these filters"}</h3>
                 <p>
-                  {range.invalid
-                    ? "The selected date range is not valid."
-                    : "Try a different department, status or date range, or clear the filters."}
+                  {records.length === 0
+                    ? "Report details will appear when complaint records are available."
+                    : range.invalid
+                      ? "The selected date range is not valid."
+                      : "Try a different department, status or date range, or clear the filters."}
                 </p>
                 <button type="button" className="ad-secondary-btn" onClick={clearFilters}>
                   Clear filters

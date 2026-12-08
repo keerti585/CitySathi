@@ -12,3 +12,4 @@ requests
 ultralytics
 torch
 torchvision
+python-multipart

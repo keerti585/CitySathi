@@ -396,7 +396,12 @@ function ComplaintMap() {
 
   let emptyMessage = null;
   if (mapped.length === 0) {
-    if (totals.withCoords === 0) {
+    if (totals.all === 0) {
+      emptyMessage = {
+        title: "No complaint records available",
+        text: "Complaint markers will appear here when complaint data is available.",
+      };
+    } else if (totals.withCoords === 0) {
       emptyMessage = {
         title: "No complaint locations to show yet",
         text: `None of the ${totals.all} complaint records contain a valid latitude and longitude, so nothing is plotted. They are listed below the map. Complaints appear here as soon as their records include coordinates.`,
@@ -570,7 +575,9 @@ function ComplaintMap() {
 
             <p className="cm-summary" role="status" aria-live="polite">
               {filtered.length === 0
-                ? "No complaints match the current filters."
+                ? records.length === 0
+                  ? "No complaint records are available yet."
+                  : "No complaints match the current filters."
                 : `${filtered.length} complaints match: ${mapped.length} on the map, ${unmapped.length} without a map location.`}
             </p>
           </section>
@@ -733,7 +740,9 @@ function ComplaintMap() {
                 </div>
                 {mapped.length === 0 ? (
                   <p className="cm-hint">
-                    {totals.withCoords === 0
+                    {totals.all === 0
+                      ? "No complaint records are available yet."
+                      : totals.withCoords === 0
                       ? "No complaint has valid coordinates yet, so none can be shown on the map."
                       : "No complaints with map locations match the current filters."}
                   </p>
@@ -790,7 +799,9 @@ function ComplaintMap() {
             {unmapped.length === 0 ? (
               <p className="cm-hint">
                 {filtered.length === 0
-                  ? "No complaints match the current filters."
+                  ? records.length === 0
+                    ? "No complaint records are available yet."
+                    : "No complaints match the current filters."
                   : "Every complaint matching the filters has a map location."}
               </p>
             ) : (

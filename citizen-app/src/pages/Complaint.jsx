@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
 import "./Complaint.css";
 
@@ -7,39 +8,27 @@ const API_URL = "http://127.0.0.1:8000";
 
 function Complaint() {
   const navigate = useNavigate();
+  const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
+  const { description, location, selectedLocation, photo, photoPreview } = draft;
 
-  const [description, setDescription] = useState("");
-  const [location, setLocation] = useState("");
-  const [selectedLocation, setSelectedLocation] = useState(null);
-
-  const [photo, setPhoto] = useState(null);
-  const [photoPreview, setPhotoPreview] = useState("");
-  const photoPreviewRef = useRef("");
-
-  // AI detection states
   const [detecting, setDetecting] = useState(false);
   const [detection, setDetection] = useState(null);
   const [detectionError, setDetectionError] = useState("");
 
-  // Release the active preview URL when the component unmounts.
-  useEffect(() => {
-    return () => {
-      if (photoPreviewRef.current) {
-        URL.revokeObjectURL(photoPreviewRef.current);
-      }
-    };
-  }, []);
-
-  // Receive location from GPS, search or map selection.
+  // Receive location from GPS, search or map.
   function handleLocationSelect(locationData) {
-    setSelectedLocation(locationData);
-    setLocation(locationData.address || "");
+    updateDraft({
+      selectedLocation: locationData,
+      location: locationData.address || "",
+    });
   }
 
-  // Clear old coordinates when the address is manually changed.
+  // Clear coordinates when address is manually changed.
   function handleManualLocationChange(event) {
-    setLocation(event.target.value);
-    setSelectedLocation(null);
+    updateDraft({
+      location: event.target.value,
+      selectedLocation: null,
+    });
   }
 
   // Send uploaded image to YOLO AI backend.
@@ -93,8 +82,14 @@ function Complaint() {
 
     if (!selectedPhoto) return;
 
-    if (!selectedPhoto.type.startsWith("image/")) {
-      alert("Please select a valid image.");
+    const allowedTypes = [
+      "image/jpeg",
+      "image/png",
+      "image/webp",
+    ];
+
+    if (!allowedTypes.includes(selectedPhoto.type)) {
+      alert("Please select a JPG, PNG or WEBP image.");
       event.target.value = "";
       return;
     }
@@ -105,33 +100,20 @@ function Complaint() {
       return;
     }
 
-    const previewUrl = URL.createObjectURL(selectedPhoto);
-    if (photoPreviewRef.current) {
-      URL.revokeObjectURL(photoPreviewRef.current);
-    }
-    photoPreviewRef.current = previewUrl;
-    setPhotoPreview(previewUrl);
-    setPhoto(selectedPhoto);
+    setDraftPhoto(selectedPhoto);
     detectIssue(selectedPhoto);
-
-    // Allow selecting the same image again.
     event.target.value = "";
   }
 
   // Remove selected photo and AI result.
   function handleRemovePhoto() {
-    if (photoPreviewRef.current) {
-      URL.revokeObjectURL(photoPreviewRef.current);
-      photoPreviewRef.current = "";
-    }
-    setPhotoPreview("");
-    setPhoto(null);
+    setDraftPhoto(null);
     setDetection(null);
     setDetectionError("");
   }
 
-  // Save complaint.
-  function handleSubmit(event) {
+  // Continue to review without sending data to the backend.
+  function handleContinue(event) {
     event.preventDefault();
 
     if (!photo) {
@@ -156,51 +138,7 @@ function Complaint() {
       return;
     }
 
-    try {
-      const savedData = JSON.parse(
-        localStorage.getItem("complaints") || "[]"
-      );
-
-      if (!Array.isArray(savedData)) {
-        throw new Error("Invalid complaint storage.");
-      }
-
-      const newComplaint = {
-        id: `CMP-${Date.now()}`,
-
-        category: detection.category,
-        detectedIssue: detection.detected_issue,
-        confidence: detection.confidence,
-
-        location: location.trim(),
-        locationName: location.trim(),
-
-        latitude: selectedLocation?.latitude ?? null,
-        longitude: selectedLocation?.longitude ?? null,
-        gpsAccuracy: selectedLocation?.accuracy ?? null,
-        locationSource: selectedLocation?.source ?? "manual",
-
-        description: description.trim(),
-
-        photoName: photo.name,
-
-        status: "Pending",
-        createdAt: new Date().toISOString(),
-      };
-
-      savedData.unshift(newComplaint);
-
-      localStorage.setItem(
-        "complaints",
-        JSON.stringify(savedData)
-      );
-
-      alert("Complaint submitted successfully!");
-      navigate("/my-reports");
-    } catch (error) {
-      console.error("Error saving complaint:", error);
-      alert("Unable to save the complaint. Please try again.");
-    }
+    navigate("/complaint/review");
   }
 
   return (
@@ -226,9 +164,8 @@ function Complaint() {
         </div>
 
         <div className="complaint-form-content">
-        <form id="complaint-submission" onSubmit={handleSubmit}>
-
-          {/* 1. Upload Photo */}
+          <form id="complaint-submission" onSubmit={handleContinue}>
+            {/* 1. Upload Photo */}
           <section className="form-section">
             <div className="section-heading">
               <h2>Upload Issue Photo</h2>
@@ -267,7 +204,7 @@ function Complaint() {
                 <input
                   id="uploadPhoto"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   hidden
                   onChange={handlePhotoChange}
                 />
@@ -288,7 +225,7 @@ function Complaint() {
                 <input
                   id="capturePhoto"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp"
                   capture="environment"
                   hidden
                   onChange={handlePhotoChange}
@@ -320,8 +257,7 @@ function Complaint() {
                 </div>
               ) : (
                 <p className="photo-hint">
-                  JPG, PNG or other supported image formats
-                  (maximum 5 MB)
+                  JPG, PNG or WEBP (maximum 5 MB)
                 </p>
               )}
 
@@ -387,6 +323,7 @@ function Complaint() {
 
             <LocationPicker
               onLocationSelect={handleLocationSelect}
+              initialLocation={selectedLocation}
             />
 
             {/* Editable address */}
@@ -424,24 +361,20 @@ function Complaint() {
               id="description"
               form="complaint-submission"
               value={description}
-              onChange={(event) =>
-                setDescription(event.target.value)
-              }
+              onChange={(event) => updateDraft({ description: event.target.value })}
               placeholder="Describe the issue in detail..."
               rows="5"
             />
           </section>
 
-          {/* 4. Submit */}
+          {/* 4. Review */}
           <button
             form="complaint-submission"
             type="submit"
             className="submit-btn"
             disabled={detecting}
           >
-            {detecting
-              ? "Analysing Image..."
-              : "Submit Complaint"}
+            {detecting ? "Analysing Image..." : "Continue to Review"}
           </button>
 
         </div>

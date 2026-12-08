@@ -860,6 +860,22 @@
   background: #eaf0dc;
 }
 
+.ad-map-empty {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--ad-muted);
+  font-size: 12px;
+  pointer-events: none;
+}
+
+.ad-empty-state {
+  justify-content: center;
+  padding: 12px;
+  color: var(--ad-muted);
+}
+
 .ad-root .ad-map-svg {
   position: absolute;
   inset: 0;
@@ -987,28 +1003,6 @@
 
 .ad-details-wide {
   grid-column: 1 / -1;
-}
-
-.ad-sim-box {
-  padding: 10px 12px;
-  border: 1px dashed var(--ad-gold);
-  background: #fdf6dd;
-  border-radius: 10px;
-  margin-bottom: 14px;
-}
-
-.ad-sim-box strong {
-  font-size: 12px;
-}
-
-.ad-sim-box p {
-  margin: 4px 0;
-  font-size: 13px;
-}
-
-.ad-sim-box small {
-  font-size: 11px;
-  color: #7a6820;
 }
 
 .ad-modal-actions {

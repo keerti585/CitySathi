@@ -7,7 +7,7 @@ from pymongo import MongoClient
 load_dotenv()
 
 MONGODB_URI = os.getenv("MONGODB_URI")
-DATABASE_NAME = os.getenv("DATABASE_NAME", "civic_connect")
+DATABASE_NAME = os.getenv("DATABASE_NAME", "city_sathi")
 
 client = MongoClient(MONGODB_URI, serverSelectionTimeoutMS=5000)
 

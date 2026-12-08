@@ -52,9 +52,17 @@ function AdminHeader({
 
   function handleLogout() {
     setProfileOpen(false);
+
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      storage.removeItem("adminAccessToken");
+      storage.removeItem("adminTokenType");
+    }
+
     clearAuthoritySession();
     endAdminSession();
-    navigate("/admin/login");
+
+    // Redirect to administrator login
+    navigate("/admin/login", { replace: true });
   }
 
   return (
@@ -100,7 +108,6 @@ function AdminHeader({
                 <>
                   <div className="ad-dropdown-title">
                     Urgent complaints
-                    <span className="ad-sim-tag">Sample data</span>
                   </div>
                   {alerts.slice(0, 4).map((item) => (
                     <button

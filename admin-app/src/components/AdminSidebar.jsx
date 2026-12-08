@@ -1,7 +1,11 @@
+
 import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { endAdminSession, markAdminSessionStarted } from "../data/settingsStore";
+import {
+  endAdminSession,
+  markAdminSessionStarted,
+} from "../data/settingsStore";
 import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
@@ -9,6 +13,7 @@ import {
   ClipboardCheck,
   Users,
   Building2,
+  MapPin,
   Map as MapIcon,
   TrendingUp,
   Settings,
@@ -18,14 +23,60 @@ import {
 
 /* Items without a path show a "Soon" tag and call onUnavailable instead. */
 const NAV_ITEMS = [
-  { key: "dashboard", label: "Dashboard", icon: LayoutDashboard, path: "/admin/dashboard" },
-  { key: "complaints", label: "All Complaints", icon: ClipboardList, path: "/admin/complaints" },
-  { key: "tracking", label: "Assignment & Tracking", icon: ClipboardCheck, path: "/admin/tracking" },
-  { key: "officers", label: "Region & Officer Management", icon: Users, path: "/admin/officers" },
-  { key: "departments", label: "Department Management", icon: Building2, path: "/admin/departments" },
-  { key: "map", label: "Map View", icon: MapIcon, path: "/admin/map" },
-  { key: "reports", label: "Reports & Analytics", icon: TrendingUp, path: "/admin/reports" },
-  { key: "settings", label: "Settings", icon: Settings, path: "/admin/settings" },
+  {
+    key: "dashboard",
+    label: "Dashboard",
+    icon: LayoutDashboard,
+    path: "/admin/dashboard",
+  },
+  {
+    key: "complaints",
+    label: "All Complaints",
+    icon: ClipboardList,
+    path: "/admin/complaints",
+  },
+  {
+    key: "tracking",
+    label: "Assignment & Tracking",
+    icon: ClipboardCheck,
+    path: "/admin/tracking",
+  },
+  {
+    key: "officers",
+    label: "Region & Officer Management",
+    icon: Users,
+    path: "/admin/officers",
+  },
+  {
+    key: "departments",
+    label: "Department Management",
+    icon: Building2,
+    path: "/admin/departments",
+  },
+  {
+    key: "regions",
+    label: "Region Management",
+    icon: MapPin,
+    path: "/admin/regions",
+  },
+  {
+    key: "map",
+    label: "Map View",
+    icon: MapIcon,
+    path: "/admin/map",
+  },
+  {
+    key: "reports",
+    label: "Reports & Analytics",
+    icon: TrendingUp,
+    path: "/admin/reports",
+  },
+  {
+    key: "settings",
+    label: "Settings",
+    icon: Settings,
+    path: "/admin/settings",
+  },
 ];
 
 function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
@@ -39,10 +90,13 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
 
   useEffect(() => {
     if (!isOpen) return undefined;
+
     function handleKey(event) {
       if (event.key === "Escape") onClose();
     }
+
     document.addEventListener("keydown", handleKey);
+
     return () => document.removeEventListener("keydown", handleKey);
   }, [isOpen, onClose]);
 
@@ -56,13 +110,28 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
 
   function handleLogout() {
     onClose();
+
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      storage.removeItem("adminAccessToken");
+      storage.removeItem("adminTokenType");
+    }
+
+    clearAuthoritySession();
     endAdminSession();
-    navigate("/admin/login");
+
+    // Redirect to administrator login.
+    navigate("/admin/login", { replace: true });
   }
 
   return (
     <>
-      {isOpen && <div className="ad-overlay" onClick={onClose} aria-hidden="true" />}
+      {isOpen && (
+        <div
+          className="ad-overlay"
+          onClick={onClose}
+          aria-hidden="true"
+        />
+      )}
 
       <aside
         id="admin-navigation-sidebar"
@@ -85,6 +154,7 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
               />
             )}
           </div>
+
           <button
             type="button"
             className="ad-icon-btn ad-sidebar-close"
@@ -99,25 +169,37 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive = item.key === activeKey;
+
             return (
               <button
                 key={item.key}
                 type="button"
-                className={`ad-nav-item ${isActive ? "ad-nav-active" : ""}`}
+                className={`ad-nav-item ${isActive ? "ad-nav-active" : ""
+                  }`}
                 onClick={() => handleNavClick(item)}
                 aria-current={isActive ? "page" : undefined}
-                title={item.path ? item.label : `${item.label} (not implemented yet)`}
+                title={
+                  item.path
+                    ? item.label
+                    : `${item.label} (not implemented yet)`
+                }
               >
                 <Icon size={17} />
                 <span className="ad-nav-label">{item.label}</span>
-                {!item.path && <span className="ad-soon">Soon</span>}
+                {!item.path && (
+                  <span className="ad-soon">Soon</span>
+                )}
               </button>
             );
           })}
         </nav>
 
         <div className="ad-sidebar-bottom">
-          <button type="button" className="ad-nav-item" onClick={handleLogout}>
+          <button
+            type="button"
+            className="ad-nav-item"
+            onClick={handleLogout}
+          >
             <LogOut size={17} />
             <span className="ad-nav-label">Logout</span>
           </button>
