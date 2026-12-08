@@ -13,11 +13,13 @@ from app.services.otp_service import OTPServiceError
 from app.services.admin_officer_service import (
     ExpiredOfficerSetupCodeError,
     InvalidOfficerSetupCredentialsError,
+    OFFICER_ID_PATTERN,
     OfficerNotEligibleForSetupError,
     OfficerSetupAttemptsExceededError,
     UsedOfficerSetupCodeError,
     verify_officer_setup_code,
 )
+from app.services.officer_service import OfficerServiceError, complete_officer_setup
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/officer/setup", tags=["Officer Setup"])
@@ -37,6 +39,13 @@ class OfficerSetupVerificationResponse(BaseModel):
     setup_token: str
     token_type: Literal["bearer"]
     expires_in: int
+
+
+class OfficerSetupCompletionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    setup_token: StrictStr = Field(min_length=1, max_length=2048)
+    new_password: StrictStr = Field(min_length=8, max_length=128)
 
 
 def _database_unavailable(exc: PyMongoError) -> None:
@@ -130,3 +139,60 @@ async def verify_setup_code(request: Request):
         ) from exc
     except PyMongoError as exc:
         _database_unavailable(exc)
+
+
+@router.post("/complete")
+def complete_setup(request: OfficerSetupCompletionRequest):
+    try:
+        claims = jwt.decode(
+            request.setup_token,
+            JWT_SECRET,
+            algorithms=[JWT_ALGORITHM],
+            options={
+                "require": ["exp", "sub", "officer_id", "purpose"],
+            },
+        )
+    except jwt.InvalidTokenError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Setup token is invalid or expired.",
+        ) from exc
+
+    if not isinstance(claims, dict):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Setup token is invalid or expired.",
+        )
+
+    officer_id = claims.get("officer_id")
+    if (
+        claims.get("purpose") != OFFICER_SETUP_AUTH_PURPOSE
+        or not isinstance(officer_id, str)
+        or claims.get("sub") != officer_id
+        or not OFFICER_ID_PATTERN.fullmatch(officer_id)
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Setup token is invalid or expired.",
+        )
+
+    try:
+        complete_officer_setup(officer_id, request.new_password)
+    except OfficerServiceError as exc:
+        message = str(exc)
+        if "already been completed" in message:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=message,
+            ) from exc
+        if "unavailable" in message:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=message,
+            ) from exc
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=message,
+        ) from exc
+
+    return {"message": "Officer account activated successfully."}

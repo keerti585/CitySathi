@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Mail,
   LockKeyhole,
@@ -12,35 +12,56 @@ import {
 } from "lucide-react";
 
 import "./OfficerLogin.css";
+import { apiRequest } from "../../services/api";
 
 function OfficerLogin() {
   const navigate = useNavigate();
+  const { state } = useLocation();
+
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [email, setEmail] = useState("");
+  const [officerId, setOfficerId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
- const handleLogin = (event) => {
-  event.preventDefault();
-  setError("");
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    setError("");
 
-  if (!email.trim() || !password.trim()) {
-    setError("Please enter your Email ID and password.");
-    return;
-  }
+    if (!officerId.trim() || !password) {
+      setError("Please enter your Officer ID and password.");
+      return;
+    }
 
-  setError(
-    "Officer authentication is not connected yet. Please connect the backend."
-  );
-};
-  const handleForgotPassword = () => {
-    setError("Please contact your system administrator to reset your password.");
+    setLoading(true);
+
+    try {
+      const result = await apiRequest("/officers/login", {
+        method: "POST",
+        body: JSON.stringify({
+          officer_id: officerId.trim(),
+          password,
+        }),
+      });
+
+
+      const storage = rememberMe ? localStorage : sessionStorage;
+
+      storage.setItem("officerToken", result.access_token);
+      storage.setItem("officerData", JSON.stringify(result.user));
+      storage.setItem("officerId", result.user.id);
+
+      navigate("/officer/dashboard", { replace: true });
+    } catch (loginError) {
+      setError(loginError.message || "Unable to log in. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
     <div className="auth-page">
-      {/* LOGO: top-left corner */}
       <header className="brand-header">
         <a href="/" className="brand">
           <img
@@ -52,7 +73,6 @@ function OfficerLogin() {
       </header>
 
       <main className="auth-layout">
-        {/* LEFT: BRANDING AND CITY ILLUSTRATION */}
         <section className="hero-section">
           <div className="hero-copy">
             <h1>
@@ -76,12 +96,12 @@ function OfficerLogin() {
           </div>
         </section>
 
-        {/* RIGHT: OFFICER LOGIN */}
         <section className="auth-card">
           <div className="officer-icon">
             <div className="officer-circle">
               <User strokeWidth={1.6} />
             </div>
+
             <div className="officer-badge">
               <ShieldCheck />
             </div>
@@ -93,18 +113,23 @@ function OfficerLogin() {
 
           <form className="auth-form" onSubmit={handleLogin}>
             <div className="field">
-              <label htmlFor="officer-email">Email ID</label>
+              <label htmlFor="officer-id">Officer ID</label>
+
               <div className="input-wrap">
-                <Mail className="input-icon" size={21} aria-hidden="true" />
+                <Mail
+                  className="input-icon"
+                  size={21}
+                  aria-hidden="true"
+                />
+
                 <input
-                  id="officer-email"
+                  id="officer-id"
                   type="text"
-                  inputMode="email"
-                  placeholder="Enter your email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  placeholder="Enter your Officer ID"
+                  value={officerId}
+                  onChange={(event) => setOfficerId(event.target.value)}
                   autoComplete="username"
-                  aria-label="Email ID"
+                  aria-label="Officer ID"
                   required
                 />
               </div>
@@ -112,8 +137,14 @@ function OfficerLogin() {
 
             <div className="field">
               <label htmlFor="officer-password">Password</label>
+
               <div className="input-wrap">
-                <LockKeyhole className="input-icon" size={21} aria-hidden="true" />
+                <LockKeyhole
+                  className="input-icon"
+                  size={21}
+                  aria-hidden="true"
+                />
+
                 <input
                   id="officer-password"
                   type={showPassword ? "text" : "password"}
@@ -143,17 +174,20 @@ function OfficerLogin() {
                   checked={rememberMe}
                   onChange={(event) => setRememberMe(event.target.checked)}
                 />
+
                 <span>Remember me</span>
               </label>
 
-              <button
-                type="button"
-                className="forgot-button"
-                onClick={handleForgotPassword}
-              >
-                Forgot password?
-              </button>
+              <Link className="forgot-button" to="/officer/register">
+                Activate account
+              </Link>
             </div>
+
+            {state?.message && (
+              <p className="login-success" role="status">
+                {state.message}
+              </p>
+            )}
 
             {error && (
               <p className="login-error" role="alert">
@@ -161,8 +195,12 @@ function OfficerLogin() {
               </p>
             )}
 
-            <button type="submit" className="primary-button">
-              <span>Login</span>
+            <button
+              type="submit"
+              className="primary-button"
+              disabled={loading}
+            >
+              <span>{loading ? "Signing in..." : "Login"}</span>
               <ArrowRight size={21} />
             </button>
           </form>
@@ -171,6 +209,7 @@ function OfficerLogin() {
             <div className="security-icon">
               <ShieldCheck />
             </div>
+
             <div>
               <h3>Authorized Officer Only</h3>
               <p>Secure access to your assigned complaints.</p>

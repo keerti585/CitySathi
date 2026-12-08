@@ -26,11 +26,11 @@ function OfficerRegister() {
 
     setIsSubmitting(true);
     try {
-      const result = await apiRequest("/officers/verify-activation", {
+      const result = await apiRequest("/officer/setup/verify", {
         method: "POST",
         body: JSON.stringify({
           officer_id: officerId.trim(),
-          activation_code: activationCode.trim(),
+          setup_code: activationCode.trim(),
         }),
       });
       navigate("/officer/set-password", {

@@ -25,6 +25,8 @@ import MyComplaints from "./MyComplaints";
 import ComplaintDetails from "./ComplaintDetails";
 import Profile from "./Profile";
 
+import { apiRequest, getOfficerToken } from "../../services/api";
+
 // ====================================================
 // LEAFLET MARKER ICON
 // ====================================================
@@ -64,46 +66,8 @@ const normalizeText = (value) =>
     .replace(/[_-]/g, " ")
     .replace(/\s+/g, " ");
 
-const getDepartment = (value) => {
-  const department = normalizeText(value);
-
-  const departmentAliases = {
-    "waste management": "sanitation",
-    garbage: "sanitation",
-    sanitation: "sanitation",
-
-    "roads infrastructure": "pwd",
-    "roads and infrastructure": "pwd",
-    pwd: "pwd",
-
-    "electrical street lighting": "streetlight",
-    electrical: "streetlight",
-    "street lighting": "streetlight",
-    "street light": "streetlight",
-    streetlight: "streetlight",
-
-    "water supply": "water supply",
-    water: "water supply",
-  };
-
-  return departmentAliases[department] || department;
-};
-
-const getRegion = (value) => normalizeText(value);
-
 const isCompleted = (status) =>
   ["completed", "resolved"].includes(normalizeText(status));
-
-const getComplaintOfficerId = (complaint) =>
-  complaint.assignedOfficerId ||
-  complaint.officerId ||
-  complaint.assignedToId ||
-  "";
-
-const getComplaintDepartment = (complaint) =>
-  complaint.department ||
-  complaint.assignedDepartment ||
-  "";
 
 const getComplaintRegion = (complaint) =>
   complaint.region ||
@@ -324,7 +288,6 @@ function NotificationPanel({
 }) {
   return (
     <div className="officer-notification-panel">
-
       <div className="officer-notification-header">
         <div>
           <h3>Notifications</h3>
@@ -337,7 +300,6 @@ function NotificationPanel({
       </div>
 
       <div className="officer-notification-list">
-
         {notifications.length > 0 ? (
           notifications.map((notification) => (
             <div
@@ -384,7 +346,6 @@ function NotificationPanel({
             <p>No notifications yet.</p>
           </div>
         )}
-
       </div>
 
       <div className="officer-notification-footer">
@@ -396,7 +357,6 @@ function NotificationPanel({
           Close
         </button>
       </div>
-
     </div>
   );
 }
@@ -430,29 +390,32 @@ function OfficerDashboard() {
 
   const currentOfficerId =
     officerData.officerId ||
+    officerData.officer_id ||
     officerData.id ||
     officerData._id ||
     localStorage.getItem("officerId") ||
     sessionStorage.getItem("officerId") ||
-    "OFFICER-001";
+    "";
 
   const currentOfficerName =
     officerData.name ||
     officerData.fullName ||
     officerData.officerName ||
-    "Officer A";
+    "Officer";
 
   const currentOfficerDepartment =
     officerData.department ||
     officerData.assignedDepartment ||
-    "Waste Management";
+    officerData.department_name ||
+    "";
 
   const currentOfficerRegion =
     officerData.region ||
     officerData.assignedRegion ||
     officerData.area ||
     officerData.ward ||
-    "Vidyagiri";
+    officerData.region_name ||
+    "";
 
   // ==================================================
   // LOGOUT
@@ -496,133 +459,63 @@ function OfficerDashboard() {
   const [priorityFilter, setPriorityFilter] = useState("All");
 
   // ==================================================
-  // SAMPLE COMPLAINT DATA
+  // ASSIGNED COMPLAINT DATA
   // ==================================================
 
-  const [complaints, setComplaints] = useState([
-    {
-      id: "CC-10248",
-      type: "Garbage",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Pending",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1778,
-      lng: 75.6961,
-    },
-    {
-      id: "CC-10251",
-      type: "Waste Collection",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "Medium",
-      status: "In Progress",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1785,
-      lng: 75.6971,
-    },
-    {
-      id: "CC-10253",
-      type: "Garbage",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Completed",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1769,
-      lng: 75.6955,
-    },
-    {
-      id: "CC-10247",
-      type: "Pothole",
-      location: "Basaveshwar Main Road, Bagalkot",
-      region: "Bagalkote",
-      priority: "Medium",
-      status: "In Progress",
-      department: "PWD",
-      assignedOfficerId: "OFFICER-002",
-      assignedOfficer: "Officer B",
-      lat: 16.1815,
-      lng: 75.6952,
-    },
-    {
-      id: "CC-10246",
-      type: "Street Light",
-      location: "College Road, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Pending",
-      department: "Streetlight",
-      assignedOfficerId: "OFFICER-003",
-      assignedOfficer: "Officer C",
-      lat: 16.1752,
-      lng: 75.6915,
-    },
-    {
-      id: "CC-10245",
-      type: "Water Leakage",
-      location: "Sector 4, Bagalkot",
-      region: "Navanagar",
-      priority: "Medium",
-      status: "Resolved",
-      department: "Water Supply",
-      assignedOfficerId: "OFFICER-004",
-      assignedOfficer: "Officer D",
-      lat: 16.184,
-      lng: 75.7005,
-    },
-    {
-      id: "CC-10244",
-      type: "Road Damage",
-      location: "Ring Road, Bagalkot",
-      region: "Gaddankeri",
-      priority: "High",
-      status: "Pending",
-      department: "PWD",
-      assignedOfficerId: "OFFICER-005",
-      assignedOfficer: "Officer E",
-      lat: 16.1805,
-      lng: 75.6985,
-    },
-  ]);
+  const officerToken = getOfficerToken();
+
+  const [complaints, setComplaints] = useState([]);
+
+  const [complaintsLoading, setComplaintsLoading] = useState(
+    () => Boolean(officerToken)
+  );
+
+  const [complaintsError, setComplaintsError] = useState(
+    () =>
+      officerToken
+        ? ""
+        : "Your Officer session is unavailable. Please sign in again."
+  );
+
+  useEffect(() => {
+    let active = true;
+
+    if (!officerToken) return undefined;
+
+    apiRequest("/officers/complaints", { token: officerToken })
+      .then((response) => {
+        if (!Array.isArray(response.complaints)) {
+          throw new Error(
+            "The server returned an invalid assigned complaints list."
+          );
+        }
+
+        if (active) {
+          setComplaints(response.complaints);
+        }
+      })
+      .catch((error) => {
+        if (active) {
+          console.error("Unable to load assigned complaints:", error);
+          setComplaintsError(error.message);
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setComplaintsLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [officerToken]);
 
   // ==================================================
-  // OFFICER ACCESS FILTER
+  // AUTHORIZED COMPLAINTS
   // ==================================================
 
-  const officerComplaints = useMemo(() => {
-    return complaints.filter((complaint) => {
-      const matchesOfficer =
-        String(getComplaintOfficerId(complaint)) ===
-        String(currentOfficerId);
-
-      const matchesDepartment =
-        getDepartment(getComplaintDepartment(complaint)) ===
-        getDepartment(currentOfficerDepartment);
-
-      const matchesRegion =
-        getRegion(getComplaintRegion(complaint)) ===
-        getRegion(currentOfficerRegion);
-
-      return (
-        matchesOfficer &&
-        matchesDepartment &&
-        matchesRegion
-      );
-    });
-  }, [
-    complaints,
-    currentOfficerId,
-    currentOfficerDepartment,
-    currentOfficerRegion,
-  ]);
+  const officerComplaints = complaints;
 
   // ==================================================
   // NOTIFICATION MANAGEMENT
@@ -637,9 +530,7 @@ function OfficerDashboard() {
   const [notifications, setNotifications] = useState(() => {
     try {
       const saved = localStorage.getItem(
-        `officerNotifications_${
-          currentOfficerId
-        }`
+        `officerNotifications_${currentOfficerId}`
       );
 
       if (saved) {
@@ -821,7 +712,8 @@ function OfficerDashboard() {
   const pendingCount = officerComplaints.filter(
     (complaint) =>
       normalizeText(complaint.status) === "pending" ||
-      normalizeText(complaint.status) === "new"
+      normalizeText(complaint.status) === "new" ||
+      normalizeText(complaint.status) === "assigned"
   ).length;
 
   const inProgressCount = officerComplaints.filter(
@@ -851,7 +743,7 @@ function OfficerDashboard() {
 
       const matchesStatus =
         statusFilter === "All" ||
-        complaint.status === statusFilter;
+        normalizeText(complaint.status) === normalizeText(statusFilter);
 
       const matchesPriority =
         priorityFilter === "All" ||
@@ -873,6 +765,8 @@ function OfficerDashboard() {
     () =>
       officerComplaints.filter(
         (complaint) =>
+          complaint.lat != null &&
+          complaint.lng != null &&
           Number.isFinite(Number(complaint.lat)) &&
           Number.isFinite(Number(complaint.lng))
       ),
@@ -920,10 +814,9 @@ function OfficerDashboard() {
     return renderPage(
       <MyComplaints
         complaints={officerComplaints}
-        currentOfficerId={currentOfficerId}
         currentOfficerName={currentOfficerName}
-        currentOfficerDepartment={currentOfficerDepartment}
-        currentOfficerRegion={currentOfficerRegion}
+        complaintsLoading={complaintsLoading}
+        complaintsError={complaintsError}
         onBack={() => setCurrentPage("dashboard")}
         onViewComplaint={openComplaint}
       />
@@ -938,10 +831,8 @@ function OfficerDashboard() {
     return renderPage(
       <AIMapMonitoring
         complaints={officerComplaints}
-        currentOfficerId={currentOfficerId}
-        currentOfficerName={currentOfficerName}
-        currentOfficerDepartment={currentOfficerDepartment}
-        currentOfficerRegion={currentOfficerRegion}
+        complaintsLoading={complaintsLoading}
+        complaintsError={complaintsError}
         onBack={() => setCurrentPage("dashboard")}
       />
     );
@@ -1002,9 +893,7 @@ function OfficerDashboard() {
 
             <div>
               <strong>{currentOfficerName}</strong>
-              <small>
-                {currentOfficerDepartment} • {currentOfficerRegion}
-              </small>
+              <small>Officer dashboard</small>
             </div>
           </div>
         </header>
@@ -1097,10 +986,9 @@ function OfficerDashboard() {
   return renderPage(
     <>
       <header className="top-header">
-
         <div>
           <h1>
-            Good Morning, {currentOfficerName}! 👋
+            Welcome, {currentOfficerName}! 👋
           </h1>
 
           <p>
@@ -1111,9 +999,6 @@ function OfficerDashboard() {
         <LiveDateTime />
 
         <div className="officer-profile">
-
-          {/* NOTIFICATION BELL */}
-
           <div
             className="notification-wrapper"
             style={{ position: "relative" }}
@@ -1154,7 +1039,7 @@ function OfficerDashboard() {
             <strong>{currentOfficerName}</strong>
 
             <small>
-              {currentOfficerDepartment} • {currentOfficerRegion}
+              Officer dashboard
             </small>
           </div>
 
@@ -1162,39 +1047,15 @@ function OfficerDashboard() {
         </div>
       </header>
 
-      {/* OFFICER ASSIGNMENT INFORMATION */}
+      {complaintsLoading && (
+        <p role="status">Loading assigned complaints...</p>
+      )}
 
-      <section className="card" style={{ marginBottom: "20px" }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "24px",
-            padding: "16px",
-          }}
-        >
-          <div>
-            <small>Officer ID</small>
-            <strong style={{ display: "block" }}>
-              {currentOfficerId}
-            </strong>
-          </div>
-
-          <div>
-            <small>Assigned Department</small>
-            <strong style={{ display: "block" }}>
-              {currentOfficerDepartment}
-            </strong>
-          </div>
-
-          <div>
-            <small>Assigned Region</small>
-            <strong style={{ display: "block" }}>
-              {currentOfficerRegion}
-            </strong>
-          </div>
-        </div>
-      </section>
+      {complaintsError && (
+        <p role="alert">
+          Unable to load assigned complaints: {complaintsError}
+        </p>
+      )}
 
       {/* STATISTICS */}
 
@@ -1253,11 +1114,9 @@ function OfficerDashboard() {
       {/* DASHBOARD GRID */}
 
       <section className="dashboard-grid">
-
         {/* ASSIGNED COMPLAINTS */}
 
         <div className="card complaints-card">
-
           <div className="card-header">
             <div>
               <h2>Today's Assigned Complaints</h2>
@@ -1297,6 +1156,7 @@ function OfficerDashboard() {
               }
             >
               <option value="All">Status: All</option>
+              <option value="Assigned">Status: Assigned</option>
               <option value="Pending">Status: Pending</option>
               <option value="In Progress">Status: In Progress</option>
               <option value="Completed">Status: Completed</option>
@@ -1383,8 +1243,7 @@ function OfficerDashboard() {
                         padding: "30px",
                       }}
                     >
-                      No complaints found for your officer ID,
-                      department and region.
+                      No complaints found for the selected filters.
                     </td>
                   </tr>
                 )}
@@ -1400,7 +1259,7 @@ function OfficerDashboard() {
             <div>
               <h2>Complaint Locations</h2>
               <p>
-                Your assigned region: {currentOfficerRegion}
+                Locations of your assigned complaints
               </p>
             </div>
 
@@ -1488,7 +1347,6 @@ function OfficerDashboard() {
           </div>
 
           <div className="quick-grid">
-
             <button
               onClick={() => setCurrentPage("complaints")}
             >
@@ -1542,10 +1400,8 @@ function OfficerDashboard() {
                 <small>View your officer information</small>
               </div>
             </button>
-
           </div>
         </div>
-
       </section>
     </>
   );

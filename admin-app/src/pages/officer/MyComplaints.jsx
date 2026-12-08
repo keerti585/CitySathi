@@ -1,6 +1,13 @@
 import { useState } from "react";
 import "./MyComplaints.css";
 
+const normalizeText = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]/g, " ")
+    .replace(/\s+/g, " ");
+
 // ====================================================
 // FORMAT COMPLAINT DATE
 // ====================================================
@@ -38,10 +45,9 @@ function MyComplaints({
   complaints = [],
   onViewComplaint,
   onBack,
-  currentOfficerId = "OFFICER-001",
-  currentOfficerName = "Officer A",
-  currentOfficerDepartment = "Waste Management",
-  currentOfficerRegion = "Vidyagiri",
+  currentOfficerName,
+  complaintsLoading = false,
+  complaintsError = "",
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -51,15 +57,7 @@ function MyComplaints({
   // OFFICER COMPLAINTS
   // ==================================================
 
-  const officerComplaints = complaints.filter(
-    (complaint) =>
-      String(
-        complaint.assignedOfficerId ||
-        complaint.officerId ||
-        complaint.assignedToId ||
-        ""
-      ) === String(currentOfficerId)
-  );
+  const officerComplaints = complaints;
 
   // ==================================================
   // SEARCH AND FILTER
@@ -73,11 +71,11 @@ function MyComplaints({
 
       const matchesStatus =
         statusFilter === "All" ||
-        complaint.status === statusFilter;
+        normalizeText(complaint.status) === normalizeText(statusFilter);
 
       const matchesPriority =
         priorityFilter === "All" ||
-        complaint.priority === priorityFilter;
+        normalizeText(complaint.priority) === normalizeText(priorityFilter);
 
       return (
         matchesSearch &&
@@ -105,18 +103,18 @@ function MyComplaints({
 
   const highPriorityCount = officerComplaints.filter(
     (complaint) =>
-      String(complaint.priority).toLowerCase() === "high"
+      normalizeText(complaint.priority) === "high"
   ).length;
 
   const pendingCount = officerComplaints.filter(
     (complaint) =>
-      String(complaint.status).toLowerCase() === "pending"
+      ["pending", "new", "assigned"].includes(normalizeText(complaint.status))
   ).length;
 
   const completedCount = officerComplaints.filter(
     (complaint) =>
       ["completed", "resolved"].includes(
-        String(complaint.status).toLowerCase()
+        normalizeText(complaint.status)
       )
   ).length;
 
@@ -142,7 +140,11 @@ function MyComplaints({
 
           <p>
             Complaints assigned specifically to{" "}
-            <strong>{currentOfficerName}</strong>.
+            {currentOfficerName ? (
+              <strong>{currentOfficerName}</strong>
+            ) : (
+              "you"
+            )}
           </p>
         </div>
 
@@ -152,32 +154,12 @@ function MyComplaints({
         </div>
       </div>
 
-      {/* OFFICER INFORMATION */}
-
-      <div
-        style={{
-          background: "#f0fdf4",
-          border: "1px solid #bbf7d0",
-          borderRadius: "12px",
-          padding: "14px 18px",
-          marginBottom: "20px",
-          color: "#166534",
-        }}
-      >
-        <strong>👤 {currentOfficerName}</strong>
-
-        <span style={{ marginLeft: "12px" }}>
-          Department: {currentOfficerDepartment}
-        </span>
-
-        <span style={{ marginLeft: "12px" }}>
-          Region: {currentOfficerRegion}
-        </span>
-
-        <span style={{ marginLeft: "12px" }}>
-          Officer ID: {currentOfficerId}
-        </span>
-      </div>
+      {complaintsLoading && (
+        <p role="status">Loading assigned complaints...</p>
+      )}
+      {complaintsError && (
+        <p role="alert">Unable to load assigned complaints: {complaintsError}</p>
+      )}
 
       {/* SUMMARY CARDS */}
 
@@ -267,6 +249,7 @@ function MyComplaints({
             }
           >
             <option value="All">Status: All</option>
+            <option value="Assigned">Assigned</option>
             <option value="Pending">Pending</option>
             <option value="In Progress">In Progress</option>
             <option value="Completed">Completed</option>
