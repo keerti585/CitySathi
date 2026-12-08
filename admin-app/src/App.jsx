@@ -14,10 +14,13 @@ import AdminSettings from "./pages/admin/AdminSettings";
 import ComplaintMap from "./pages/admin/ComplaintMap";
 
 import OfficerLogin from "./pages/officer/OfficerLogin";
+import OfficerRegister from "./pages/officer/OfficerRegister";
+import OfficerPasswordSetup from "./pages/officer/OfficerPasswordSetup";
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
 
 import LandingGate from "./components/LandingGate";
 import ProtectedRoute from "./components/ProtectedRoute";
+import OfficerAuthGate from "./components/OfficerAuthGate";
 
 function App() {
   return (
@@ -50,7 +53,16 @@ function App() {
 
         {/* Officer */}
         <Route path="/officer/login" element={<OfficerLogin />} />
-        <Route path="/officer/dashboard" element={<OfficerDashboard />} />
+        <Route path="/officer/register" element={<OfficerRegister />} />
+        <Route path="/officer/set-password" element={<OfficerPasswordSetup />} />
+        <Route
+          path="/officer/dashboard"
+          element={
+            <OfficerAuthGate>
+              <OfficerDashboard />
+            </OfficerAuthGate>
+          }
+        />
       </Routes>
     </BrowserRouter>
   );

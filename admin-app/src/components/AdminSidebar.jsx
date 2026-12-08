@@ -2,10 +2,8 @@
 import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import {
-  endAdminSession,
-  markAdminSessionStarted,
-} from "../data/settingsStore";
+import { endAdminSession, markAdminSessionStarted } from "../data/settingsStore";
+import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -108,6 +106,8 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
   }
 
   function handleLogout() {
+    onClose();
+
     // Clear administrator authentication credentials.
     for (const storage of [window.localStorage, window.sessionStorage]) {
       storage.removeItem("adminAccessToken");
@@ -115,6 +115,7 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
     }
 
     // End the existing administrator session.
+    clearAuthoritySession();
     endAdminSession();
 
     // Redirect to administrator login.

@@ -218,6 +218,60 @@
   color: #1d6b43;
 }
 
+.dm-card-code {
+  font-size: 10px;
+  color: var(--ad-muted);
+}
+
+.dm-delete-btn {
+  color: #a3312a;
+}
+
+.dm-delete-btn:hover:not(:disabled) {
+  border-color: #e2b9b4;
+  background: #fff1ef;
+}
+
+.dm-load-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border: 1px solid #efc1bb;
+  border-radius: 9px;
+  background: #fdecea;
+  color: #8f2c24;
+  font-size: 12px;
+}
+
+.dm-spinner {
+  animation: dm-spin 1s linear infinite;
+}
+
+@keyframes dm-spin {
+  to { transform: rotate(360deg); }
+}
+
+.dm-active-toggle {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+  color: var(--ad-text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.dm-active-toggle input {
+  accent-color: var(--ad-sidebar);
+}
+
+.dm-toast-error {
+  background: #8f2c24;
+}
+
 .dm-icon-box {
   display: inline-flex;
   align-items: center;

@@ -24,6 +24,7 @@ import AIMapMonitoring from "./AIMapMonitoring";
 import MyComplaints from "./MyComplaints";
 import ComplaintDetails from "./ComplaintDetails";
 import Profile from "./Profile";
+import { clearAuthoritySession } from "../../services/auth";
 
 // ====================================================
 // LEAFLET MARKER ICON
@@ -459,19 +460,7 @@ function OfficerDashboard() {
   // ==================================================
 
   const handleLogout = () => {
-    const keys = [
-      "officerToken",
-      "officerData",
-      "officerId",
-      "officerEmail",
-      "isOfficerLoggedIn",
-    ];
-
-    keys.forEach((key) => {
-      localStorage.removeItem(key);
-      sessionStorage.removeItem(key);
-    });
-
+    clearAuthoritySession();
     setOfficerData({});
 
     navigate("/officer/login", {

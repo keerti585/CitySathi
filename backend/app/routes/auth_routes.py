@@ -13,9 +13,11 @@ from app.dependencies.auth_dependencies import require_role
 from app.db.mongodb import database
 
 from app.services.auth_service import (
+    AuthorityAccessError,
     AuthServiceError,
     register_citizen,
     authenticate_citizen,
+    authenticate_authority,
     reset_citizen_password,
     get_citizen_profile,
     update_citizen_profile,
@@ -65,6 +67,13 @@ class CitizenRegistrationRequest(BaseModel):
 class CitizenLoginRequest(BaseModel):
     email: EmailStr
     password: str = Field(min_length=1, max_length=128)
+
+
+class AuthorityLoginRequest(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
 class GoogleLoginRequest(BaseModel):
     credential: str = Field(min_length=1)
 
@@ -219,6 +228,63 @@ def login(request: CitizenLoginRequest):
         "token_type": "bearer",
         "user": user,
     }
+
+
+def _authority_login(request: AuthorityLoginRequest, expected_role: str):
+    try:
+        user = authenticate_authority(
+            email=str(request.email),
+            password=request.password,
+            expected_role=expected_role,
+        )
+    except AuthorityAccessError as exc:
+        raise HTTPException(status_code=403, detail=str(exc)) from exc
+    except AuthServiceError as exc:
+        raise HTTPException(status_code=401, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Authority login could not be completed.")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to process login. Please try again.",
+        ) from exc
+
+    jwt_secret = os.getenv("JWT_SECRET")
+    if not jwt_secret:
+        logger.error("JWT_SECRET is not configured.")
+        raise HTTPException(
+            status_code=500,
+            detail="Authentication configuration error.",
+        )
+
+    now = datetime.now(timezone.utc)
+    access_token = jwt.encode(
+        {
+            "sub": user["id"],
+            "email": user["email"],
+            "role": user["role"],
+            "iat": now,
+            "exp": now + timedelta(minutes=60),
+        },
+        jwt_secret,
+        algorithm="HS256",
+    )
+
+    return {
+        "message": f"{expected_role.capitalize()} login successful.",
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": user,
+    }
+
+
+@router.post("/admin/login")
+def admin_login(request: AuthorityLoginRequest):
+    return _authority_login(request, "admin")
+
+
+@router.post("/officer/login")
+def officer_login(request: AuthorityLoginRequest):
+    return _authority_login(request, "officer")
 
 
 # ---------- Google Login ----------

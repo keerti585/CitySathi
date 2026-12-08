@@ -10,3 +10,6 @@ PyJWT
 google-auth
 requests
 python-multipart
+ultralytics
+torch
+torchvision

@@ -25,8 +25,9 @@ from app.services.image_storage import ImageStorageUnavailable
 # Citizen routes
 from app.routes.complaint_routes import router as complaint_router
 from app.routes.notification_routes import router as notification_router
+from app.routes.department_routes import router as department_router
 
-
+from app.ai.ai_routes import router as ai_router
 # Create the application
 app = FastAPI(title="CitySathi API")
 
@@ -65,6 +66,9 @@ app.include_router(officer_setup_router)
 # Officer routes
 app.include_router(officer_router)
 
+# Shared department and AI routes
+app.include_router(department_router)
+app.include_router(ai_router)
 
 # Handle request validation errors
 @app.exception_handler(RequestValidationError)

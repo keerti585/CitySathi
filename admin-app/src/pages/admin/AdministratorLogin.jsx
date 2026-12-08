@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -162,6 +162,7 @@ function AdministratorLogin() {
                   id="admin-email"
                   type="email"
                   placeholder="Enter your email address"
+                  inputMode="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   autoComplete="email"
