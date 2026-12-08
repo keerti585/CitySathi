@@ -47,6 +47,10 @@ function App() {
           <Route path="/complaint" element={<Complaint />} />
           <Route path="/my-reports" element={<MyReports />} />
           <Route path="/track-complaint" element={<TrackComplaint />} />
+          <Route
+            path="/complaint-tracking/:complaintId"
+            element={<TrackComplaint />}
+          />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/profile" element={<Profile />} />
 

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import "./MyReports.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 function MyReports() {
   const navigate = useNavigate();
@@ -16,58 +16,47 @@ function MyReports() {
 
   // Fetch complaints belonging to the logged-in citizen
   async function loadReports(signal) {
-    try {
-      setLoading(true);
-      setError("");
+    const token =
+      localStorage.getItem("access_token") || localStorage.getItem("token");
 
-      const token = localStorage.getItem("token");
-
-      if (!token) {
-        throw new Error("Please login to view your complaints.");
-      }
-
-      const response = await fetch(
-        `${API_URL}/api/complaints/mine`,
-        {
-          signal,
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
-
-      if (!response.ok) {
-        throw new Error(
-          `Unable to load reports (${response.status}).`
-        );
-      }
-
-      const data = await response.json();
-
-      const records = Array.isArray(data)
-        ? data
-        : data.complaints;
-
-      if (!Array.isArray(records)) {
-        throw new Error("Invalid complaint data received.");
-      }
-
-      setComplaints(records);
-    } catch (err) {
-      if (err.name !== "AbortError") {
-        setError(err.message || "Something went wrong.");
-      }
-    } finally {
-      if (!signal.aborted) {
-        setLoading(false);
-      }
+    if (!token) {
+      throw new Error("Please login to view your complaints.");
     }
+
+    const response = await fetch(`${API_URL}/api/complaints/mine`, {
+      signal,
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    if (!response.ok) {
+      throw new Error(`Unable to load reports (${response.status}).`);
+    }
+
+    const data = await response.json();
+    const records = Array.isArray(data) ? data : data.complaints;
+    if (!Array.isArray(records)) {
+      throw new Error("Invalid complaint data received.");
+    }
+    return records;
   }
 
   useEffect(() => {
     const controller = new AbortController();
 
-    loadReports(controller.signal);
+    loadReports(controller.signal)
+      .then(setComplaints)
+      .catch((err) => {
+        if (err.name !== "AbortError") {
+          setError(err.message || "Something went wrong.");
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
 
     return () => controller.abort();
   }, []);

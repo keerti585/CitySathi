@@ -675,7 +675,7 @@ function DashboardSection({ saved, onSaved, onRequestReset }) {
           <FormField
             id="st-rows"
             label="Table rows per page"
-            hint="Starting page size for All Complaints and Assignment & Tracking. You can still change it on each page."
+            hint="Starting page size for All Complaints. You can still change it on that page."
           >
             <select
               id="st-rows"
@@ -697,8 +697,7 @@ function DashboardSection({ saved, onSaved, onRequestReset }) {
           <fieldset className="st-fieldset">
             <legend>Table density</legend>
             <p className="st-hint" id="st-density-hint">
-              Row spacing in the tables on the Dashboard, All Complaints, Assignment &amp; Tracking and
-              Reports pages.
+              Row spacing in the tables on the Dashboard, All Complaints and Reports pages.
             </p>
             <div className="st-radio-row" role="radiogroup" aria-describedby="st-density-hint">
               {[

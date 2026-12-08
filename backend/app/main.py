@@ -11,6 +11,11 @@ from app.routes.admin_department_routes import router as admin_department_router
 from app.routes.admin_region_routes import router as admin_region_router
 from app.routes.admin_officer_routes import router as admin_officer_router
 from app.routes.officer_setup_routes import router as officer_setup_router
+from app.routes.admin_complaint_routes import (
+    dashboard_router as admin_dashboard_router,
+    router as admin_complaint_router,
+)
+from app.routes.citizen_complaint_routes import router as citizen_complaint_router
 
 
 # Create the application
@@ -38,6 +43,9 @@ app.include_router(admin_department_router)
 app.include_router(admin_region_router)
 app.include_router(admin_officer_router)
 app.include_router(officer_setup_router)
+app.include_router(citizen_complaint_router)
+app.include_router(admin_complaint_router)
+app.include_router(admin_dashboard_router)
 
 
 # Home endpoint

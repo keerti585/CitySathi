@@ -69,6 +69,14 @@ class DuplicateOfficerEmailError(ValueError):
     pass
 
 
+class InvalidOfficerIdError(ValueError):
+    pass
+
+
+class OfficerNotFoundError(LookupError):
+    pass
+
+
 class InvalidOfficerSetupCredentialsError(ValueError):
     pass
 
@@ -250,6 +258,7 @@ def create_officer(
         "password_hash": None,
         "password_set_at": None,
         "status": "pending_setup",
+        "is_active": True,
         "created_at": now,
         "updated_at": now,
         "created_by_admin_id": str(created_by_admin_id),
@@ -276,8 +285,132 @@ def create_officer(
         "department_id": normalized_department_id,
         "region_id": normalized_region_id,
         "status": "pending_setup",
+        "is_active": True,
         "setup_code_expires_at": setup_code_expires_at,
     }
+
+
+def _validate_officer_id(officer_id: str) -> str:
+    normalized_id = officer_id.strip().upper()
+    if not OFFICER_ID_PATTERN.fullmatch(normalized_id):
+        raise InvalidOfficerIdError("Officer ID format is invalid.")
+    return normalized_id
+
+
+def _officer_is_active(officer: dict) -> bool:
+    value = officer.get("is_active")
+    if isinstance(value, bool):
+        return value
+    return officer.get("status") != "inactive"
+
+
+def _serialize_officer(
+    officer: dict,
+    department_name: str | None = None,
+    region_name: str | None = None,
+) -> dict:
+    return {
+        "officer_id": officer.get("officer_id"),
+        "name": officer.get("name"),
+        "email": officer.get("email"),
+        "phone_number": officer.get("phone_number"),
+        "department_id": officer.get("department_id"),
+        "department_name": department_name,
+        "region_id": officer.get("region_id"),
+        "region_name": region_name,
+        "status": officer.get("status"),
+        "is_active": _officer_is_active(officer),
+        "created_at": officer.get("created_at"),
+    }
+
+
+def get_officer(officer_id: str) -> dict:
+    normalized_id = _validate_officer_id(officer_id)
+    officer = officers_collection.find_one({"officer_id": normalized_id})
+    if officer is None:
+        raise OfficerNotFoundError("Officer not found.")
+
+    department = departments_collection.find_one(
+        {"department_id": officer.get("department_id")},
+        {"_id": 0, "department_name": 1},
+    )
+    region = regions_collection.find_one(
+        {"region_id": officer.get("region_id")},
+        {"_id": 0, "region_name": 1},
+    )
+    return _serialize_officer(
+        officer,
+        department.get("department_name") if department else None,
+        region.get("region_name") if region else None,
+    )
+
+
+def update_officer(
+    officer_id: str,
+    name: str,
+    email: str,
+    phone_number: str,
+    department_id: str,
+    region_id: str,
+) -> dict:
+    ensure_officer_indexes()
+    normalized_id = _validate_officer_id(officer_id)
+    normalized_name = normalize_officer_name(name)
+    normalized_email = _normalize_email(email)
+    normalized_phone_number = _normalize_phone_number(phone_number)
+    normalized_department_id = _validate_department(department_id)
+    normalized_region_id = _validate_region(region_id)
+
+    existing = officers_collection.find_one({"officer_id": normalized_id})
+    if existing is None:
+        raise OfficerNotFoundError("Officer not found.")
+    duplicate = officers_collection.find_one({"email": normalized_email})
+    if duplicate is not None and duplicate.get("officer_id") != normalized_id:
+        raise DuplicateOfficerEmailError(
+            "An officer with this email already exists."
+        )
+
+    try:
+        result = officers_collection.update_one(
+            {"officer_id": normalized_id},
+            {
+                "$set": {
+                    "name": normalized_name,
+                    "email": normalized_email,
+                    "phone_number": normalized_phone_number,
+                    "department_id": normalized_department_id,
+                    "region_id": normalized_region_id,
+                    "updated_at": datetime.now(timezone.utc),
+                }
+            },
+        )
+    except DuplicateKeyError as exc:
+        duplicate = officers_collection.find_one({"email": normalized_email})
+        if duplicate is not None and duplicate.get("officer_id") != normalized_id:
+            raise DuplicateOfficerEmailError(
+                "An officer with this email already exists."
+            ) from exc
+        raise
+
+    if result.matched_count != 1:
+        raise OfficerNotFoundError("Officer not found.")
+    return get_officer(normalized_id)
+
+
+def update_officer_availability(officer_id: str, is_active: bool) -> dict:
+    normalized_id = _validate_officer_id(officer_id)
+    result = officers_collection.update_one(
+        {"officer_id": normalized_id},
+        {
+            "$set": {
+                "is_active": is_active,
+                "updated_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+    if result.matched_count != 1:
+        raise OfficerNotFoundError("Officer not found.")
+    return get_officer(normalized_id)
 
 
 def list_officers() -> list[dict]:
@@ -290,6 +423,7 @@ def list_officers() -> list[dict]:
         "department_id": 1,
         "region_id": 1,
         "status": 1,
+        "is_active": 1,
         "created_at": 1,
     }
     officers = list(officers_collection.find({}, officer_projection))
@@ -322,18 +456,11 @@ def list_officers() -> list[dict]:
     }
 
     return [
-        {
-            "officer_id": officer.get("officer_id"),
-            "name": officer.get("name"),
-            "email": officer.get("email"),
-            "phone_number": officer.get("phone_number"),
-            "department_id": officer.get("department_id"),
-            "department_name": departments.get(officer.get("department_id")),
-            "region_id": officer.get("region_id"),
-            "region_name": regions.get(officer.get("region_id")),
-            "status": officer.get("status"),
-            "created_at": officer.get("created_at"),
-        }
+        _serialize_officer(
+            officer,
+            departments.get(officer.get("department_id")),
+            regions.get(officer.get("region_id")),
+        )
         for officer in officers
     ]
 

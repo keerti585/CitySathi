@@ -23,7 +23,6 @@ export const ADMIN_ROLE = "System Admin";
 export const LANDING_OPTIONS = [
   { path: "/admin/dashboard", label: "Dashboard" },
   { path: "/admin/complaints", label: "All Complaints" },
-  { path: "/admin/tracking", label: "Assignment & Tracking" },
   { path: "/admin/officers", label: "Officer Management" },
   { path: "/admin/departments", label: "Department Management" },
   { path: "/admin/reports", label: "Reports & Analytics" },

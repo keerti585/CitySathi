@@ -1,35 +1,23 @@
 
-import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import "./TrackComplaint.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
 
 function TrackComplaint() {
   const navigate = useNavigate();
+  const { complaintId: routeComplaintId } = useParams();
 
-  const [complaintId, setComplaintId] = useState("");
+  const [complaintId, setComplaintId] = useState(routeComplaintId || "");
   const [complaint, setComplaint] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
-  async function handleTrack(event) {
-    event.preventDefault();
-
-    const id = complaintId.trim();
-
-    if (!id) {
-      setError("Please enter a complaint ID.");
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-    setComplaint(null);
-
-    try {
-      const token = localStorage.getItem("token");
+  const loadComplaint = useCallback(async (id) => {
+      const token =
+        localStorage.getItem("access_token") || localStorage.getItem("token");
 
       const response = await fetch(
         `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
@@ -59,17 +47,45 @@ function TrackComplaint() {
       }
 
       const data = await response.json();
-      const record = data.complaint ?? data;
+      return data.complaint ?? data;
+  }, []);
 
-      setComplaint(record);
+  async function handleTrack(event) {
+    event.preventDefault();
+    const id = complaintId.trim();
+    if (!id) {
+      setError("Please enter a complaint ID.");
+      return;
+    }
+    setLoading(true);
+    setError("");
+    setComplaint(null);
+    try {
+      setComplaint(await loadComplaint(id));
     } catch (err) {
-      setError(
-        err.message || "Unable to retrieve complaint details."
-      );
+      setError(err.message || "Unable to retrieve complaint details.");
     } finally {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (!routeComplaintId) return;
+    let active = true;
+    loadComplaint(routeComplaintId)
+      .then((record) => {
+        if (active) {
+          setComplaintId(routeComplaintId);
+          setComplaint(record);
+        }
+      })
+      .catch((err) => {
+        if (active) setError(err.message || "Unable to retrieve complaint details.");
+      });
+    return () => {
+      active = false;
+    };
+  }, [routeComplaintId, loadComplaint]);
 
   function getStatus() {
     return String(complaint?.status || "Pending")

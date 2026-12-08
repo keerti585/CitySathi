@@ -2,30 +2,36 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import LocationPicker from "../components/LocationPicker";
+import { submitCitizenComplaint } from "../services/citizenComplaintService";
 import "./Complaint.css";
+
+const COMPLAINT_CATEGORIES = [
+  "Pothole",
+  "Garbage",
+  "Street Light",
+  "Drainage",
+  "Water Leakage",
+  "Pollution",
+];
 
 function Complaint() {
   const navigate = useNavigate();
 
+  const [category, setCategory] = useState("");
   const [description, setDescription] = useState("");
   const [location, setLocation] = useState("");
   const [selectedLocation, setSelectedLocation] = useState(null);
 
   const [photo, setPhoto] = useState(null);
   const [photoPreview, setPhotoPreview] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState("");
 
-  // Generate and clean up the photo preview.
+  // Clean up the photo preview URL when it changes or the page unmounts.
   useEffect(() => {
-    if (!photo) {
-      setPhotoPreview("");
-      return;
-    }
-
-    const previewUrl = URL.createObjectURL(photo);
-    setPhotoPreview(previewUrl);
-
-    return () => URL.revokeObjectURL(previewUrl);
-  }, [photo]);
+    if (!photoPreview) return undefined;
+    return () => URL.revokeObjectURL(photoPreview);
+  }, [photoPreview]);
 
   // Receive location from GPS, search or map selection.
   function handleLocationSelect(locationData) {
@@ -58,63 +64,42 @@ function Complaint() {
     }
 
     setPhoto(selectedPhoto);
+    setPhotoPreview(URL.createObjectURL(selectedPhoto));
     event.target.value = "";
   }
 
   // Save complaint.
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
 
     if (!photo) {
-      alert("Please upload or capture a photo of the issue.");
+      setError("Please upload or capture a photo of the issue.");
       return;
     }
 
     if (!location.trim()) {
-      alert("Please select or enter the complaint location.");
+      setError("Please select or enter the complaint location.");
       return;
     }
 
+    setSubmitting(true);
+    setError("");
     try {
-      const savedData = JSON.parse(
-        localStorage.getItem("complaints") || "[]"
-      );
-
-      if (!Array.isArray(savedData)) {
-        throw new Error("Invalid complaint storage.");
-      }
-
-      const newComplaint = {
-        id: `CMP-${Date.now()}`,
-
+      await submitCitizenComplaint({
+        category,
         location: location.trim(),
-        locationName: location.trim(),
-
         latitude: selectedLocation?.latitude ?? null,
         longitude: selectedLocation?.longitude ?? null,
         gpsAccuracy: selectedLocation?.accuracy ?? null,
         locationSource: selectedLocation?.source ?? "manual",
-
         description: description.trim(),
-
-        photoName: photo.name,
-
-        status: "Pending",
-        createdAt: new Date().toISOString(),
-      };
-
-      savedData.unshift(newComplaint);
-
-      localStorage.setItem(
-        "complaints",
-        JSON.stringify(savedData)
-      );
-
-      alert("Complaint submitted successfully!");
+        photo,
+      });
       navigate("/my-reports");
     } catch (error) {
-      console.error("Error saving complaint:", error);
-      alert("Unable to save the complaint. Please try again.");
+      setError(error.message || "Unable to submit your complaint. Please try again.");
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -140,7 +125,28 @@ function Complaint() {
         </div>
 
         <form onSubmit={handleSubmit}>
-
+          <section className="form-section">
+            <div className="section-heading">
+              <h2>Issue Category</h2>
+              <span className="required-label">Required</span>
+            </div>
+            <select
+              value={category}
+              onChange={(event) => setCategory(event.target.value)}
+              required
+              aria-label="Complaint category"
+            >
+              <option value="">Select a category</option>
+              {COMPLAINT_CATEGORIES.map((item) => (
+                <option key={item} value={item}>
+                  {item}
+                </option>
+              ))}
+            </select>
+            <p className="location-input-hint">
+              New reports are submitted with Medium priority for administrator review.
+            </p>
+          </section>
 
           {/* 2. Location picker */}
           <section className="form-section">
@@ -233,7 +239,7 @@ function Complaint() {
                   <button
                     type="button"
                     className="remove-photo-btn"
-                    onClick={() => setPhoto(null)}
+                    onClick={() => { setPhoto(null); setPhotoPreview(""); }}
                   >
                     Remove Photo
                   </button>
@@ -290,10 +296,16 @@ function Complaint() {
           <button
             type="submit"
             className="submit-btn"
+            disabled={submitting}
           >
-            Submit Complaint
+            {submitting ? "Submitting..." : "Submit Complaint"}
           </button>
 
+          {error && (
+            <p className="complaint-feedback" role="alert">
+              {error}
+            </p>
+          )}
         </form>
       </div>
     </div>
