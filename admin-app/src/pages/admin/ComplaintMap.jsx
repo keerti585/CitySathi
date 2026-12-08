@@ -5,6 +5,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import L from "leaflet";
 import { ClipboardList, Flag, Maximize2, MapPin, Search, X } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
+import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import { useComplaintStore } from "../../data/complaintStore";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../../data/complaintsData";
@@ -139,7 +140,7 @@ function locationProblemText(problem) {
 function ComplaintMap() {
   const snapshot = useComplaintStore();
 
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
   const [notice, setNotice] = useState("");
   const [viewMode, setViewMode] = useState("normal");
   const [selectedId, setSelectedId] = useState(null);
@@ -361,7 +362,6 @@ function ComplaintMap() {
 
   function showUnavailable(label) {
     setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
-    setSidebarOpen(false);
   }
 
   function changeFilter(setter) {
@@ -445,7 +445,7 @@ function ComplaintMap() {
   /* ---------------------------------------------------------------- */
 
   return (
-    <div className="ad-root">
+    <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
         activeKey="map"
         isOpen={sidebarOpen}
@@ -457,6 +457,7 @@ function ComplaintMap() {
         <AdminHeader
           title="Map View"
           subtitle="See where complaints were reported. Only complaints with real coordinates are plotted."
+          sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={snapshot.urgent}
           onSelectComplaint={handleBellSelect}

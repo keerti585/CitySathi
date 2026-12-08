@@ -9,7 +9,6 @@ import {
   ClipboardCheck,
   Users,
   Building2,
-  Sparkles,
   Map as MapIcon,
   TrendingUp,
   Settings,
@@ -24,7 +23,6 @@ const NAV_ITEMS = [
   { key: "tracking", label: "Assignment & Tracking", icon: ClipboardCheck, path: "/admin/tracking" },
   { key: "officers", label: "Region & Officer Management", icon: Users, path: "/admin/officers" },
   { key: "departments", label: "Department Management", icon: Building2, path: "/admin/departments" },
-  { key: "ai", label: "AI Assignments", icon: Sparkles, path: "/admin/ai-assignments" },
   { key: "map", label: "Map View", icon: MapIcon, path: "/admin/map" },
   { key: "reports", label: "Reports & Analytics", icon: TrendingUp, path: "/admin/reports" },
   { key: "settings", label: "Settings", icon: Settings, path: "/admin/settings" },
@@ -51,7 +49,6 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
   function handleNavClick(item) {
     if (item.path) {
       navigate(item.path);
-      onClose();
     } else {
       onUnavailable(item.label);
     }
@@ -59,7 +56,6 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
 
   function handleLogout() {
     onClose();
-    clearAuthoritySession();
     endAdminSession();
     navigate("/admin/login");
   }
@@ -69,8 +65,11 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
       {isOpen && <div className="ad-overlay" onClick={onClose} aria-hidden="true" />}
 
       <aside
+        id="admin-navigation-sidebar"
         className={`ad-sidebar ${isOpen ? "ad-sidebar-open" : ""}`}
         aria-label="Administrator navigation"
+        aria-hidden={!isOpen}
+        inert={!isOpen}
       >
         <div className="ad-sidebar-top">
           <div className="ad-brand">

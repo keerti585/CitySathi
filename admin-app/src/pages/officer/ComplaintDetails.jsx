@@ -87,11 +87,120 @@ function ComplaintDetails({
 
   useEffect(() => {
     setStatus(normalizeStatus(complaint?.status));
-    setRemarks("");
+
+    setRemarks(
+      complaint?.resolutionRemarks || complaint?.remarks || ""
+    );
+
     setResolutionPhoto(null);
-    setResolutionPreview("");
+
+    setResolutionPreview(
+      complaint?.resolutionPhotoPreview ||
+      complaint?.resolutionPhotoUrl ||
+      (typeof complaint?.resolutionPhoto === "string"
+        ? complaint.resolutionPhoto
+        : "")
+    );
+
     setError("");
   }, [complaint]);
+
+  /* ==========================================
+     COMPLAINT INFORMATION
+  ========================================== */
+
+  const complaintData = {
+    ...complaint,
+
+    id:
+      complaint?.id ||
+      complaint?.complaintId ||
+      "N/A",
+
+    type:
+      complaint?.type ||
+      complaint?.category ||
+      "General",
+
+    description:
+      complaint?.description ||
+      "No complaint description provided.",
+
+    location:
+      complaint?.location ||
+      "Vidyagiri, Bagalkot",
+
+    department:
+      complaint?.department ||
+      "Not specified",
+
+    region:
+      complaint?.region ||
+      "Not specified",
+
+    priority:
+      complaint?.priority ||
+      complaint?.severity ||
+      "Medium",
+
+    date:
+      complaint?.date ||
+      complaint?.reportedDate ||
+      "Not available",
+
+    assignedOfficer:
+      complaint?.assignedOfficer ||
+      complaint?.officerName ||
+      "Current Officer",
+
+    aiConfidence:
+      complaint?.aiConfidence ??
+      complaint?.confidence ??
+      null,
+  };
+
+  /* ==========================================
+     COMPLAINT IMAGE
+  ========================================== */
+
+  const complaintImage =
+    complaint?.image ||
+    complaint?.photo ||
+    complaint?.imageUrl ||
+    complaint?.photoUrl ||
+    null;
+
+  /* ==========================================
+     MAP COORDINATES
+  ========================================== */
+
+  const locationName = complaintData.location
+    .split(",")[0]
+    .trim();
+
+  const coordinates = useMemo(() => {
+    if (
+      complaint?.latitude &&
+      complaint?.longitude
+    ) {
+      return [
+        Number(complaint.latitude),
+        Number(complaint.longitude),
+      ];
+    }
+
+    if (
+      complaint?.coordinates &&
+      Array.isArray(complaint.coordinates)
+    ) {
+      return complaint.coordinates;
+    }
+
+    return (
+      locationCoordinates[locationName] ||
+      defaultCoordinates
+    );
+  }, [complaint, locationName]);
 
   /* ==========================================
      NO COMPLAINT SELECTED
@@ -120,103 +229,6 @@ function ComplaintDetails({
   }
 
   /* ==========================================
-     COMPLAINT INFORMATION
-  ========================================== */
-
-  const complaintData = {
-    ...complaint,
-
-    id:
-      complaint.id ||
-      complaint.complaintId ||
-      "N/A",
-
-    type:
-      complaint.type ||
-      complaint.category ||
-      "General",
-
-    description:
-      complaint.description ||
-      "No complaint description provided.",
-
-    location:
-      complaint.location ||
-      "Vidyagiri, Bagalkot",
-
-    department:
-      complaint.department ||
-      "Not specified",
-
-    region:
-      complaint.region ||
-      "Not specified",
-
-    priority:
-      complaint.priority ||
-      complaint.severity ||
-      "Medium",
-
-    date:
-      complaint.date ||
-      complaint.reportedDate ||
-      "Not available",
-
-    assignedOfficer:
-      complaint.assignedOfficer ||
-      complaint.officerName ||
-      "Current Officer",
-
-    aiConfidence:
-      complaint.aiConfidence ??
-      complaint.confidence ??
-      null,
-  };
-
-  /* ==========================================
-     COMPLAINT IMAGE
-  ========================================== */
-
-  const complaintImage =
-    complaint.image ||
-    complaint.photo ||
-    complaint.imageUrl ||
-    complaint.photoUrl ||
-    null;
-
-  /* ==========================================
-     MAP COORDINATES
-  ========================================== */
-
-  const locationName = complaintData.location
-    .split(",")[0]
-    .trim();
-
-  const coordinates = useMemo(() => {
-    if (
-      complaint.latitude &&
-      complaint.longitude
-    ) {
-      return [
-        Number(complaint.latitude),
-        Number(complaint.longitude),
-      ];
-    }
-
-    if (
-      complaint.coordinates &&
-      Array.isArray(complaint.coordinates)
-    ) {
-      return complaint.coordinates;
-    }
-
-    return (
-      locationCoordinates[locationName] ||
-      defaultCoordinates
-    );
-  }, [complaint, locationName]);
-
-  /* ==========================================
      RESOLVED CHECK
   ========================================== */
 
@@ -236,10 +248,11 @@ function ComplaintDetails({
 
     if (!file.type.startsWith("image/")) {
       setError("Please upload a valid image file.");
+      event.target.value = "";
       return;
     }
 
-    if (resolutionPreview) {
+    if (resolutionPreview.startsWith("blob:")) {
       URL.revokeObjectURL(resolutionPreview);
     }
 
@@ -257,7 +270,7 @@ function ComplaintDetails({
   ========================================== */
 
   const updateComplaintStatus = async (nextStatus) => {
-    if (isResolved) {
+    if (isResolved || saving) {
       return;
     }
 
@@ -299,7 +312,13 @@ function ComplaintDetails({
         complaintId: complaintData.id,
         status: nextStatus,
         remarks: remarks.trim(),
-        resolutionPhoto,
+        resolutionRemarks: remarks.trim(),
+
+        // Frontend demo data.
+        // The backend will later store the actual image.
+        resolutionPhoto: resolutionPhoto,
+        resolutionPhotoPreview: resolutionPreview,
+
         updatedAt: new Date().toISOString(),
       };
 
@@ -368,6 +387,23 @@ function ComplaintDetails({
   ];
 
   const currentStep = workflowSteps.indexOf(status);
+
+  /* ==========================================
+     RESOLUTION DATA
+  ========================================== */
+
+  const savedResolutionPhoto =
+    complaint.resolutionPhotoPreview ||
+    complaint.resolutionPhotoUrl ||
+    (typeof complaint.resolutionPhoto === "string"
+      ? complaint.resolutionPhoto
+      : "") ||
+    resolutionPreview;
+
+  const savedResolutionRemarks =
+    complaint.resolutionRemarks ||
+    complaint.remarks ||
+    remarks;
 
   /* ==========================================
      RETURN UI
@@ -787,90 +823,110 @@ function ComplaintDetails({
               </div>
             )}
 
-            {/* RESOLVED MESSAGE */}
+            {/* RESOLVED MESSAGE AND PROOF */}
 
             {isResolved ? (
-              <div
-                className="officer-only-note"
-                style={{ marginTop: "20px" }}
-              >
-                <strong>
-                  ✓ Complaint Resolved
-                </strong>
+              <div className="resolution-complete-card">
 
-                <p>
-                  This complaint is now read-only.
-                  Contact the administrator if it
-                  needs to be reopened.
+                <div className="resolution-success-heading">
+                  <span aria-hidden="true">✓</span>
+
+                  <strong>
+                    Complaint Successfully Resolved
+                  </strong>
+                </div>
+
+                <p className="resolution-complete-intro">
+                  The officer has completed the assigned work.
                 </p>
+
+                {savedResolutionRemarks && (
+                  <div className="saved-resolution-remarks">
+                    <strong>Resolution Remarks</strong>
+
+                    <p>
+                      {savedResolutionRemarks}
+                    </p>
+                  </div>
+                )}
+
+                {savedResolutionPhoto && (
+                  <div className="saved-resolution-photo">
+
+                    <h3>Resolution Proof Photograph</h3>
+
+                    <p>
+                      Photograph uploaded by the officer
+                      showing the completed work.
+                    </p>
+
+                    <img
+                      src={savedResolutionPhoto}
+                      alt="Completed civic work"
+                    />
+
+                  </div>
+                )}
+
+                <div className="resolution-readonly-note">
+                  This complaint is now read-only.
+                  Contact the administrator if it needs to be reopened.
+                </div>
+
               </div>
             ) : (
               <>
+
                 {/* REMARKS */}
 
-                <div
-                  className="status-update-box"
-                  style={{ marginTop: "20px" }}
-                >
-                  <label>
+                <div className="resolution-field">
+                  <label
+                    htmlFor="resolution-remarks"
+                    className="resolution-label"
+                  >
                     Progress / Resolution Remarks
                   </label>
 
                   <textarea
+                    id="resolution-remarks"
                     value={remarks}
-                    onChange={(e) =>
-                      setRemarks(e.target.value)
-                    }
+                    onChange={(e) => setRemarks(e.target.value)}
                     placeholder="Enter work progress or resolution details..."
                     rows={4}
                     disabled={saving}
-                    style={{
-                      width: "100%",
-                      padding: "12px",
-                      marginTop: "8px",
-                      borderRadius: "8px",
-                      border: "1px solid #d8ded8",
-                      resize: "vertical",
-                    }}
+                    className="resolution-textarea"
                   />
                 </div>
 
                 {/* RESOLUTION PHOTO */}
 
                 {canResolve && (
-                  <div
-                    className="status-update-box"
-                    style={{ marginTop: "20px" }}
-                  >
-                    <label>
+                  <div className="resolution-field">
+                    <label
+                      htmlFor="resolution-photo"
+                      className="resolution-label"
+                    >
                       Upload Resolution Photograph *
                     </label>
 
-                    <p>
-                      Upload a photograph showing that
-                      the reported issue has been fixed.
+                    <p className="resolution-help">
+                      Upload a photograph showing that the reported issue has been fixed.
                     </p>
 
                     <input
+                      id="resolution-photo"
                       type="file"
                       accept="image/*"
                       onChange={handleResolutionPhoto}
                       disabled={saving}
-                      style={{ marginTop: "10px" }}
+                      className="resolution-file-input"
                     />
 
                     {resolutionPreview && (
-                      <div style={{ marginTop: "15px" }}>
+                      <div className="resolution-preview">
                         <img
                           src={resolutionPreview}
                           alt="Resolution proof"
-                          style={{
-                            width: "100%",
-                            maxWidth: "350px",
-                            maxHeight: "250px",
-                            objectFit: "contain",
-                            borderRadius: "10px",
-                          }}
                         />
                       </div>
                     )}

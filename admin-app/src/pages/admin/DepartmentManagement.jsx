@@ -3,6 +3,7 @@ import "./DepartmentManagement.css";
 import { useEffect, useMemo, useState } from "react";
 import { Building2, ClipboardList, Eye, Loader, Pencil, Plus, Search, Trash2, Users, X } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
+import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ModalShell from "../../components/ModalShell";
 import {
@@ -482,11 +483,17 @@ function DepartmentDetailsModal({ department, onClose, onEdit }) {
 
 function DepartmentManagement() {
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [notice, setNotice] = useState(null);
-  const [departments, setDepartments] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [saving, setSaving] = useState(false);
-  const [loadError, setLoadError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [selectedComplaint, setSelectedComplaint] = useState(null);
+
+  // Officers and complaints come from the shared in-memory store (src/data/complaintStore.js),
+  // so assignments and status changes made on other pages are reflected here.
+  const complaints = useComplaints();
+  const officers = useOfficers();
+  const urgentComplaints = useUrgentComplaints();
+
+  // Demo data held in React state. Changes last until the page is refreshed or left.
+  const [departments, setDepartments] = useState(INITIAL_DEPARTMENTS);
 
   const [searchText, setSearchText] = useState("");
   // modal: null | { type: "details" | "add" | "edit", departmentId?: string }
@@ -569,10 +576,7 @@ function DepartmentManagement() {
   /* ---------- Handlers ---------- */
 
   function showUnavailable(label) {
-    setNotice({
-      type: "error",
-      message: `${label} has not been implemented yet. It will be added in a later step.`,
-    });
+    setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
     setSidebarOpen(false);
   }
 
@@ -654,7 +658,7 @@ function DepartmentManagement() {
   /* ---------------------------------------------------------------- */
 
   return (
-    <div className="ad-root">
+    <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
         activeKey="departments"
         isOpen={sidebarOpen}
@@ -666,6 +670,7 @@ function DepartmentManagement() {
         <AdminHeader
           title="Department Management"
           subtitle="Review departments, their officers and open complaints, and control their status."
+          sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={[]}
           onSelectComplaint={() => {}}

@@ -9,10 +9,10 @@ import { clearAuthoritySession } from "../services/auth";
 function AdminHeader({
   title,
   subtitle,
+  sidebarOpen,
   onMenuClick,
   urgentAlerts,
   onSelectComplaint,
-  onUnavailable,
 }) {
   const navigate = useNavigate();
   const settings = useSettings();
@@ -60,14 +60,18 @@ function AdminHeader({
   return (
     <header className="ad-header">
       <div className="ad-header-left">
-        <button
-          type="button"
-          className="ad-icon-btn ad-menu-btn"
-          onClick={onMenuClick}
-          aria-label="Open navigation menu"
-        >
-          <Menu size={20} />
-        </button>
+        {!sidebarOpen && (
+          <button
+            type="button"
+            className="ad-icon-btn ad-menu-btn"
+            onClick={onMenuClick}
+            aria-label="Open navigation menu"
+            aria-controls="admin-navigation-sidebar"
+            title="Open navigation"
+          >
+            <Menu size={20} />
+          </button>
+        )}
         <div>
           <h1 className="ad-welcome">{title}</h1>
           <p className="ad-subtitle">{subtitle}</p>

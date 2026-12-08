@@ -15,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
+import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import ModalShell from "../../components/ModalShell";
@@ -211,7 +212,7 @@ function StatusModal({ row, onSubmit, onClose }) {
 /* ------------------------------------------------------------------ */
 
 function ComplaintTracking() {
-  const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
   const [notice, setNotice] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
@@ -338,7 +339,6 @@ function ComplaintTracking() {
 
   function showUnavailable(label) {
     setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
-    setSidebarOpen(false);
   }
 
   function handleFilterChange(setter) {
@@ -385,7 +385,7 @@ function ComplaintTracking() {
   /* ---------------------------------------------------------------- */
 
   return (
-    <div className="ad-root">
+    <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
         activeKey="tracking"
         isOpen={sidebarOpen}
@@ -397,6 +397,7 @@ function ComplaintTracking() {
         <AdminHeader
           title="Complaint Assignment & Tracking"
           subtitle="Monitor automatic complaint assignments and follow each one through to resolution."
+          sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={store.urgent}
           onSelectComplaint={setSelectedComplaint}
