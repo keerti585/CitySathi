@@ -1,8 +1,9 @@
 import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import { TYPE_META, statusClass, priorityClass } from "../data/complaintsData";
+import { statusClass, priorityClass } from "../data/complaintsData";
 import { useComplaintStore } from "../data/complaintStore";
+import { getComplaintDepartment } from "../data/departmentsData";
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -58,8 +59,6 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
     };
   }, []);
 
-  const meta = TYPE_META[live.type];
-
   return (
     <div className="ad-modal-backdrop" onClick={onClose} role="presentation">
       <div
@@ -110,7 +109,7 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
           </div>
           <div>
             <dt>Department</dt>
-            <dd>{meta ? meta.department : "—"}</dd>
+            <dd>{getComplaintDepartment(live)}</dd>
           </div>
           <div>
             <dt>Assigned officer</dt>
@@ -125,19 +124,6 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             <dd>{live.description}</dd>
           </div>
         </dl>
-
-        {meta && (
-          <div className="ad-sim-box">
-            <strong>Simulated assignment suggestion</strong>
-            <p>
-              {meta.department} → {meta.officer}
-            </p>
-            <small>
-              This is a fixed sample rule for the frontend demo. No AI model, backend or database was used.
-              The assigned officer above is the one set on the Complaint Tracking page.
-            </small>
-          </div>
-        )}
 
         <div className="ad-modal-actions">
           <button type="button" className="ad-secondary-btn" onClick={onOpenFullPage}>

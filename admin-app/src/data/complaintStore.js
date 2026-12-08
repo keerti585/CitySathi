@@ -1,6 +1,4 @@
 import { useSyncExternalStore } from "react";
-import { COMPLAINTS } from "./complaintsData";
-import { INITIAL_OFFICERS } from "./officersData";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "./departmentsData";
 
 /* ------------------------------------------------------------------ */
@@ -13,9 +11,6 @@ import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "./departmentsData
 /* it survives moving between admin pages but is lost when the page is */
 /* refreshed or closed. Replace the actions below with API calls when  */
 /* the FastAPI backend exists.                                         */
-/*                                                                     */
-/* The static arrays in complaintsData.js and officersData.js are only */
-/* the seed values. They are never modified.                           */
 /* ------------------------------------------------------------------ */
 
 /* Allowed status changes. Only the three values already used by the project. */
@@ -44,25 +39,11 @@ export function getEligibleOfficers(officers, complaint) {
 
 /* ---------------- State ---------------- */
 
-function createSeedState() {
-  /* Officer assignments in the seed data become the initial assignment map. */
-  const assignments = {};
-  INITIAL_OFFICERS.forEach((officer) => {
-    officer.assignedIds.forEach((complaintId) => {
-      if (!(complaintId in assignments)) assignments[complaintId] = officer.id;
-    });
-  });
-
+function createInitialState() {
   return {
-    complaints: COMPLAINTS.map((complaint) => ({ ...complaint })),
-    /* assignedIds is derived from `assignments`, so it is not stored on officers. */
-    officers: INITIAL_OFFICERS.map((officer) => {
-      const base = { ...officer };
-      delete base.assignedIds;
-      return base;
-    }),
-    assignments,
-    /* Session activity feed for the header bell: newest first, capped. */
+    complaints: [],
+    officers: [],
+    assignments: {},
     activity: [],
   };
 }
@@ -97,7 +78,7 @@ function derive(raw) {
   };
 }
 
-let raw = createSeedState();
+let raw = createInitialState();
 let snapshot = derive(raw);
 const listeners = new Set();
 
@@ -208,9 +189,9 @@ export function getStoreSnapshot() {
   return snapshot;
 }
 
-/* Back to the seed data (used by tests). */
+/* Reset all in-memory records (used by tests). */
 export function resetStore() {
-  commit(createSeedState());
+  commit(createInitialState());
 }
 
 /* ---------------- React hooks ---------------- */

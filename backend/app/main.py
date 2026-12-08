@@ -8,11 +8,6 @@ from app.db.mongodb import check_database_connection
 # Import existing routers
 from app.routes.otp_routes import router as otp_router
 from app.routes.auth_routes import router as auth_router
-from app.routes.auth_routes import users_router
-
-# Import complaint router
-from app.routes.complaint_routes import router as complaint_router
-from app.routes.notification_routes import router as notification_router
 
 
 # Create the application
@@ -35,9 +30,6 @@ app.add_middleware(
 # Register API routes
 app.include_router(otp_router)
 app.include_router(auth_router)
-app.include_router(users_router)
-app.include_router(complaint_router)
-app.include_router(notification_router)
 
 
 # Home endpoint

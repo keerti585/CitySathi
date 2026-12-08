@@ -26,7 +26,6 @@ import {
   priorityClass,
   statusClass,
 } from "../../data/complaintsData";
-import { DEPARTMENTS } from "../../data/officersData";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
 import {
   changeStatus,
@@ -281,10 +280,7 @@ function ComplaintTracking() {
   }, [rows]);
 
   const departmentOptions = useMemo(() => {
-    const extra = [...new Set(rows.map((row) => row.department).filter(Boolean))].filter(
-      (name) => !DEPARTMENTS.includes(name)
-    );
-    return [...DEPARTMENTS, ...extra];
+    return [...new Set(rows.map((row) => row.department).filter(Boolean))].sort();
   }, [rows]);
 
   const filteredRows = useMemo(() => {
@@ -396,7 +392,7 @@ function ComplaintTracking() {
       <div className="ad-main">
         <AdminHeader
           title="Complaint Assignment & Tracking"
-          subtitle="Monitor automatic complaint assignments and follow each one through to resolution."
+          subtitle="Review assignments and follow each complaint through to resolution."
           sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={store.urgent}
@@ -410,7 +406,7 @@ function ComplaintTracking() {
             <StatCard
               label="Total Complaints"
               value={stats.total}
-              note="All complaints in the demo data"
+              note="All loaded complaints"
               icon={ClipboardList}
               tone="green"
             />
@@ -449,16 +445,14 @@ function ComplaintTracking() {
             <div className="ad-card-head">
               <div className="ct-title-row">
                 <h2 id="ct-filter-title">Search &amp; Filters</h2>
-                <span className="ad-sim-tag">Demo data</span>
               </div>
               <button type="button" className="ad-link-btn" onClick={clearFilters} disabled={!filtersActive}>
                 Clear filters
               </button>
             </div>
             <p className="ct-demo-note">
-              Assignments and status changes are shared by all admin pages while this browser tab stays
-              open. They are kept in memory only: nothing is saved to a database, and a page refresh
-              restores the original sample data.
+              Assignments and status changes are held in memory for this browser session and are not sent
+              to a server.
             </p>
 
             <div className="ct-filters">
@@ -546,10 +540,12 @@ function ComplaintTracking() {
                 <Search size={28} aria-hidden="true" />
                 <h3>No complaints found</h3>
                 <p>
-                  {searchText.trim() !== ""
+                  {store.complaints.length === 0
+                    ? "No complaint records are available yet."
+                    : searchText.trim() !== ""
                     ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No complaints match the selected filters."}{" "}
-                  Try a different search or clear the filters.
+                  {store.complaints.length > 0 && "Try a different search or clear the filters."}
                 </p>
                 <button type="button" className="ad-secondary-btn" onClick={clearFilters}>
                   Clear filters

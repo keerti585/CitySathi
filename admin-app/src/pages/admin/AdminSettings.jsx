@@ -179,7 +179,7 @@ function PasswordField({ id, label, value, onChange, onBlur, error, hint, autoCo
 function LocalNote({ children }) {
   return (
     <p className="st-local-note">
-      <span className="ad-sim-tag">Local demo setting</span> {children}
+      <span className="ad-sim-tag">Local setting</span> {children}
     </p>
   );
 }
@@ -289,8 +289,7 @@ function ProfileSection({ profile, onSaved }) {
         subtitle="How you appear in the CivicConnect admin area."
       />
       <LocalNote>
-        Saved in this browser only. The demo has no sign-in service, so this is not an account record on a
-        server.
+        Profile settings are saved in this browser and are not linked to the account used to sign in.
       </LocalNote>
 
       <form onSubmit={handleSubmit} noValidate>
@@ -452,10 +451,9 @@ function SecuritySection() {
       />
 
       <p className="st-note st-note-warn">
-        <strong>Passwords cannot be changed in this demo.</strong> There is no authentication backend yet,
-        so the current password cannot be verified and no account is updated. Changing a real password
-        needs a backend endpoint (for example in the FastAPI service). Nothing you type here is sent,
-        saved or kept.
+        <strong>Password changes are not available here.</strong> This form checks password format only;
+        it does not verify a current password or change an account. Nothing you type here is sent, saved
+        or kept.
       </p>
 
       {checked && (
@@ -588,8 +586,8 @@ function NotificationsSection({ saved, onSaved, onRequestReset }) {
                   New complaint notifications <span className="st-tag">Needs backend</span>
                 </strong>
                 <small id="st-sw-new-desc">
-                  Complaints are fixed sample data in this demo, so nothing new can arrive. This switch will
-                  be enabled when complaints come from the backend.
+                  New complaint notifications are unavailable until complaint records are connected to
+                  the administrator portal.
                 </small>
               </span>
               <input
@@ -772,15 +770,15 @@ function AboutSection({ onRequestResetAll }) {
         </div>
         <div>
           <dt>Data</dt>
-          <dd>Sample data in the browser. No backend or database is connected yet.</dd>
+          <dd>Complaint records are not loaded from a data service yet.</dd>
         </div>
       </dl>
 
       <div className="st-danger-zone">
         <h3>Reset all local settings</h3>
         <p>
-          Clears the profile, notification and dashboard settings saved in this browser. Complaint and
-          officer demo data are not affected.
+          Clears the profile, notification and dashboard settings saved in this browser. Complaint,
+          officer and department records are not affected.
         </p>
         <button type="button" className="st-danger-btn" onClick={onRequestResetAll}>
           Reset all settings

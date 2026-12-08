@@ -1,6 +1,6 @@
 ﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./DepartmentManagement.css";
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Building2, ClipboardList, Eye, Pencil, Plus, Search, Users, X } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
@@ -9,61 +9,56 @@ import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import ModalShell from "../../components/ModalShell";
 import { statusClass } from "../../data/complaintsData";
 import { useComplaints, useOfficers, useUrgentComplaints } from "../../data/complaintStore";
+import { buildDepartmentMetrics } from "../../data/departmentsData";
 import {
-  INITIAL_DEPARTMENTS,
-  buildDepartmentMetrics,
-  getNextDepartmentId,
-} from "../../data/departmentsData";
+  createDepartment,
+  getDepartment,
+  getDepartments,
+  updateDepartment,
+  updateDepartmentStatus,
+} from "../../services/adminDepartmentService";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
 /* ------------------------------------------------------------------ */
 
 const DETAIL_LIST_LIMIT = 5;
-const ID_PATTERN = /^DEP-\d{3}$/;
-const NAME_PATTERN = /^[\p{L}\p{N}][\p{L}\p{N} &.,'()/-]*$/u;
 
 function officerBadgeClass(status) {
   return status === "Active" ? "ad-badge ad-badge-resolved" : "ad-badge dm-badge-inactive";
+}
+
+function toDepartmentViewModel(department, existingDepartment) {
+  return {
+    id: department.department_id,
+    name: department.department_name,
+    dataKey: existingDepartment?.dataKey ?? department.department_name,
+    description: department.description ?? "",
+    status: department.status,
+  };
+}
+
+function getErrorMessage(error) {
+  return error instanceof Error
+    ? error.message
+    : "Unable to complete the department request. Please try again.";
 }
 
 function normalizeText(value) {
   return value.trim().replace(/\s+/g, " ");
 }
 
-function validateDepartment(values, departments, editingId) {
+function validateDepartment(values) {
   const errors = {};
-
-  const id = values.id.trim().toUpperCase();
-  if (!id) errors.id = "Enter a department ID.";
-  else if (!ID_PATTERN.test(id)) {
-    errors.id = "Use the format DEP-007: DEP, a hyphen and three digits.";
-  } else if (
-    departments.some((department) => department.id !== editingId && department.id.toUpperCase() === id)
-  ) {
-    errors.id = "This department ID is already in use.";
-  }
 
   const name = normalizeText(values.name);
   if (!name) errors.name = "Enter the department name.";
-  else if (name.length < 3) errors.name = "Name must be at least 3 characters.";
-  else if (name.length > 50) errors.name = "Name must be 50 characters or fewer.";
-  else if (!NAME_PATTERN.test(name)) {
-    errors.name = "Use letters, numbers, spaces and basic punctuation only.";
-  } else {
-    const key = name.toLowerCase();
-    const clash = departments.some(
-      (department) =>
-        department.id !== editingId &&
-        (department.name.toLowerCase() === key || department.dataKey.toLowerCase() === key)
-    );
-    if (clash) errors.name = "Another department already uses this name.";
-  }
+  else if (name.length > 100) errors.name = "Name must be 100 characters or fewer.";
 
   const description = normalizeText(values.description);
-  if (!description) errors.description = "Enter a short description.";
-  else if (description.length < 10) errors.description = "Description must be at least 10 characters.";
-  else if (description.length > 200) errors.description = "Description must be 200 characters or fewer.";
+  if (description.length > 500) {
+    errors.description = "Description must be 500 characters or fewer.";
+  }
 
   return errors;
 }
@@ -110,22 +105,28 @@ function FormField({ id, label, required, error, hint, wide, children }) {
 /* Add / edit form modal                                               */
 /* ------------------------------------------------------------------ */
 
-function DepartmentFormModal({ mode, department, departments, onSubmit, onClose }) {
+function DepartmentFormModal({
+  mode,
+  department,
+  onSubmit,
+  onClose,
+  isSaving,
+  errorMessage,
+}) {
   const isEdit = mode === "edit";
 
   const [values, setValues] = useState(() =>
     isEdit
       ? {
-          id: department.id,
           name: department.name,
           description: department.description,
         }
-      : { id: getNextDepartmentId(departments), name: "", description: "" }
+      : { name: "", description: "" }
   );
   const [touched, setTouched] = useState({});
   const [submitted, setSubmitted] = useState(false);
 
-  const errors = validateDepartment(values, departments, isEdit ? department.id : null);
+  const errors = validateDepartment(values);
   const hasErrors = Object.keys(errors).length > 0;
 
   function showError(field) {
@@ -143,12 +144,12 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
     return () => setTouched((current) => ({ ...current, [field]: true }));
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setSubmitted(true);
 
     if (hasErrors) {
-      const firstInvalid = ["id", "name", "description"].find((field) => errors[field]);
+      const firstInvalid = ["name", "description"].find((field) => errors[field]);
       const element = document.getElementById(`dm-field-${firstInvalid}`);
       if (element) element.focus();
       return;
@@ -156,12 +157,9 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
 
     const payload = {
       name: normalizeText(values.name),
-      description: normalizeText(values.description),
+      description: normalizeText(values.description) || null,
     };
-    if (!isEdit) {
-      payload.id = values.id.trim().toUpperCase();
-    }
-    onSubmit(payload);
+    await onSubmit(payload);
   }
 
   const renamed = isEdit && normalizeText(values.name) !== department.dataKey;
@@ -179,6 +177,7 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
           type="button"
           className="ad-icon-btn"
           onClick={onClose}
+          disabled={isSaving}
           aria-label="Close department form"
         >
           <X size={18} />
@@ -191,36 +190,13 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
             Please fix the highlighted fields before saving.
           </p>
         )}
+        {errorMessage && (
+          <p className="dm-form-alert" role="alert">
+            {errorMessage}
+          </p>
+        )}
 
         <div className="dm-form-grid">
-          <FormField
-            id="dm-field-id"
-            label="Department ID"
-            required
-            error={showError("id")}
-            hint={isEdit ? "The ID cannot be changed." : "Format: DEP-007"}
-          >
-            <input
-              id="dm-field-id"
-              className="dm-input"
-              type="text"
-              value={values.id}
-              onChange={handleChange("id")}
-              onBlur={handleBlur("id")}
-              autoComplete="off"
-              maxLength={7}
-              disabled={isEdit}
-              aria-required="true"
-              aria-invalid={showError("id") ? "true" : undefined}
-              aria-describedby={describedBy(
-                "dm-field-id",
-                showError("id"),
-                isEdit ? "The ID cannot be changed." : "Format: DEP-007"
-              )}
-              data-autofocus={isEdit ? undefined : true}
-            />
-          </FormField>
-
           <FormField
             id="dm-field-name"
             label="Department name"
@@ -236,21 +212,20 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
               onChange={handleChange("name")}
               onBlur={handleBlur("name")}
               autoComplete="off"
-              maxLength={50}
+              maxLength={100}
               aria-required="true"
               aria-invalid={showError("name") ? "true" : undefined}
               aria-describedby={describedBy("dm-field-name", showError("name"))}
-              data-autofocus={isEdit ? true : undefined}
+              data-autofocus
             />
           </FormField>
 
           <FormField
             id="dm-field-description"
             label="Description"
-            required
             wide
             error={showError("description")}
-            hint="10 to 200 characters"
+            hint="Optional, up to 500 characters"
           >
             <textarea
               id="dm-field-description"
@@ -259,13 +234,12 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
               value={values.description}
               onChange={handleChange("description")}
               onBlur={handleBlur("description")}
-              maxLength={200}
-              aria-required="true"
+              maxLength={500}
               aria-invalid={showError("description") ? "true" : undefined}
               aria-describedby={describedBy(
                 "dm-field-description",
                 showError("description"),
-                "10 to 200 characters"
+                "Optional, up to 500 characters"
               )}
             />
           </FormField>
@@ -274,16 +248,21 @@ function DepartmentFormModal({ mode, department, departments, onSubmit, onClose 
         {renamed && (
           <p className="dm-form-note">
             Officers and complaints stay linked to this department through its original data name â€œ
-            {department.dataKey}â€. In this demo, the Officer Management page keeps showing that name.
+            {department.dataKey}â€. Officer Management continues to use that name for linked records.
           </p>
         )}
 
         <div className="ad-modal-actions dm-form-actions">
-          <button type="button" className="ad-secondary-btn" onClick={onClose}>
+          <button
+            type="button"
+            className="ad-secondary-btn"
+            onClick={onClose}
+            disabled={isSaving}
+          >
             Cancel
           </button>
-          <button type="submit" className="ad-primary-btn">
-            {isEdit ? "Save changes" : "Add department"}
+          <button type="submit" className="ad-primary-btn" disabled={isSaving}>
+            {isSaving ? "Saving..." : isEdit ? "Save changes" : "Add department"}
           </button>
         </div>
       </form>
@@ -430,8 +409,12 @@ function DepartmentManagement() {
   const officers = useOfficers();
   const urgentComplaints = useUrgentComplaints();
 
-  // Demo data held in React state. Changes last until the page is refreshed or left.
-  const [departments, setDepartments] = useState(INITIAL_DEPARTMENTS);
+  const [departments, setDepartments] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [updatingDepartmentId, setUpdatingDepartmentId] = useState(null);
+  const [loadingDetailsId, setLoadingDetailsId] = useState(null);
+  const [apiError, setApiError] = useState("");
 
   const [searchText, setSearchText] = useState("");
   // modal: null | { type: "details" | "add" | "edit", departmentId?: string }
@@ -485,6 +468,57 @@ function DepartmentManagement() {
 
   /* ---------- Effects ---------- */
 
+  const applyDepartmentRecords = useCallback((records) => {
+    setDepartments((current) =>
+      records.map((record) =>
+        toDepartmentViewModel(
+          record,
+          current.find((department) => department.id === record.department_id)
+        )
+      )
+    );
+  }, []);
+
+  const loadDepartments = useCallback(async () => {
+    setIsLoading(true);
+    setApiError("");
+
+    try {
+      const records = await getDepartments();
+      applyDepartmentRecords(records);
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setIsLoading(false);
+    }
+  }, [applyDepartmentRecords]);
+
+  useEffect(() => {
+    let isCurrent = true;
+
+    async function loadInitialDepartments() {
+      try {
+        const records = await getDepartments();
+        if (isCurrent) {
+          applyDepartmentRecords(records);
+        }
+      } catch (error) {
+        if (isCurrent) {
+          setApiError(getErrorMessage(error));
+        }
+      } finally {
+        if (isCurrent) {
+          setIsLoading(false);
+        }
+      }
+    }
+
+    void loadInitialDepartments();
+    return () => {
+      isCurrent = false;
+    };
+  }, [applyDepartmentRecords]);
+
   useEffect(() => {
     if (!notice) return undefined;
     const timer = setTimeout(() => setNotice(""), 4000);
@@ -501,25 +535,92 @@ function DepartmentManagement() {
     setSearchText("");
   }
 
-  function handleAddDepartment(values) {
-    const newDepartment = {
-      id: values.id,
-      name: values.name,
-      dataKey: values.name,
-      description: values.description,
-    };
-    setDepartments((list) => [...list, newDepartment]);
-    clearFilters(); // make sure the new department is visible
-    setModal(null);
-    setNotice(`Department added: ${newDepartment.name} (${newDepartment.id}).`);
+  async function handleAddDepartment(values) {
+    setApiError("");
+    setIsSaving(true);
+    try {
+      const created = await createDepartment({
+        department_name: values.name,
+        description: values.description,
+      });
+      const newDepartment = toDepartmentViewModel(created);
+      setDepartments((list) => [...list, newDepartment]);
+      clearFilters();
+      setModal(null);
+      setNotice(`Department added: ${newDepartment.name} (${newDepartment.id}).`);
+      await loadDepartments();
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
   }
 
-  function handleEditDepartment(values) {
-    setDepartments((list) => list.map((item) => item.id === activeDepartment.id
-      ? { ...item, name: values.name, description: values.description }
-      : item));
-    setModal(null);
-    setNotice(`Details updated for ${values.name} (${activeDepartment.id}).`);
+  async function handleEditDepartment(values) {
+    if (!activeDepartment) return;
+
+    setApiError("");
+    setIsSaving(true);
+    try {
+      const updated = await updateDepartment(activeDepartment.id, {
+        department_name: values.name,
+        description: values.description,
+      });
+      setDepartments((list) =>
+        list.map((item) =>
+          item.id === activeDepartment.id
+            ? toDepartmentViewModel(updated, item)
+            : item
+        )
+      );
+      setModal(null);
+      setNotice(
+        `Details updated for ${updated.department_name} (${updated.department_id}).`
+      );
+      await loadDepartments();
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleViewDetails(department) {
+    setApiError("");
+    setLoadingDetailsId(department.id);
+    try {
+      const record = await getDepartment(department.id);
+      setDepartments((list) =>
+        list.map((item) =>
+          item.id === department.id ? toDepartmentViewModel(record, item) : item
+        )
+      );
+      setModal({ type: "details", departmentId: department.id });
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setLoadingDetailsId(null);
+    }
+  }
+
+  async function handleDepartmentStatus(department) {
+    const nextStatus = department.status === "active" ? "inactive" : "active";
+    setApiError("");
+    setUpdatingDepartmentId(department.id);
+    try {
+      const updated = await updateDepartmentStatus(department.id, nextStatus);
+      setDepartments((list) =>
+        list.map((item) =>
+          item.id === department.id ? toDepartmentViewModel(updated, item) : item
+        )
+      );
+      setNotice(`${updated.department_name} is now ${updated.status}.`);
+      await loadDepartments();
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setUpdatingDepartmentId(null);
+    }
   }
 
   const filterCards = [
@@ -558,6 +659,21 @@ function DepartmentManagement() {
         />
 
         <main className="ad-content">
+          {apiError && !modal && (
+            <p className="dm-form-alert" role="alert">
+              {apiError}{" "}
+              {departments.length === 0 && (
+                <button
+                  type="button"
+                  className="ad-link-btn"
+                  onClick={() => void loadDepartments()}
+                >
+                  Retry
+                </button>
+              )}
+            </p>
+          )}
+
           {/* ---------- Summary ---------- */}
           <section className="ad-stats" aria-label="Department statistics">
             {filterCards.map((card) => {
@@ -608,20 +724,18 @@ function DepartmentManagement() {
             <div className="ad-card-head dm-directory-head">
               <div className="dm-directory-title">
                 <h2 id="dm-directory-title">Department Directory</h2>
-                <span className="ad-sim-tag">Demo data</span>
               </div>
               <button
                 type="button"
                 className="ad-primary-btn dm-add-btn"
-                onClick={() => setModal({ type: "add" })}
+                onClick={() => {
+                  setApiError("");
+                  setModal({ type: "add" });
+                }}
               >
                 <Plus size={15} aria-hidden="true" /> Add Department
               </button>
             </div>
-            <p className="dm-demo-note">
-              Department changes stay on this page until you refresh or leave it. Nothing is saved to a
-              database or sent to a server. Officer and complaint counts come from the shared sample data.
-            </p>
 
             <div className="dm-filters">
               <div className="dm-field dm-field-search">
@@ -650,22 +764,30 @@ function DepartmentManagement() {
             </div>
 
             <p className="dm-summary" role="status" aria-live="polite">
-              {filteredDepartments.length === 0
+              {isLoading && departments.length === 0
+                ? "Loading departments..."
+                : apiError && departments.length === 0
+                ? "Unable to load departments"
+                : filteredDepartments.length === 0
                 ? "No departments found"
                 : `Showing ${filteredDepartments.length} of ${departments.length} departments${
                     filtersActive ? " (filtered)" : ""
                   }`}
             </p>
 
-            {filteredDepartments.length === 0 ? (
+            {isLoading && departments.length === 0 ? (
+              <p role="status">Loading departments...</p>
+            ) : apiError && departments.length === 0 ? null : filteredDepartments.length === 0 ? (
               <div className="dm-empty">
                 <Building2 size={28} aria-hidden="true" />
                 <h3>No departments found</h3>
                 <p>
-                  {searchText.trim() !== ""
+                  {departments.length === 0
+                    ? "No department records are available yet."
+                    : searchText.trim() !== ""
                     ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
                     : "No departments match your search."}{" "}
-                  Try a different search or clear the filters.
+                  {departments.length > 0 && "Try a different search or clear the filters."}
                 </p>
                 <button type="button" className="ad-secondary-btn" onClick={clearFilters}>
                   Clear filters
@@ -678,7 +800,9 @@ function DepartmentManagement() {
                   return (
                     <li key={department.id}>
                       <article
-                        className="dm-card"
+                        className={`dm-card ${
+                          department.status === "inactive" ? "dm-card-inactive" : ""
+                        }`}
                         aria-label={department.name}
                       >
                         <div className="dm-card-top">
@@ -689,6 +813,15 @@ function DepartmentManagement() {
                             <h3>{department.name}</h3>
                             <span className="dm-dept-id">{department.id}</span>
                           </div>
+                          <span
+                            className={
+                              department.status === "active"
+                                ? "ad-badge ad-badge-resolved"
+                                : "ad-badge dm-badge-inactive"
+                            }
+                          >
+                            {department.status}
+                          </span>
                         </div>
 
                         <p className="dm-desc">{department.description}</p>
@@ -711,18 +844,38 @@ function DepartmentManagement() {
                           <button
                             type="button"
                             className="ad-view-btn"
-                            onClick={() => setModal({ type: "details", departmentId: department.id })}
+                            onClick={() => void handleViewDetails(department)}
+                            disabled={loadingDetailsId === department.id}
                             aria-label={`View details for ${department.name}`}
                           >
-                            <Eye size={13} aria-hidden="true" /> View
+                            <Eye size={13} aria-hidden="true" />
+                            {loadingDetailsId === department.id ? "Loading..." : "View"}
                           </button>
                           <button
                             type="button"
                             className="ad-view-btn"
-                            onClick={() => setModal({ type: "edit", departmentId: department.id })}
+                            onClick={() => {
+                              setApiError("");
+                              setModal({ type: "edit", departmentId: department.id });
+                            }}
                             aria-label={`Edit ${department.name}`}
                           >
                             <Pencil size={13} aria-hidden="true" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="ad-view-btn"
+                            onClick={() => void handleDepartmentStatus(department)}
+                            disabled={updatingDepartmentId === department.id}
+                            aria-label={`${
+                              department.status === "active" ? "Deactivate" : "Activate"
+                            } ${department.name}`}
+                          >
+                            {updatingDepartmentId === department.id
+                              ? "Updating..."
+                              : department.status === "active"
+                              ? "Deactivate"
+                              : "Activate"}
                           </button>
                         </div>
                       </article>
@@ -740,9 +893,10 @@ function DepartmentManagement() {
         <DepartmentFormModal
           key="add"
           mode="add"
-          departments={departments}
           onSubmit={handleAddDepartment}
           onClose={() => setModal(null)}
+          isSaving={isSaving}
+          errorMessage={apiError}
         />
       )}
 
@@ -751,9 +905,10 @@ function DepartmentManagement() {
           key={`edit-${activeDepartment.id}`}
           mode="edit"
           department={activeDepartment}
-          departments={departments}
           onSubmit={handleEditDepartment}
           onClose={() => setModal(null)}
+          isSaving={isSaving}
+          errorMessage={apiError}
         />
       )}
 

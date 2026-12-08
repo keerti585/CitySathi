@@ -13,32 +13,53 @@ import {
   Users,
 } from "lucide-react";
 
+import { loginAdministrator } from "../../services/adminAuthService";
 import "./AdministratorLogin.css";
+
+const ADMIN_ACCESS_TOKEN_KEY = "adminAccessToken";
+const ADMIN_TOKEN_TYPE_KEY = "adminTokenType";
 
 function AdministratorLogin() {
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
-  const handleLogin = (event) => {
+  const handleLogin = async (event) => {
     event.preventDefault();
     setError("");
 
-    if (!email.trim() || !password) {
-      setError("Please enter your Email ID / Administrator ID and password.");
+    if (isLoading) {
       return;
     }
 
-    setError(
-      "Administrator authentication is not connected yet. Please connect the backend."
-    );
-  };
+    if (!email.trim() || !password) {
+      setError("Please enter your email address and password.");
+      return;
+    }
 
-  const handleForgotPassword = () => {
-    setError("Password reset is not connected yet. Please connect the backend.");
+    setIsLoading(true);
+
+    try {
+      const { access_token, token_type } = await loginAdministrator({
+        email: email.trim(),
+        password,
+      });
+      window.localStorage.setItem(ADMIN_ACCESS_TOKEN_KEY, access_token);
+      window.localStorage.setItem(ADMIN_TOKEN_TYPE_KEY, token_type);
+
+      navigate("/admin/dashboard");
+    } catch (loginError) {
+      setError(
+        loginError instanceof Error
+          ? loginError.message
+          : "Unable to log in. Please try again."
+      );
+    } finally {
+      setIsLoading(false);
+    }
   };
 
   return (
@@ -130,7 +151,7 @@ function AdministratorLogin() {
 
           <form className="admin-login-form" onSubmit={handleLogin}>
             <div className="admin-login-field">
-              <label htmlFor="admin-email">Email ID / Administrator ID</label>
+              <label htmlFor="admin-email">Email Address</label>
               <div className="admin-login-input-wrap">
                 <Mail
                   className="admin-login-input-icon"
@@ -139,12 +160,11 @@ function AdministratorLogin() {
                 />
                 <input
                   id="admin-email"
-                  type="text"
-                  inputMode="email"
-                  placeholder="Email ID / Administrator ID"
+                  type="email"
+                  placeholder="Enter your email address"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
-                  autoComplete="username"
+                  autoComplete="email"
                   required
                 />
               </div>
@@ -179,33 +199,19 @@ function AdministratorLogin() {
               </div>
             </div>
 
-            <div className="admin-login-options">
-              <label className="admin-login-remember">
-                <input
-                  type="checkbox"
-                  checked={rememberMe}
-                  onChange={(event) => setRememberMe(event.target.checked)}
-                />
-                <span>Remember me</span>
-              </label>
-
-              <button
-                type="button"
-                className="admin-login-forgot"
-                onClick={handleForgotPassword}
-              >
-                Forgot password?
-              </button>
-            </div>
-
             {error && (
               <p className="admin-login-error" role="alert">
                 {error}
               </p>
             )}
 
-            <button type="submit" className="admin-login-submit">
-              <span>Login</span>
+            <button
+              type="submit"
+              className="admin-login-submit"
+              disabled={isLoading}
+              aria-busy={isLoading}
+            >
+              <span>{isLoading ? "Logging in..." : "Login"}</span>
               <ArrowRight size={21} aria-hidden="true" />
             </button>
           </form>
@@ -230,7 +236,7 @@ function AdministratorLogin() {
           </button>
 
           <footer className="admin-login-footer">
-            CivicConnect <span>â€¢</span> Safe Cities <span>â€¢</span> Stronger
+            CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
             Communities
           </footer>
         </section>
