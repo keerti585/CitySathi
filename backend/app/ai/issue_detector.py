@@ -4,7 +4,7 @@ from pathlib import Path
 
 # Model path
 MODEL_PATH = (
-    Path(__file__).resolve().parents[2]
+    Path(__file__).resolve().parents[1]
     / "models"
     / "citysathi_yolo11n_v2.pt"
 )

@@ -63,7 +63,8 @@
    FORM AND SECTIONS
 ================================= */
 
-.complaint-card form {
+.complaint-card form,
+.complaint-form-content {
   display: flex;
   flex-direction: column;
   gap: 28px;
@@ -357,7 +358,8 @@
     font-size: 25px;
   }
 
-  .complaint-card form {
+  .complaint-card form,
+  .complaint-form-content {
     gap: 23px;
   }
 
@@ -377,4 +379,49 @@
   .section-heading h2 {
     font-size: 15px;
   }
+}
+
+/* =================================
+   AI DETECTION RESULT
+================================= */
+
+.ai-detection-status,
+.ai-detection-result,
+.ai-detection-error {
+  margin-top: 18px;
+  padding: 16px;
+  border-radius: 10px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.ai-detection-status {
+  background: #fff8e6;
+  color: #856404;
+  border: 1px solid #f0d98c;
+}
+
+.ai-detection-result {
+  background: #edf7ef;
+  color: #174e3d;
+  border: 1px solid #b8d8bd;
+}
+
+.ai-detection-result h3 {
+  margin: 0 0 12px;
+  font-size: 16px;
+}
+
+.ai-detection-result p {
+  margin: 7px 0;
+}
+
+.ai-detection-error {
+  background: #fff0ee;
+  color: #a12d25;
+  border: 1px solid #efc2bc;
+}
+
+.ai-detection-error p {
+  margin: 5px 0;
 }
