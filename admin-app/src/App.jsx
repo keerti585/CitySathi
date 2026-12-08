@@ -17,6 +17,7 @@ import OfficerLogin from "./pages/officer/OfficerLogin";
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
 
 import LandingGate from "./components/LandingGate";
+import RequireAuthority from "./components/RequireAuthority";
 
 function App() {
   return (
@@ -31,24 +32,89 @@ function App() {
         <Route
           path="/admin/dashboard"
           element={
-            <LandingGate>
-              <AdministratorDashboard />
-            </LandingGate>
+            <RequireAuthority role="admin">
+              <LandingGate>
+                <AdministratorDashboard />
+              </LandingGate>
+            </RequireAuthority>
           }
         />
 
-        <Route path="/admin/complaints" element={<AllComplaints />} />
-        <Route path="/admin/tracking" element={<ComplaintTracking />} />
-        <Route path="/admin/officers" element={<OfficerManagement />} />
-        <Route path="/admin/departments" element={<DepartmentManagement />} />
-        <Route path="/admin/reports" element={<ReportsAnalytics />} />
-        <Route path="/admin/settings" element={<AdminSettings />} />
-        <Route path="/admin/ai-assignments" element={<AIAssignments />} />
-        <Route path="/admin/map" element={<ComplaintMap />} />
+        <Route
+          path="/admin/complaints"
+          element={
+            <RequireAuthority role="admin">
+              <AllComplaints />
+            </RequireAuthority>
+          }
+        />
+        <Route
+          path="/admin/tracking"
+          element={
+            <RequireAuthority role="admin">
+              <ComplaintTracking />
+            </RequireAuthority>
+          }
+        />
+        <Route
+          path="/admin/officers"
+          element={
+            <RequireAuthority role="admin">
+              <OfficerManagement />
+            </RequireAuthority>
+          }
+        />
+        <Route
+          path="/admin/departments"
+          element={
+            <RequireAuthority role="admin">
+              <DepartmentManagement />
+            </RequireAuthority>
+          }
+        />
+        <Route
+          path="/admin/reports"
+          element={
+            <RequireAuthority role="admin">
+              <ReportsAnalytics />
+            </RequireAuthority>
+          }
+        />
+        <Route
+          path="/admin/settings"
+          element={
+            <RequireAuthority role="admin">
+              <AdminSettings />
+            </RequireAuthority>
+          }
+        />
+        <Route
+          path="/admin/ai-assignments"
+          element={
+            <RequireAuthority role="admin">
+              <AIAssignments />
+            </RequireAuthority>
+          }
+        />
+        <Route
+          path="/admin/map"
+          element={
+            <RequireAuthority role="admin">
+              <ComplaintMap />
+            </RequireAuthority>
+          }
+        />
 
         {/* Officer */}
         <Route path="/officer/login" element={<OfficerLogin />} />
-        <Route path="/officer/dashboard" element={<OfficerDashboard />} />
+        <Route
+          path="/officer/dashboard"
+          element={
+            <RequireAuthority role="officer">
+              <OfficerDashboard />
+            </RequireAuthority>
+          }
+        />
       </Routes>
     </BrowserRouter>
   );

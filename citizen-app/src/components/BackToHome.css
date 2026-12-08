@@ -1,0 +1,45 @@
+.back-to-home {
+    display: inline-flex;
+    align-items: center;
+    align-self: flex-start;
+    gap: 7px;
+    min-height: 36px;
+    margin: 0 0 14px;
+    padding: 4px 0;
+    border: 0;
+    background: transparent;
+    color: #205d49;
+    font: inherit;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 1.4;
+    text-decoration: none;
+    cursor: pointer;
+    transition: color 220ms ease;
+}
+
+.back-to-home-icon {
+    flex: none;
+    transition: transform 220ms ease;
+}
+
+.back-to-home:hover {
+    color: #174e3d;
+}
+
+.back-to-home:hover .back-to-home-icon {
+    transform: translateX(-3px);
+}
+
+.back-to-home:focus-visible {
+    outline: 2px solid #205d49;
+    outline-offset: 3px;
+    border-radius: 3px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .back-to-home,
+    .back-to-home-icon {
+        transition: none;
+    }
+}

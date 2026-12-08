@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Menu } from "lucide-react";
 import { useActivity } from "../data/complaintStore";
 import { ADMIN_ROLE, endAdminSession, useSettings } from "../data/settingsStore";
+import { clearAuthoritySession } from "../services/auth";
 
 function AdminHeader({
   title,
@@ -51,6 +52,7 @@ function AdminHeader({
 
   function handleLogout() {
     setProfileOpen(false);
+    clearAuthoritySession();
     endAdminSession();
     navigate("/admin/login");
   }

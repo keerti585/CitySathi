@@ -9,3 +9,6 @@ pwdlib[argon2]
 PyJWT
 google-auth
 requests
+ultralytics
+torch
+torchvision

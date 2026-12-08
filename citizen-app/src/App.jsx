@@ -18,6 +18,7 @@ import MyReports from "./pages/MyReports";
 import TrackComplaint from "./pages/TrackComplaint";
 import Notifications from "./pages/Notifications";
 import Profile from "./pages/Profile";
+import Landing from "./pages/Landing";
 
 import CitizenLayout from "./components/CitizenLayout";
 
@@ -26,11 +27,8 @@ function App() {
     <BrowserRouter>
       <Routes>
 
-        {/* Default route */}
-        <Route
-          path="/"
-          element={<Navigate to="/login" replace />}
-        />
+        {/* Public landing page */}
+        <Route path="/" element={<Landing />} />
 
         {/* Authentication routes */}
         <Route path="/login" element={<Login />} />

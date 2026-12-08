@@ -29,6 +29,10 @@ class AuthServiceError(Exception):
     pass
 
 
+class AuthorityAccessError(AuthServiceError):
+    pass
+
+
 def register_citizen(
     name: str,
     email: str,
@@ -139,6 +143,42 @@ def authenticate_citizen(email: str, password: str):
         "phone": user.get("phone"),
         "role": user["role"],
     }
+
+
+def authenticate_authority(email: str, password: str, expected_role: str):
+    if expected_role not in ("admin", "officer"):
+        raise ValueError("Unsupported authority role.")
+
+    email = email.strip().lower()
+    user = users_collection.find_one({"email": email})
+
+    if not user or not user.get("password_hash"):
+        raise AuthServiceError("Invalid email or password.")
+
+    if not password_hash.verify(password, user["password_hash"]):
+        raise AuthServiceError("Invalid email or password.")
+
+    if user.get("role") != expected_role:
+        raise AuthorityAccessError(
+            f"This account is not authorized for {expected_role} login."
+        )
+
+    if user.get("is_active") is False or str(user.get("status", "")).lower() == "inactive":
+        raise AuthorityAccessError("This authority account is inactive.")
+
+    safe_user = {
+        "id": str(user["_id"]),
+        "name": user.get("name") or user.get("email", "").split("@")[0],
+        "email": user["email"],
+        "role": user["role"],
+    }
+
+    for field in ("phone", "department", "region", "status", "officer_id"):
+        if field in user:
+            safe_user[field] = user[field]
+
+    return safe_user
+
 
 def reset_citizen_password(
     reset_token: str,

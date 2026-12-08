@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 
 import "./OfficerLogin.css";
+import { loginAuthority } from "../../services/auth";
 
 function OfficerLogin() {
   const navigate = useNavigate();
@@ -20,20 +21,27 @@ function OfficerLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
- const handleLogin = (event) => {
-  event.preventDefault();
-  setError("");
+  const handleLogin = async (event) => {
+    event.preventDefault();
+    setError("");
 
-  if (!email.trim() || !password.trim()) {
-    setError("Please enter your Email ID and password.");
-    return;
-  }
+    if (!email.trim() || !password) {
+      setError("Please enter your email address and password.");
+      return;
+    }
 
-  setError(
-    "Officer authentication is not connected yet. Please connect the backend."
-  );
-};
+    setLoading(true);
+    try {
+      await loginAuthority("officer", email.trim(), password);
+      navigate("/officer/dashboard", { replace: true });
+    } catch (loginError) {
+      setError(loginError.message || "Unable to log in. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  };
   const handleForgotPassword = () => {
     setError("Please contact your system administrator to reset your password.");
   };
@@ -98,7 +106,7 @@ function OfficerLogin() {
                 <Mail className="input-icon" size={21} aria-hidden="true" />
                 <input
                   id="officer-email"
-                  type="text"
+                  type="email"
                   inputMode="email"
                   placeholder="Enter your email"
                   value={email}
@@ -161,8 +169,8 @@ function OfficerLogin() {
               </p>
             )}
 
-            <button type="submit" className="primary-button">
-              <span>Login</span>
+            <button type="submit" className="primary-button" disabled={loading}>
+              <span>{loading ? "Logging in..." : "Login"}</span>
               <ArrowRight size={21} />
             </button>
           </form>

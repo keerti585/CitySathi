@@ -2,6 +2,7 @@ import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { endAdminSession, markAdminSessionStarted } from "../data/settingsStore";
+import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
   ClipboardList,
@@ -58,6 +59,7 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
 
   function handleLogout() {
     onClose();
+    clearAuthoritySession();
     endAdminSession();
     navigate("/admin/login");
   }

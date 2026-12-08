@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 
 import "./AdministratorLogin.css";
+import { loginAuthority } from "../../services/auth";
 
 function AdministratorLogin() {
   const navigate = useNavigate();
@@ -22,19 +23,26 @@ function AdministratorLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
 
-  const handleLogin = (event) => {
+  const handleLogin = async (event) => {
     event.preventDefault();
     setError("");
 
     if (!email.trim() || !password) {
-      setError("Please enter your Email ID / Administrator ID and password.");
+      setError("Please enter your email address and password.");
       return;
     }
 
-    setError(
-      "Administrator authentication is not connected yet. Please connect the backend."
-    );
+    setLoading(true);
+    try {
+      await loginAuthority("admin", email.trim(), password);
+      navigate("/admin/dashboard", { replace: true });
+    } catch (loginError) {
+      setError(loginError.message || "Unable to log in. Please try again.");
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleForgotPassword = () => {
@@ -130,7 +138,7 @@ function AdministratorLogin() {
 
           <form className="admin-login-form" onSubmit={handleLogin}>
             <div className="admin-login-field">
-              <label htmlFor="admin-email">Email ID / Administrator ID</label>
+              <label htmlFor="admin-email">Email Address</label>
               <div className="admin-login-input-wrap">
                 <Mail
                   className="admin-login-input-icon"
@@ -139,9 +147,9 @@ function AdministratorLogin() {
                 />
                 <input
                   id="admin-email"
-                  type="text"
+                  type="email"
                   inputMode="email"
-                  placeholder="Email ID / Administrator ID"
+                  placeholder="Email address"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   autoComplete="username"
@@ -204,8 +212,8 @@ function AdministratorLogin() {
               </p>
             )}
 
-            <button type="submit" className="admin-login-submit">
-              <span>Login</span>
+            <button type="submit" className="admin-login-submit" disabled={loading}>
+              <span>{loading ? "Logging in..." : "Login"}</span>
               <ArrowRight size={21} aria-hidden="true" />
             </button>
           </form>
