@@ -1,23 +1,37 @@
-
-# Import FastAPI and CORS middleware
-from fastapi import FastAPI
+﻿from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from fastapi.encoders import jsonable_encoder
 
 from app.db.mongodb import check_database_connection
+
+# Common authentication and OTP
 from app.routes.otp_routes import router as otp_router
 from app.routes.auth_routes import router as auth_router
+from app.routes.auth_routes import users_router
+
+# Administrator routes
 from app.routes.admin_auth_routes import router as admin_auth_router
 from app.routes.admin_department_routes import router as admin_department_router
 from app.routes.admin_region_routes import router as admin_region_router
 from app.routes.admin_officer_routes import router as admin_officer_router
 from app.routes.officer_setup_routes import router as officer_setup_router
 
+# Officer routes
+from app.routes.officer_routes import router as officer_router
+from app.services.image_storage import ImageStorageUnavailable
+
+# Citizen routes
+from app.routes.complaint_routes import router as complaint_router
+from app.routes.notification_routes import router as notification_router
+
 
 # Create the application
-app = FastAPI(title="CivicConnect API")
+app = FastAPI(title="CitySathi API")
 
 
-# Allow communication with the React frontend
+# CORS configuration
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -31,20 +45,57 @@ app.add_middleware(
 
 
 # Register API routes
+
+# Common routes
 app.include_router(otp_router)
 app.include_router(auth_router)
+
+# Citizen routes
+app.include_router(users_router)
+app.include_router(complaint_router)
+app.include_router(notification_router)
+
+# Administrator routes
 app.include_router(admin_auth_router)
 app.include_router(admin_department_router)
 app.include_router(admin_region_router)
 app.include_router(admin_officer_router)
 app.include_router(officer_setup_router)
 
+# Officer routes
+app.include_router(officer_router)
+
+
+# Handle request validation errors
+@app.exception_handler(RequestValidationError)
+async def validation_error_handler(_request: Request, exc: RequestValidationError):
+    errors = [
+        {key: value for key, value in error.items() if key != "input"}
+        for error in exc.errors()
+    ]
+    return JSONResponse(
+        status_code=422,
+        content={"detail": jsonable_encoder(errors)},
+    )
+
+
+# Handle image storage errors
+@app.exception_handler(ImageStorageUnavailable)
+async def image_storage_unavailable_handler(
+    _request: Request,
+    exc: ImageStorageUnavailable,
+):
+    return JSONResponse(
+        status_code=503,
+        content={"detail": str(exc)},
+    )
+
 
 # Home endpoint
 @app.get("/")
 def read_root():
     return {
-        "message": "Welcome to CivicConnect API - Smart City Complaint Analysis and Management System"
+        "message": "Welcome to CitySathi API - Smart City Complaint Analysis and Management System"
     }
 
 

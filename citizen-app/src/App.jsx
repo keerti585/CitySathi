@@ -14,6 +14,7 @@ import ForgotPassword from "./pages/ForgotPassword";
 
 import Dashboard from "./pages/Dashboard";
 import Complaint from "./pages/Complaint";
+import ReviewComplaint from "./pages/ReviewComplaint";
 import MyReports from "./pages/MyReports";
 import TrackComplaint from "./pages/TrackComplaint";
 import Notifications from "./pages/Notifications";
@@ -21,6 +22,8 @@ import Profile from "./pages/Profile";
 import Emergency from "./pages/Emergency";
 
 import CitizenLayout from "./components/CitizenLayout";
+import { ComplaintDraftProvider } from "./components/ComplaintDraftProvider";
+import ProtectedRoute from "./components/ProtectedRoute";
 
 function App() {
   return (
@@ -42,13 +45,59 @@ function App() {
 
         {/* Shared Citizen Layout */}
         <Route element={<CitizenLayout />}>
-
-          <Route path="/dashboard" element={<Dashboard />} />
-          <Route path="/complaint" element={<Complaint />} />
-          <Route path="/my-reports" element={<MyReports />} />
+          <Route
+            element={<ComplaintDraftProvider />}
+          >
+            <Route
+              path="/complaint"
+              element={
+                <ProtectedRoute>
+                  <Complaint />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/complaint/review"
+              element={
+                <ProtectedRoute>
+                  <ReviewComplaint />
+                </ProtectedRoute>
+              }
+            />
+          </Route>
+          <Route
+            path="/dashboard"
+            element={
+              <ProtectedRoute>
+                <Dashboard />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/my-reports"
+            element={
+              <ProtectedRoute>
+                <MyReports />
+              </ProtectedRoute>
+            }
+          />
           <Route path="/track-complaint" element={<TrackComplaint />} />
-          <Route path="/notifications" element={<Notifications />} />
-          <Route path="/profile" element={<Profile />} />
+          <Route
+            path="/notifications"
+            element={
+              <ProtectedRoute>
+                <Notifications />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/profile"
+            element={
+              <ProtectedRoute>
+                <Profile />
+              </ProtectedRoute>
+            }
+          />
 
           <Route path="/emergency" element={<Emergency />} />
 

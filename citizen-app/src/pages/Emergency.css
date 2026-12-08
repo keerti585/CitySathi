@@ -165,6 +165,69 @@
   background: #103b2e;
 }
 
+.emergency-location-status {
+  margin-top: 14px;
+  padding: 13px;
+  border: 1px solid #dce6dc;
+  border-radius: 9px;
+  background: #f8faf6;
+  color: #456052;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.emergency-location-status.loading,
+.emergency-location-status.resolving-address {
+  border-color: #e8d9ae;
+  background: #fffaf0;
+  color: #705b26;
+}
+
+.emergency-location-status.success {
+  border-color: #cbdccb;
+  background: #edf4ed;
+  color: #174e3d;
+}
+
+.emergency-location-status.permission-denied,
+.emergency-location-status.timeout,
+.emergency-location-status.unavailable,
+.emergency-location-status.address-unavailable {
+  border-color: #f3c6bd;
+  background: #fff0ed;
+  color: #75413b;
+}
+
+.emergency-location-status p {
+  margin: 0 0 10px;
+}
+
+.emergency-location-status dl {
+  display: grid;
+  gap: 7px;
+  margin: 0 0 10px;
+}
+
+.emergency-location-status dl > div {
+  display: grid;
+  grid-template-columns: minmax(100px, 0.4fr) minmax(0, 1fr);
+  gap: 8px;
+}
+
+.emergency-location-status dt {
+  font-weight: 700;
+}
+
+.emergency-location-status dd {
+  margin: 0;
+}
+
+.emergency-location-status small {
+  display: block;
+  color: inherit;
+}
+
 .emergency-footer {
   margin-top: 28px;
   padding: 16px;

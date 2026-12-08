@@ -1,0 +1,456 @@
+import asyncio
+import json
+import unittest
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from unittest.mock import MagicMock, Mock, patch
+
+from bson import ObjectId
+from fastapi import HTTPException
+from pymongo.errors import AutoReconnect, DuplicateKeyError
+
+from app.dependencies.auth_dependencies import get_current_user
+from app.main import app
+from app.routes import complaint_routes
+from app.services import gridfs_service
+
+
+async def asgi_get(path):
+    sent = []
+    request_sent = False
+
+    async def receive():
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": b"", "more_body": False}
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        sent.append(message)
+
+    raw_path = path.encode("ascii")
+    await app(
+        {
+            "type": "http",
+            "asgi": {"version": "3.0", "spec_version": "2.3"},
+            "http_version": "1.1",
+            "method": "GET",
+            "scheme": "http",
+            "path": path,
+            "raw_path": raw_path,
+            "query_string": b"",
+            "headers": [],
+            "client": ("test", 123),
+            "server": ("test", 80),
+        },
+        receive,
+        send,
+    )
+    response_start = next(message for message in sent if message["type"] == "http.response.start")
+    response_body = b"".join(
+        message.get("body", b"")
+        for message in sent
+        if message["type"] == "http.response.body"
+    )
+    return response_start["status"], response_body
+
+
+class FakeUpload:
+    def __init__(self, content_type="image/png", contents=b"image-bytes"):
+        self.content_type = content_type
+        self.filename = "complaint.png"
+        self.contents = contents
+
+    async def read(self, size):
+        return self.contents[:size]
+
+
+class ComplaintImageTests(unittest.TestCase):
+    def setUp(self):
+        self.citizen_id = ObjectId()
+        self.complaint_id = ObjectId()
+        self.image_id = ObjectId()
+        self.collection = Mock()
+        self.collection.insert_one.return_value = SimpleNamespace(
+            inserted_id=self.complaint_id,
+        )
+
+    def submit_complaint(self, image, current_user=None):
+        return asyncio.run(
+            complaint_routes.create_complaint(
+                description="  Broken streetlight  ",
+                address="  Main Street  ",
+                latitude=None,
+                longitude=None,
+                image=image,
+                current_user=current_user or {"_id": self.citizen_id},
+            )
+        )
+
+    def test_submit_stores_gridfs_id_and_returns_it(self):
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ) as upload,
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ) as notify,
+        ):
+            result = self.submit_complaint(FakeUpload())
+
+        stored = self.collection.insert_one.call_args.args[0]
+        self.assertEqual(stored["image_id"], self.image_id)
+        self.assertEqual(stored["complaint_code"], "CI000001")
+        self.assertNotIn("image_url", stored)
+        self.assertNotIn("image_public_id", stored)
+        self.assertEqual(result["image_id"], str(self.image_id))
+        self.assertEqual(result["complaint_code"], "CI000001")
+        upload.assert_called_once_with(
+            b"image-bytes",
+            filename="complaint.png",
+            content_type="image/png",
+        )
+        notify.assert_called_once()
+        self.assertEqual(
+            notify.call_args.kwargs["complaint_id"],
+            self.complaint_id,
+        )
+        self.assertEqual(
+            notify.call_args.kwargs["complaint_code"],
+            "CI000001",
+        )
+        self.assertTrue(result["notification_saved"])
+
+    def test_notification_persistence_failure_is_reported_without_losing_complaint(self):
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+                side_effect=AutoReconnect("notifications unavailable"),
+            ),
+        ):
+            result = self.submit_complaint(FakeUpload())
+
+        self.assertEqual(result["complaint_id"], str(self.complaint_id))
+        self.assertFalse(result["notification_saved"])
+        self.collection.insert_one.assert_called_once()
+
+    def test_submission_respects_disabled_in_app_notifications(self):
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ) as notify,
+        ):
+            result = self.submit_complaint(
+                FakeUpload(),
+                current_user={
+                    "_id": self.citizen_id,
+                    "preferences": {"in_app_notifications": False},
+                },
+            )
+
+        self.assertIsNone(result["notification_saved"])
+        notify.assert_not_called()
+
+    def test_insert_failure_deletes_uploaded_image(self):
+        self.collection.insert_one.side_effect = RuntimeError("insert failed")
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(complaint_routes, "delete_complaint_image") as delete,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                self.submit_complaint(FakeUpload())
+
+        self.assertEqual(raised.exception.status_code, 503)
+        delete.assert_called_once_with(self.image_id)
+
+    def test_complaint_code_uses_atomic_counter_increment(self):
+        counters = Mock()
+        counters.find_one_and_update.return_value = {"sequence": 8}
+
+        with patch.object(complaint_routes, "counters_collection", counters):
+            code = complaint_routes.generate_complaint_code()
+
+        self.assertEqual(code, "CI000008")
+        counters.find_one_and_update.assert_called_once_with(
+            {"_id": "complaint_code"},
+            {"$inc": {"sequence": 1}},
+            upsert=True,
+            return_document=complaint_routes.ReturnDocument.AFTER,
+        )
+
+    def test_complaint_code_retries_concurrent_counter_creation(self):
+        counters = Mock()
+        counters.find_one_and_update.side_effect = [
+            DuplicateKeyError("counter already created"),
+            {"sequence": 1},
+        ]
+
+        with patch.object(complaint_routes, "counters_collection", counters):
+            code = complaint_routes.generate_complaint_code()
+
+        self.assertEqual(code, "CI000001")
+        self.assertEqual(counters.find_one_and_update.call_count, 2)
+        self.assertNotIn(
+            "upsert",
+            counters.find_one_and_update.call_args.kwargs,
+        )
+
+    def test_upload_size_limit_is_checked_before_gridfs(self):
+        with patch.object(
+            complaint_routes,
+            "upload_complaint_image",
+        ) as upload:
+            with self.assertRaises(HTTPException) as raised:
+                self.submit_complaint(
+                    FakeUpload(
+                        contents=b"x" * (complaint_routes.MAX_IMAGE_SIZE + 1),
+                    )
+                )
+
+        self.assertEqual(raised.exception.status_code, 400)
+        upload.assert_not_called()
+
+    def test_invalid_upload_type_is_rejected_before_gridfs(self):
+        with patch.object(
+            complaint_routes,
+            "upload_complaint_image",
+        ) as upload:
+            with self.assertRaises(HTTPException) as raised:
+                self.submit_complaint(FakeUpload(content_type="text/plain"))
+
+        self.assertEqual(raised.exception.status_code, 400)
+        upload.assert_not_called()
+
+    def test_gridfs_service_uploads_filename_and_content_type_metadata(self):
+        bucket = MagicMock()
+        upload_stream = bucket.open_upload_stream.return_value.__enter__.return_value
+        upload_stream._id = self.image_id
+
+        with patch.object(gridfs_service, "complaint_images_bucket", bucket):
+            image_id = gridfs_service.upload_complaint_image(
+                b"image-bytes",
+                filename="complaint.png",
+                content_type="image/png",
+            )
+
+        self.assertEqual(image_id, self.image_id)
+        bucket.open_upload_stream.assert_called_once_with(
+            "complaint.png",
+            metadata={"content_type": "image/png"},
+        )
+        upload_stream.write.assert_called_once_with(b"image-bytes")
+
+    def test_gridfs_service_retrieves_bytes_and_metadata(self):
+        bucket = MagicMock()
+        download_stream = (
+            bucket.open_download_stream.return_value.__enter__.return_value
+        )
+        download_stream.filename = "complaint.png"
+        download_stream.metadata = {"content_type": "image/png"}
+        download_stream.read.return_value = b"image-bytes"
+
+        with patch.object(gridfs_service, "complaint_images_bucket", bucket):
+            image = gridfs_service.retrieve_complaint_image(self.image_id)
+
+        self.assertEqual(
+            image,
+            {
+                "content": b"image-bytes",
+                "filename": "complaint.png",
+                "content_type": "image/png",
+            },
+        )
+        bucket.open_download_stream.assert_called_once_with(self.image_id)
+
+    def test_gridfs_service_deletes_image(self):
+        bucket = Mock()
+        with patch.object(gridfs_service, "complaint_images_bucket", bucket):
+            gridfs_service.delete_complaint_image(self.image_id)
+
+        bucket.delete.assert_called_once_with(self.image_id)
+
+    def test_image_retrieval_returns_stored_content_type_for_owner(self):
+        self.collection.find_one.return_value = {"image_id": self.image_id}
+        image = {
+            "content": b"image-bytes",
+            "filename": "complaint.png",
+            "content_type": "image/png",
+        }
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "retrieve_complaint_image",
+                return_value=image,
+            ),
+        ):
+            response = complaint_routes.get_complaint_image(
+                str(self.complaint_id),
+                current_user={"_id": self.citizen_id},
+            )
+
+        self.assertEqual(response.body, b"image-bytes")
+        self.assertEqual(response.media_type, "image/png")
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        self.collection.find_one.assert_called_once_with(
+            {
+                "_id": self.complaint_id,
+                "citizen_id": self.citizen_id,
+            },
+            {"image_id": 1},
+        )
+
+    def test_image_retrieval_hides_complaints_owned_by_another_citizen(self):
+        self.collection.find_one.return_value = None
+
+        with patch.object(
+            complaint_routes,
+            "complaints_collection",
+            self.collection,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                complaint_routes.get_complaint_image(
+                    str(self.complaint_id),
+                    current_user={"_id": self.citizen_id},
+                )
+
+        self.assertEqual(raised.exception.status_code, 404)
+
+    def test_my_complaints_endpoint_returns_citizens_complaints_as_json(self):
+        created_at = datetime(2026, 12, 7, tzinfo=timezone.utc)
+        self.collection.find.return_value = [
+            {
+                "_id": self.complaint_id,
+                "description": "Broken streetlight",
+                "category": "Street lighting",
+                "location": {
+                    "address": "Main Street",
+                    "latitude": 12.5,
+                    "longitude": 77.6,
+                },
+                "status": "Pending",
+                "created_at": created_at,
+                "image_id": self.image_id,
+                "complaint_code": "CI000001",
+                "image_url": None,
+            }
+        ]
+        app.dependency_overrides[get_current_user] = lambda: {
+            "_id": self.citizen_id,
+            "role": "citizen",
+        }
+
+        try:
+            with patch.object(
+                complaint_routes,
+                "complaints_collection",
+                self.collection,
+            ):
+                status, body = asyncio.run(asgi_get("/api/complaints/mine"))
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            json.loads(body),
+            [
+                {
+                    "complaint_id": str(self.complaint_id),
+                    "description": "Broken streetlight",
+                    "category": "Street lighting",
+                    "address": "Main Street",
+                    "latitude": 12.5,
+                    "longitude": 77.6,
+                    "status": "Pending",
+                    "created_at": created_at.isoformat(),
+                    "complaint_code": "CI000001",
+                    "image_url": None,
+                    "image_id": str(self.image_id),
+                }
+            ],
+        )
+        self.collection.find.assert_called_once_with(
+            {"citizen_id": self.citizen_id},
+            {
+                "description": 1,
+                "category": 1,
+                "issue_type": 1,
+                "issueType": 1,
+                "location": 1,
+                "status": 1,
+                "created_at": 1,
+                "image_id": 1,
+                "image_url": 1,
+                "complaint_code": 1,
+            },
+        )
+
+    def test_my_complaints_endpoint_returns_empty_list_for_citizen(self):
+        self.collection.find.return_value = []
+        app.dependency_overrides[get_current_user] = lambda: {
+            "_id": self.citizen_id,
+            "role": "citizen",
+        }
+
+        try:
+            with patch.object(
+                complaint_routes,
+                "complaints_collection",
+                self.collection,
+            ):
+                status, body = asyncio.run(asgi_get("/api/complaints/mine"))
+        finally:
+            app.dependency_overrides.pop(get_current_user, None)
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), [])
+
+
+if __name__ == "__main__":
+    unittest.main()
