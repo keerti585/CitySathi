@@ -1,4 +1,3 @@
-
 import {
   BrowserRouter,
   Routes,
@@ -11,6 +10,7 @@ import Register from "./pages/Register";
 import VerifyOTP from "./pages/verifyotp";
 import ResetPassword from "./pages/ResetPassword";
 import ForgotPassword from "./pages/ForgotPassword";
+import LandingPage from "./pages/Landing";
 
 import Dashboard from "./pages/Dashboard";
 import Complaint from "./pages/Complaint";
@@ -18,6 +18,7 @@ import MyReports from "./pages/MyReports";
 import TrackComplaint from "./pages/TrackComplaint";
 import Notifications from "./pages/Notifications";
 import Profile from "./pages/Profile";
+import Emergency from "./pages/Emergency";
 
 import CitizenLayout from "./components/CitizenLayout";
 
@@ -27,7 +28,7 @@ function App() {
       <Routes>
 
         {/* Public landing page */}
-        <Route path="/" element={<Landing />} />
+        <Route path="/" element={<LandingPage />} />
 
         {/* Authentication routes */}
         <Route path="/login" element={<Login />} />
@@ -45,7 +46,6 @@ function App() {
           <Route path="/track-complaint" element={<TrackComplaint />} />
           <Route path="/notifications" element={<Notifications />} />
           <Route path="/profile" element={<Profile />} />
-
           <Route path="/emergency" element={<Emergency />} />
 
         </Route>

@@ -9,7 +9,6 @@ from app.routes.auth_routes import router as auth_router
 from app.routes.department_routes import router as department_router
 
 from app.ai.ai_routes import router as ai_router
-
 # Create the application
 app = FastAPI(title="CivicConnect API")
 
