@@ -1,17 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "./departmentsData";
 
-/* ------------------------------------------------------------------ */
-/* Shared in-memory store for complaints, officers and assignments.    */
-/*                                                                     */
-/* Every admin page reads from here, so an assignment or status change */
-/* made on one page shows up on all the others.                        */
-/*                                                                     */
-/* This is NOT a database. State lives in the browser tab's memory:    */
-/* it survives moving between admin pages but is lost when the page is */
-/* refreshed or closed. Replace the actions below with API calls when  */
-/* the FastAPI backend exists.                                         */
-/* ------------------------------------------------------------------ */
+/* Shared view state hydrated from the Administrator API. */
 
 /* Allowed status changes. Only the three values already used by the project. */
 export const STATUS_WORKFLOW = {
@@ -182,6 +172,25 @@ export function setOfficers(updater) {
     return copy;
   });
   commit({ ...raw, officers: base });
+}
+
+export function replaceComplaintData({ complaints, officers }) {
+  const assignments = {};
+  complaints.forEach((complaint) => {
+    if (complaint.assignedOfficerId) {
+      assignments[complaint.id] = complaint.assignedOfficerId;
+    }
+  });
+  commit({
+    complaints,
+    officers: officers.map((officer) => {
+      const copy = { ...officer };
+      delete copy.assignedIds;
+      return copy;
+    }),
+    assignments,
+    activity: [],
+  });
 }
 
 /* Current state outside React (used by tests and non-component code). */

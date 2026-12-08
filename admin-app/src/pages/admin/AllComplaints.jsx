@@ -9,6 +9,7 @@ import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
+  getComplaintType,
   TYPE_META,
   priorityClass,
   statusClass,
@@ -50,7 +51,7 @@ function AllComplaints() {
   const complaints = useComplaints();
   const urgentComplaints = useUrgentComplaints();
   const categoryOptions = useMemo(
-    () => [...new Set(complaints.map((complaint) => complaint.type).filter(Boolean))].sort(),
+    () => [...new Set(complaints.map(getComplaintType).filter(Boolean))].sort(),
     [complaints]
   );
 
@@ -62,11 +63,11 @@ function AllComplaints() {
       const matchesSearch =
         query === "" ||
         c.id.toLowerCase().includes(query) ||
-        c.type.toLowerCase().includes(query) ||
+        String(getComplaintType(c) || "").toLowerCase().includes(query) ||
         c.location.toLowerCase().includes(query);
       const matchesStatus = statusFilter === "All" || c.status === statusFilter;
       const matchesPriority = priorityFilter === "All" || c.priority === priorityFilter;
-      const matchesType = typeFilter === "All" || c.type === typeFilter;
+      const matchesType = typeFilter === "All" || getComplaintType(c) === typeFilter;
       return matchesSearch && matchesStatus && matchesPriority && matchesType;
     });
   }, [complaints, searchText, statusFilter, priorityFilter, typeFilter]);
@@ -300,10 +301,10 @@ function AllComplaints() {
                             <span className="ac-type">
                               <span
                                 className="ad-dot"
-                                style={{ background: TYPE_META[item.type]?.color || "#8a9a90" }}
+                                style={{ background: TYPE_META[getComplaintType(item)]?.color || "#8a9a90" }}
                                 aria-hidden="true"
                               />
-                              {item.type}
+                              {getComplaintType(item) || "Not provided"}
                             </span>
                           </td>
                           <td>{item.location}</td>

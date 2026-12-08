@@ -7,20 +7,28 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from pymongo.errors import PyMongoError
 
 from app.routes.admin_auth_routes import get_current_admin
+from app.services.complaint_assignment_service import (
+    reconcile_pending_complaints,
+    release_officer_complaints,
+)
 from app.services.otp_service import OTPServiceError
 from app.services.officer_service import (
     DuplicateOfficerEmailError,
     InactiveOfficerDepartmentError,
     InactiveOfficerRegionError,
     InvalidDepartmentIdError,
+    InvalidOfficerIdError,
     InvalidOfficerNameError,
     InvalidOfficerPhoneNumberError,
     InvalidOfficerRegionIdError,
     OfficerDepartmentNotFoundError,
+    OfficerAlreadyActiveForRegionError,
+    OfficerNotEligibleForActivationError,
     OfficerRegionNotFoundError,
     create_officer as save_officer,
     list_officers as find_officers,
     normalize_officer_name,
+    update_officer_status as save_officer_status,
 )
 
 logger = logging.getLogger(__name__)
@@ -75,6 +83,12 @@ class OfficerDirectoryResponse(BaseModel):
     region_name: str | None
     status: str
     created_at: datetime | None
+
+
+class OfficerStatusRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["active", "inactive"]
 
 
 def _database_unavailable(exc: PyMongoError) -> None:
@@ -162,5 +176,94 @@ def create_officer(
 def list_officers(admin: dict = Depends(get_current_admin)):
     try:
         return find_officers()
+    except PyMongoError as exc:
+        _database_unavailable(exc)
+
+
+@router.patch("/{officer_id}/status", response_model=OfficerDirectoryResponse)
+def update_officer_status(
+    officer_id: str,
+    body: OfficerStatusRequest,
+    admin: dict = Depends(get_current_admin),
+):
+    try:
+        updated = save_officer_status(officer_id, body.status)
+        if body.status == "active":
+            try:
+                reconcile_pending_complaints(
+                    department_id=updated.get("department_id"),
+                    region_id=updated.get("region_id"),
+                )
+            except PyMongoError as exc:
+                logger.exception(
+                    "Officer status saved but pending complaint reconciliation failed."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Officer status was saved, but pending complaint "
+                        "assignment could not be refreshed. Retry after service recovery."
+                    ),
+                ) from exc
+        else:
+            try:
+                release_officer_complaints(updated["_id"])
+            except PyMongoError as exc:
+                logger.exception(
+                    "Officer status saved but complaint release failed."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Officer was deactivated, but assigned complaints could "
+                        "not be released. Retry after service recovery."
+                    ),
+                ) from exc
+        directory = find_officers()
+        result = next(
+            (officer for officer in directory if officer["officer_id"] == updated["officer_id"]),
+            None,
+        )
+        if result is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Officer not found after the status update.",
+            )
+        return result
+    except InvalidOfficerIdError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except OfficerNotEligibleForActivationError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except OfficerAlreadyActiveForRegionError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
+    except InvalidDepartmentIdError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except InvalidOfficerRegionIdError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
+    except (OfficerDepartmentNotFoundError, OfficerRegionNotFoundError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=str(exc),
+        ) from exc
+    except (InactiveOfficerDepartmentError, InactiveOfficerRegionError) as exc:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     except PyMongoError as exc:
         _database_unavailable(exc)

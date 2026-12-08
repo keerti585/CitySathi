@@ -8,17 +8,14 @@ import {
   ClipboardList,
   Eye,
   Loader,
-  RefreshCw,
   Search,
   UserCheck,
   UserX,
-  X,
 } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
-import ModalShell from "../../components/ModalShell";
 import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
@@ -28,8 +25,6 @@ import {
 } from "../../data/complaintsData";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
 import {
-  changeStatus,
-  getAllowedNextStatuses,
   useComplaintStore,
 } from "../../data/complaintStore";
 import { getSettings } from "../../data/settingsStore";
@@ -88,124 +83,6 @@ function StatCard({ label, value, note, icon: Icon, tone }) {
   );
 }
 
-function ModalHead({ id, title, onClose, closeLabel }) {
-  return (
-    <div className="ad-modal-head">
-      <h2 id={id}>{title}</h2>
-      <button type="button" className="ad-icon-btn" onClick={onClose} aria-label={closeLabel}>
-        <X size={18} />
-      </button>
-    </div>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* Status modal                                                        */
-/* ------------------------------------------------------------------ */
-
-function StatusModal({ row, onSubmit, onClose }) {
-  const { complaint, officer } = row;
-  const options = getAllowedNextStatuses(complaint.status);
-  const needsOfficer = (status) => status === "In Progress" && !officer;
-  const usable = options.filter((status) => !needsOfficer(status));
-
-  const [next, setNext] = useState("");
-  const [error, setError] = useState("");
-
-  function handleSubmit(event) {
-    event.preventDefault();
-    if (!next) {
-      setError("Select the new status.");
-      return;
-    }
-    const result = onSubmit(next);
-    if (!result.ok) setError(result.error);
-  }
-
-  return (
-    <ModalShell labelledBy="ct-status-title" onClose={onClose} className="ct-modal" closeOnBackdrop={false}>
-      <ModalHead id="ct-status-title" title="Update Status" onClose={onClose} closeLabel="Close status form" />
-
-      <form onSubmit={handleSubmit} noValidate>
-        <dl className="ad-details">
-          <div>
-            <dt>Complaint</dt>
-            <dd>{complaint.id}</dd>
-          </div>
-          <div>
-            <dt>Current status</dt>
-            <dd>
-              <span className={statusClass(complaint.status)}>{complaint.status}</span>
-            </dd>
-          </div>
-          <div className="ct-dd-wide">
-            <dt>Assigned officer</dt>
-            <dd>{officer ? `${officer.name} (${officer.id})` : "Not assigned"}</dd>
-          </div>
-        </dl>
-
-        <div className="ct-field">
-          <label htmlFor="ct-new-status">
-            New status <span className="ct-required" aria-hidden="true">*</span>
-          </label>
-          <select
-            id="ct-new-status"
-            className="ct-input"
-            value={next}
-            onChange={(event) => {
-              setNext(event.target.value);
-              setError("");
-            }}
-            aria-required="true"
-            aria-invalid={error ? "true" : undefined}
-            aria-describedby={error ? "ct-status-error" : "ct-status-hint"}
-            data-autofocus
-          >
-            <option value="">Select a status</option>
-            {options.map((status) => (
-              <option key={status} value={status} disabled={needsOfficer(status)}>
-                {status === "Pending" && complaint.status === "Resolved" ? "Pending (reopen)" : status}
-                {needsOfficer(status) ? " (assign an officer first)" : ""}
-              </option>
-            ))}
-          </select>
-          {error ? (
-            <p className="ct-error" id="ct-status-error" role="alert">
-              {error}
-            </p>
-          ) : (
-            <p className="ct-hint" id="ct-status-hint">
-              Workflow: Pending â†’ In Progress â†’ Resolved. A resolved complaint can be reopened as Pending.
-            </p>
-          )}
-        </div>
-
-        {usable.length === 0 && (
-          <p className="ct-note ct-note-warn">
-            This complaint has no officer yet, so it cannot start work. Close this form and use Assign
-            Officer first.
-          </p>
-        )}
-        {next === "Resolved" && (
-          <p className="ct-note">
-            The complaint will be marked Resolved. Its officer stays on record, but it no longer counts
-            as open work for that officer.
-          </p>
-        )}
-
-        <div className="ad-modal-actions ct-actions">
-          <button type="button" className="ad-secondary-btn" onClick={onClose}>
-            Cancel
-          </button>
-          <button type="submit" className="ad-primary-btn" disabled={usable.length === 0}>
-            Update status
-          </button>
-        </div>
-      </form>
-    </ModalShell>
-  );
-}
-
 /* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
@@ -223,9 +100,6 @@ function ComplaintTracking() {
 
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(() => getSettings().dashboard.rowsPerPage);
-
-  // modal: null | { type: "assign" | "status", id: string }
-  const [modal, setModal] = useState(null);
 
   const resultsRef = useRef(null);
 
@@ -245,6 +119,8 @@ function ComplaintTracking() {
           title: complaintTitle(complaint),
           department: department === UNASSIGNED_DEPARTMENT ? "" : department,
           officer: officerId ? store.officersById.get(officerId) || null : null,
+          assignmentStatus: complaint.assignmentStatus || "pending_assignment",
+          assignmentReason: complaint.assignmentReason || "",
         };
       }),
     [store]
@@ -320,9 +196,6 @@ function ComplaintTracking() {
   const lastShown = startIndex + pageItems.length;
   const pageNumbers = getPageItems(currentPage, totalPages);
 
-  /* The modal always reads the latest row from the store. */
-  const modalRow = modal ? rows.find((row) => row.id === modal.id) : undefined;
-
   /* ---------- Effects ---------- */
 
   useEffect(() => {
@@ -365,15 +238,6 @@ function ComplaintTracking() {
       const rect = resultsRef.current.getBoundingClientRect();
       if (rect.top < 0) resultsRef.current.scrollIntoView({ block: "start" });
     }
-  }
-
-  function handleStatus(nextStatus) {
-    const result = changeStatus(modal.id, nextStatus);
-    if (result.ok) {
-      setNotice(`${modal.id} status changed from ${result.previousStatus} to ${result.status}.`);
-      setModal(null);
-    }
-    return result;
   }
 
   /* ---------------------------------------------------------------- */
@@ -451,8 +315,8 @@ function ComplaintTracking() {
               </button>
             </div>
             <p className="ct-demo-note">
-              Assignments and status changes are held in memory for this browser session and are not sent
-              to a server.
+              Assignment and status information is read from the backend. Officers update complaint
+              progress; this Administrator view is read-only.
             </p>
 
             <div className="ct-filters">
@@ -598,7 +462,15 @@ function ComplaintTracking() {
                                 DASH
                               )}
                             </td>
-                            <td className="ct-dept-cell">{row.department || DASH}</td>
+                            <td className="ct-dept-cell">
+                              {row.department || DASH}
+                              <span className="ct-sub">
+                                {row.assignmentStatus.replace(/_/g, " ")}
+                              </span>
+                              {row.assignmentReason && (
+                                <span className="ct-sub">{row.assignmentReason}</span>
+                              )}
+                            </td>
                             <td className="ct-officer-cell">
                               {officer ? (
                                 <>
@@ -632,14 +504,6 @@ function ComplaintTracking() {
                                   aria-label={`View details for ${row.id}`}
                                 >
                                   <Eye size={13} aria-hidden="true" /> View
-                                </button>
-                                <button
-                                  type="button"
-                                  className="ad-view-btn"
-                                  onClick={() => setModal({ type: "status", id: row.id })}
-                                  aria-label={`Update status for ${row.id}`}
-                                >
-                                  <RefreshCw size={13} aria-hidden="true" /> Status
                                 </button>
                               </div>
                             </td>
@@ -713,16 +577,6 @@ function ComplaintTracking() {
           </section>
         </main>
       </div>
-
-      {/* ---------------- Modals ---------------- */}
-      {modal && modal.type === "status" && modalRow && (
-        <StatusModal
-          key={`status-${modalRow.id}`}
-          row={modalRow}
-          onSubmit={handleStatus}
-          onClose={() => setModal(null)}
-        />
-      )}
 
       {selectedComplaint && (
         <ComplaintDetailsModal

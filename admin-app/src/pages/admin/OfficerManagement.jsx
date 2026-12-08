@@ -32,8 +32,13 @@ import {
 } from "../../data/complaintStore";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
 import { getDepartments } from "../../services/adminDepartmentService";
-import { createOfficer, getOfficers } from "../../services/adminOfficerService";
+import {
+  createOfficer,
+  getOfficers,
+  updateOfficerStatus,
+} from "../../services/adminOfficerService";
 import { getRegions } from "../../services/adminRegionService";
+import { useRefreshAdminComplaintData } from "../../components/adminComplaintDataContext";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -659,6 +664,10 @@ function OfficerCreationResultModal({
         Share these credentials securely. The setup code is shown only in this
         view and will not be available after you close it.
       </p>
+      <p className="om-created-note">
+        The Officer can set a password at{" "}
+        <a href="/officer/setup">the Officer setup page</a>.
+      </p>
       {directoryRefreshError && (
         <p className="om-form-alert" role="alert">
           {directoryRefreshError}
@@ -736,7 +745,7 @@ function OfficerDetailsModal({
       ? "Deactivate"
       : officer.status === "Inactive"
       ? "Activate"
-      : "Status unavailable";
+    : "Awaiting setup";
 
   return (
     <ModalShell labelledBy="om-details-title" onClose={onClose} className="om-modal-wide">
@@ -841,6 +850,12 @@ function OfficerDetailsModal({
           type="button"
           className={`ad-secondary-btn ${isActive ? "om-btn-warn" : ""}`}
           onClick={onToggleStatus}
+          disabled={officer.status === "Pending setup"}
+          title={
+            officer.status === "Pending setup"
+              ? "The Officer must complete account setup first."
+              : undefined
+          }
         >
           {statusAction}
         </button>
@@ -856,7 +871,7 @@ function OfficerDetailsModal({
 /* Deactivate confirmation modal                                       */
 /* ------------------------------------------------------------------ */
 
-function DeactivateModal({ officer, onCancel, onConfirm }) {
+function DeactivateModal({ officer, onCancel, onConfirm, isSaving }) {
   const count = officer.assignedIds.length;
   return (
     <ModalShell labelledBy="om-confirm-title" onClose={onCancel}>
@@ -875,16 +890,27 @@ function DeactivateModal({ officer, onCancel, onConfirm }) {
       <p className="om-confirm-text">
         <strong>{officer.name}</strong> ({officer.id}) will be marked inactive.
         {count > 0
-          ? ` They currently have ${count} assigned complaints. Those assignments will remain until changed in Assignment & Tracking.`
+          ? ` Their ${count} assigned complaints will return to automatic assignment until an active Officer is available.`
           : " They have no assigned complaints."}
       </p>
 
       <div className="ad-modal-actions">
-        <button type="button" className="ad-secondary-btn" onClick={onCancel} data-autofocus>
+        <button
+          type="button"
+          className="ad-secondary-btn"
+          onClick={onCancel}
+          disabled={isSaving}
+          data-autofocus
+        >
           Cancel
         </button>
-        <button type="button" className="om-danger-btn" onClick={onConfirm}>
-          Deactivate
+        <button
+          type="button"
+          className="om-danger-btn"
+          onClick={onConfirm}
+          disabled={isSaving}
+        >
+          {isSaving ? "Deactivating..." : "Deactivate"}
         </button>
       </div>
     </ModalShell>
@@ -911,12 +937,14 @@ function OfficerManagement() {
   const [creationError, setCreationError] = useState("");
   const [creationRefreshError, setCreationRefreshError] = useState("");
   const [createdOfficer, setCreatedOfficer] = useState(null);
+  const [statusUpdatingId, setStatusUpdatingId] = useState(null);
 
   // Keep the complaint store synchronized from the database-backed directory.
   const officers = useOfficers();
   const complaints = useComplaints();
   const setOfficers = setSharedOfficers;
   const urgentComplaints = useUrgentComplaints();
+  const refreshAdminData = useRefreshAdminComplaintData();
 
   const [searchText, setSearchText] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
@@ -1208,13 +1236,45 @@ function OfficerManagement() {
     showUnavailable("Officer detail updates");
   }
 
+  async function saveOfficerStatus(officer, status) {
+    setStatusUpdatingId(officer.id);
+    setOfficerLoadError("");
+    try {
+      await updateOfficerStatus(officer.id, status);
+      await Promise.all([loadOfficers(), refreshAdminData()]);
+      setNotice(
+        `${officer.name} is now ${status === "active" ? "active" : "inactive"}.`
+      );
+      setModal(null);
+    } catch (error) {
+      setOfficerLoadError(
+        error instanceof Error
+          ? error.message
+          : "Unable to update Officer status. Please try again."
+      );
+    } finally {
+      setStatusUpdatingId(null);
+    }
+  }
+
   function handleToggleStatus(officer) {
-    showUnavailable(`Status changes for ${officer.name}`);
+    if (officer.status === "Pending setup") {
+      setNotice("The Officer must complete account setup before activation.");
+      return;
+    }
+    if (officer.status === "Active") {
+      setModal({ type: "deactivate", officerId: officer.id });
+      return;
+    }
+    if (officer.status === "Inactive") {
+      void saveOfficerStatus(officer, "active");
+    }
   }
 
   function handleConfirmDeactivate() {
-    showUnavailable("Officer status changes");
-    setModal(null);
+    if (activeOfficer) {
+      void saveOfficerStatus(activeOfficer, "inactive");
+    }
   }
 
   const statCards = [
@@ -1444,7 +1504,7 @@ function OfficerManagement() {
                       ? "Deactivate"
                       : officer.status === "Inactive"
                       ? "Activate"
-                      : "Status unavailable";
+                        : "Awaiting setup";
                   return (
                     <li key={officer.id}>
                       <article
@@ -1512,10 +1572,21 @@ function OfficerManagement() {
                             type="button"
                             className={`ad-view-btn ${isActive ? "om-btn-warn" : ""}`}
                             onClick={() => handleToggleStatus(officer)}
+                            disabled={
+                              officer.status === "Pending setup" ||
+                              statusUpdatingId === officer.id
+                            }
                             aria-label={`${statusAction} for ${officer.name}`}
-                            title="Status changes are not connected to the backend."
+                            title={
+                              officer.status === "Pending setup"
+                                ? "The Officer must complete account setup first."
+                                : "Update the Officer's authenticated status."
+                            }
                           >
-                            <Power size={13} aria-hidden="true" /> {statusAction}
+                            <Power size={13} aria-hidden="true" />{" "}
+                            {statusUpdatingId === officer.id
+                              ? "Updating..."
+                              : statusAction}
                           </button>
                         </div>
                       </article>
@@ -1589,6 +1660,7 @@ function OfficerManagement() {
           officer={activeOfficer}
           onCancel={() => setModal(null)}
           onConfirm={handleConfirmDeactivate}
+          isSaving={statusUpdatingId === activeOfficer.id}
         />
       )}
 

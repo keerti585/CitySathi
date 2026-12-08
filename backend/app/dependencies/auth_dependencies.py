@@ -95,3 +95,46 @@ def require_role(required_role: str) -> Callable:
         return current_user
 
     return role_dependency
+
+
+def get_current_officer(
+    current_user: dict = Depends(require_role("officer")),
+) -> dict:
+    if (
+        current_user.get("is_active") is False
+        or str(current_user.get("status", "")).casefold() == "inactive"
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="This Officer account is inactive.",
+        )
+
+    officer_id = current_user.get("officer_id")
+    email = current_user.get("email")
+    if not isinstance(officer_id, str) or not isinstance(email, str):
+        raise HTTPException(
+            status_code=403,
+            detail="The authenticated account is not linked to an Officer profile.",
+        )
+
+    try:
+        officer = database["officers"].find_one(
+            {
+                "officer_id": officer_id,
+                "email": email.casefold(),
+                "status": "active",
+            }
+        )
+    except PyMongoError as exc:
+        logger.exception("MongoDB Officer profile lookup failed.")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to validate Officer access. Please try again.",
+        ) from exc
+
+    if officer is None:
+        raise HTTPException(
+            status_code=403,
+            detail="The authenticated Officer profile is not active.",
+        )
+    return officer

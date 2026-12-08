@@ -7,8 +7,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo.errors import PyMongoError
 
 from app.routes.admin_auth_routes import get_current_admin
+from app.services.complaint_assignment_service import reconcile_pending_complaints
 from app.services.admin_region_service import (
     DuplicateRegionNameError,
+    InvalidRegionBoundaryError,
     InvalidRegionIdError,
     InvalidRegionNameError,
     RegionNotFoundError,
@@ -29,6 +31,9 @@ class RegionDetails(BaseModel):
 
     region_name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=500)
+    city_name: str | None = Field(default=None, max_length=100)
+    district_name: str | None = Field(default=None, max_length=100)
+    boundary_geojson: dict | None = None
 
     @field_validator("region_name")
     @classmethod
@@ -43,6 +48,14 @@ class RegionDetails(BaseModel):
         normalized = value.strip()
         return normalized or None
 
+    @field_validator("city_name", "district_name")
+    @classmethod
+    def normalize_scope_name(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        normalized = " ".join(value.split())
+        return normalized or None
+
 
 class RegionStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -54,6 +67,9 @@ class RegionResponse(BaseModel):
     region_id: str
     region_name: str
     description: str | None
+    city_name: str | None = None
+    district_name: str | None = None
+    boundary_geojson: dict | None = None
     status: Literal["active", "inactive"]
     created_at: datetime
     updated_at: datetime
@@ -88,6 +104,11 @@ def _raise_region_error(exc: Exception) -> None:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+    if isinstance(exc, InvalidRegionBoundaryError):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(exc),
+        ) from exc
     raise exc
 
 
@@ -101,9 +122,31 @@ def create_region(
     admin: dict = Depends(get_current_admin),
 ):
     try:
-        return save_region(body.region_name, body.description)
+        region = save_region(
+            body.region_name,
+            body.description,
+            body.city_name,
+            body.district_name,
+            body.boundary_geojson,
+        )
+        if body.boundary_geojson is not None:
+            try:
+                reconcile_pending_complaints()
+            except PyMongoError as exc:
+                logger.exception(
+                    "Region saved but pending complaint reconciliation failed."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Region was saved, but pending complaint assignment "
+                        "could not be refreshed. Retry after service recovery."
+                    ),
+                ) from exc
+        return region
     except (
         InvalidRegionIdError,
+        InvalidRegionBoundaryError,
         InvalidRegionNameError,
         RegionNotFoundError,
         DuplicateRegionNameError,
@@ -146,13 +189,35 @@ def update_region(
     admin: dict = Depends(get_current_admin),
 ):
     try:
-        return save_region_details(
+        updates = {
+            field: getattr(body, field)
+            for field in ("city_name", "district_name", "boundary_geojson")
+            if field in body.model_fields_set
+        }
+        region = save_region_details(
             region_id,
             body.region_name,
             body.description,
+            **updates,
         )
+        if "boundary_geojson" in body.model_fields_set:
+            try:
+                reconcile_pending_complaints()
+            except PyMongoError as exc:
+                logger.exception(
+                    "Region saved but pending complaint reconciliation failed."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Region was saved, but pending complaint assignment "
+                        "could not be refreshed. Retry after service recovery."
+                    ),
+                ) from exc
+        return region
     except (
         InvalidRegionIdError,
+        InvalidRegionBoundaryError,
         InvalidRegionNameError,
         RegionNotFoundError,
         DuplicateRegionNameError,
@@ -169,7 +234,22 @@ def update_region_status(
     admin: dict = Depends(get_current_admin),
 ):
     try:
-        return save_region_status(region_id, body.status)
+        region = save_region_status(region_id, body.status)
+        if body.status == "active":
+            try:
+                reconcile_pending_complaints()
+            except PyMongoError as exc:
+                logger.exception(
+                    "Region status saved but pending complaint reconciliation failed."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Region status was saved, but pending complaint "
+                        "assignment could not be refreshed. Retry after service recovery."
+                    ),
+                ) from exc
+        return region
     except (
         InvalidRegionIdError,
         RegionNotFoundError,

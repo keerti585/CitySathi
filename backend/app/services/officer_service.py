@@ -8,6 +8,11 @@ from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db.mongodb import database
+from app.services.auth_service import (
+    ensure_user_indexes,
+    password_hash,
+    users_collection,
+)
 from app.services.otp_service import (
     generate_otp,
     hash_otp,
@@ -69,6 +74,10 @@ class DuplicateOfficerEmailError(ValueError):
     pass
 
 
+class InvalidOfficerIdError(ValueError):
+    pass
+
+
 class InvalidOfficerSetupCredentialsError(ValueError):
     pass
 
@@ -86,6 +95,14 @@ class OfficerSetupAttemptsExceededError(ValueError):
 
 
 class OfficerNotEligibleForSetupError(ValueError):
+    pass
+
+
+class OfficerAlreadyActiveForRegionError(ValueError):
+    pass
+
+
+class OfficerNotEligibleForActivationError(ValueError):
     pass
 
 
@@ -148,7 +165,10 @@ def _validate_department(department_id: str) -> str:
     )
     if department is None:
         raise OfficerDepartmentNotFoundError("Department not found.")
-    if department.get("status") != "active":
+    if (
+        str(department.get("status", "")).casefold() != "active"
+        and department.get("is_active") is not True
+    ) or department.get("is_active") is False:
         raise InactiveOfficerDepartmentError(
             "Officers can only be assigned to active departments."
         )
@@ -361,6 +381,250 @@ def _validate_setup_state(officer: dict, now: datetime) -> None:
         raise OfficerSetupAttemptsExceededError(
             "Maximum setup-code attempts exceeded."
         )
+
+
+def _ensure_no_active_officer_for_region(
+    department_id: str,
+    region_id: str,
+    exclude_officer_id: str | None = None,
+) -> None:
+    try:
+        officers_collection.create_index(
+            [("department_id", ASCENDING), ("region_id", ASCENDING)],
+            unique=True,
+            partialFilterExpression={"status": "active"},
+            name="one_active_officer_per_department_region",
+        )
+    except DuplicateKeyError as exc:
+        raise OfficerAlreadyActiveForRegionError(
+            "The Officer directory contains multiple active Officers for this department and region."
+        ) from exc
+
+    query = {
+        "department_id": department_id,
+        "region_id": region_id,
+        "status": "active",
+    }
+    if exclude_officer_id:
+        query["officer_id"] = {"$ne": exclude_officer_id}
+    if officers_collection.find_one(query, {"_id": 1}):
+        raise OfficerAlreadyActiveForRegionError(
+            "An active officer is already configured for this department and region."
+        )
+
+
+def complete_officer_setup(officer_id: str, password: str) -> dict:
+    normalized_id = officer_id.strip().upper()
+    if not OFFICER_ID_PATTERN.fullmatch(normalized_id):
+        raise OfficerNotEligibleForSetupError("Officer is not eligible for setup.")
+
+    officer = officers_collection.find_one({"officer_id": normalized_id})
+    if (
+        officer is None
+        or officer.get("setup_code_used") is not True
+        or not isinstance(officer.get("password_hash"), (str, type(None)))
+    ):
+        raise OfficerNotEligibleForSetupError("Officer is not eligible for setup.")
+
+    email = officer.get("email")
+    if not isinstance(email, str):
+        raise OfficerNotEligibleForSetupError("Officer is not eligible for setup.")
+
+    existing_user = users_collection.find_one({"email": email.casefold()})
+    if existing_user is not None:
+        if (
+            existing_user.get("role") != "officer"
+            or existing_user.get("officer_id") != normalized_id
+        ):
+            raise DuplicateOfficerEmailError(
+                "This email address is already associated with another account."
+            )
+        if (
+            existing_user.get("status") == "active"
+            and officer.get("status") == "active"
+        ):
+            raise OfficerNotEligibleForSetupError(
+                "Officer setup has already been completed."
+            )
+    elif officer.get("status") != "pending_setup":
+        raise OfficerNotEligibleForSetupError("Officer is not eligible for setup.")
+
+    if officer.get("status") == "pending_setup":
+        _validate_department(officer["department_id"])
+        _validate_region(officer["region_id"])
+        _ensure_no_active_officer_for_region(
+            officer["department_id"],
+            officer["region_id"],
+            normalized_id,
+        )
+
+    now = datetime.now(timezone.utc)
+    if existing_user is None:
+        ensure_user_indexes()
+        department = departments_collection.find_one(
+            {"department_id": officer["department_id"]}
+        )
+        region = regions_collection.find_one(
+            {"region_id": officer["region_id"]}
+        )
+        user = {
+            "name": officer["name"],
+            "email": email.casefold(),
+            "phone": officer.get("phone_number"),
+            "password_hash": password_hash.hash(password),
+            "role": "officer",
+            "officer_id": normalized_id,
+            "department_id": officer["department_id"],
+            "department": (department or {}).get("department_name"),
+            "region_id": officer["region_id"],
+            "region": (region or {}).get("region_name"),
+            "status": "pending_setup",
+            "is_active": False,
+            "created_at": now,
+        }
+        try:
+            user_result = users_collection.insert_one(user)
+        except DuplicateKeyError as exc:
+            raise DuplicateOfficerEmailError(
+                "This email address is already associated with another account."
+            ) from exc
+        user_id = user_result.inserted_id
+
+        try:
+            updated_officer = officers_collection.update_one(
+                {
+                    "_id": officer["_id"],
+                    "officer_id": normalized_id,
+                    "status": "pending_setup",
+                    "setup_code_used": True,
+                    "password_hash": None,
+                },
+                {
+                    "$set": {
+                        "password_hash": user["password_hash"],
+                        "password_set_at": now,
+                        "status": "active",
+                        "updated_at": now,
+                    }
+                },
+            )
+        except DuplicateKeyError as exc:
+            users_collection.delete_one({"_id": user_id})
+            raise OfficerAlreadyActiveForRegionError(
+                "An active Officer is already configured for this department and region."
+            ) from exc
+        if updated_officer.matched_count != 1:
+            users_collection.delete_one({"_id": user_id})
+            raise OfficerNotEligibleForSetupError(
+                "Officer setup state changed. Verify the setup credentials again."
+            )
+    else:
+        if officer.get("status") != "active" or not officer.get("password_hash"):
+            raise OfficerNotEligibleForSetupError(
+                "Officer setup could not be completed. Contact the Administrator."
+            )
+
+    user_update = users_collection.update_one(
+        {
+            "email": email.casefold(),
+            "role": "officer",
+            "officer_id": normalized_id,
+        },
+        {
+            "$set": {
+                "status": "active",
+                "is_active": True,
+                "updated_at": now,
+            }
+        },
+    )
+    if user_update.matched_count != 1:
+        raise PyMongoError("Officer account activation could not be completed.")
+
+    completed = officers_collection.find_one({"officer_id": normalized_id})
+    return {
+        "officer_id": normalized_id,
+        "name": completed.get("name"),
+        "email": email,
+        "department_id": completed.get("department_id"),
+        "region_id": completed.get("region_id"),
+        "status": "active",
+    }
+
+
+def update_officer_status(officer_id: str, next_status: str) -> dict:
+    normalized_id = officer_id.strip().upper()
+    if not OFFICER_ID_PATTERN.fullmatch(normalized_id):
+        raise InvalidOfficerIdError("Officer ID format is invalid.")
+    if next_status not in {"active", "inactive"}:
+        raise ValueError("Officer status must be active or inactive.")
+
+    officer = officers_collection.find_one({"officer_id": normalized_id})
+    if officer is None:
+        raise OfficerNotEligibleForActivationError("Officer not found.")
+    if officer.get("status") == "pending_setup":
+        raise OfficerNotEligibleForActivationError(
+            "Officer must complete account setup before status can be changed."
+        )
+
+    user = users_collection.find_one(
+        {"role": "officer", "officer_id": normalized_id}
+    )
+    if user is None:
+        raise OfficerNotEligibleForActivationError(
+            "Officer has no authenticated account."
+        )
+    if next_status == "active":
+        if not officer.get("password_hash") or not user.get("password_hash"):
+            raise OfficerNotEligibleForActivationError(
+                "Officer must complete account setup before activation."
+            )
+        _validate_department(officer["department_id"])
+        _validate_region(officer["region_id"])
+        _ensure_no_active_officer_for_region(
+            officer["department_id"],
+            officer["region_id"],
+            normalized_id,
+        )
+
+    now = datetime.now(timezone.utc)
+    try:
+        result = officers_collection.update_one(
+            {"_id": officer["_id"], "status": officer.get("status")},
+            {"$set": {"status": next_status, "updated_at": now}},
+        )
+    except DuplicateKeyError as exc:
+        raise OfficerAlreadyActiveForRegionError(
+            "An active Officer is already configured for this department and region."
+        ) from exc
+    if result.matched_count != 1:
+        raise OfficerNotEligibleForActivationError(
+            "Officer status changed concurrently. Refresh the directory and retry."
+        )
+
+    user_update = users_collection.update_one(
+        {"_id": user["_id"], "role": "officer", "officer_id": normalized_id},
+        {
+            "$set": {
+                "status": next_status,
+                "is_active": next_status == "active",
+                "updated_at": now,
+            }
+        },
+    )
+    if user_update.matched_count != 1:
+        logger.error(
+            "Officer profile status updated but linked account sync failed: %s",
+            normalized_id,
+        )
+        raise PyMongoError("Officer account status could not be synchronized.")
+
+    return {
+        **officer,
+        "officer_id": normalized_id,
+        "status": next_status,
+        "updated_at": now,
+    }
 
 
 def verify_officer_setup_code(officer_id: str, setup_code: str) -> str:

@@ -14,6 +14,29 @@ function ReviewComplaint() {
   const [error, setError] = useState("");
   const submittingRef = useRef(false);
 
+  const prediction = draft?.aiPrediction;
+  const category =
+    prediction?.success === true && typeof prediction.category === "string"
+      ? prediction.category.trim()
+      : "";
+  const detectedIssue =
+    prediction?.success === true && typeof prediction.detected_issue === "string"
+      ? prediction.detected_issue.trim()
+      : "";
+  const confidence =
+    prediction?.success === true &&
+    typeof prediction.confidence === "number" &&
+    Number.isFinite(prediction.confidence) &&
+    prediction.confidence >= 0 &&
+    prediction.confidence <= 1
+      ? prediction.confidence
+      : null;
+  const hasPrediction = Boolean(category && detectedIssue && confidence !== null);
+  const analysisMessage =
+    typeof prediction?.message === "string" && prediction.message.trim()
+      ? prediction.message
+      : "Prediction completed successfully.";
+
   if (!draft?.photo) {
     return <Navigate to="/complaint" replace />;
   }
@@ -60,6 +83,12 @@ function ReviewComplaint() {
     formData.append("description", (draft.description || "").trim());
     formData.append("address", draft.location.trim());
     formData.append("image", draft.photo);
+    if (hasPrediction) {
+      formData.append("category", category);
+      formData.append("detected_issue", detectedIssue);
+      formData.append("confidence", String(confidence));
+      formData.append("ai_analysis", JSON.stringify(prediction));
+    }
 
     const latitude = selectedLocation?.latitude;
     const longitude = selectedLocation?.longitude;
@@ -140,7 +169,11 @@ function ReviewComplaint() {
 
           <div className="review-content-grid">
             <div className="review-photo">
-              <img src={draft.photoPreview} alt="Selected complaint" />
+              {draft.photoPreview ? (
+                <img src={draft.photoPreview} alt="Selected complaint" />
+              ) : (
+                <p>Photo preview is unavailable.</p>
+              )}
               <p>{draft.photo.name}</p>
             </div>
 
@@ -148,8 +181,12 @@ function ReviewComplaint() {
               <div>
                 <dt>Issue category</dt>
                 <dd>
-                  Not provided
-                  <small>The current complaint form does not collect a category.</small>
+                  {category || "Not provided"}
+                  <small>
+                    {hasPrediction
+                      ? "Category predicted from the uploaded image."
+                      : "No valid AI category is available for this image."}
+                  </small>
                 </dd>
               </div>
               <div>
@@ -195,24 +232,32 @@ function ReviewComplaint() {
         <section className="review-ai-section" aria-labelledby="review-ai-title">
           <h2 id="review-ai-title">AI analysis</h2>
           <p>
-            AI analysis is not available yet. No predictions have been generated.
+            {hasPrediction
+              ? "The AI prediction for the uploaded image is ready for review."
+              : "AI analysis is not available yet. No valid prediction was generated."}
           </p>
           <dl className="review-ai-fields">
             <div>
               <dt>AI-detected category</dt>
-              <dd>Not available yet</dd>
+              <dd>{category || "Not available"}</dd>
             </div>
             <div>
-              <dt>Suggested description</dt>
-              <dd>Not available yet</dd>
+              <dt>Detected issue</dt>
+              <dd>{detectedIssue || "Not available"}</dd>
             </div>
             <div>
-              <dt>Urgency</dt>
-              <dd>Not available yet</dd>
+              <dt>Confidence</dt>
+              <dd>
+                {confidence === null
+                  ? "Not available"
+                  : `${(confidence * 100).toFixed(2)}%`}
+              </dd>
             </div>
             <div>
-              <dt>Recommended department</dt>
-              <dd>Not available yet</dd>
+              <dt>AI analysis response</dt>
+              <dd>
+                {hasPrediction ? analysisMessage : "Not available"}
+              </dd>
             </div>
           </dl>
         </section>

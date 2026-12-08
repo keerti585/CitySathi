@@ -7,7 +7,6 @@ import {
   ClipboardList,
   Flag,
   Search,
-  Sparkles,
   UserCheck,
   Users,
   X,
@@ -17,7 +16,6 @@ import AdminHeader from "../../components/AdminHeader";
 import ModalShell from "../../components/ModalShell";
 import { useComplaintStore } from "../../data/complaintStore";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../../data/complaintsData";
-import { PRIORITY_RANK, buildWorkloads, recommend } from "../../utils/assignmentEngine";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -31,20 +29,12 @@ const ASSIGNMENT_FILTERS = [
   { value: "unassigned", label: "Unassigned" },
   { value: "needs-reassignment", label: "Needs reassignment" },
   { value: "assigned", label: "Assigned to an active officer" },
-  { value: "ready", label: "Recommendation ready" },
 ];
 
-/* Complaints that need attention come first, then High priority, then newest. */
-const STATE_ORDER = { unassigned: 0, "needs-reassignment": 1, assigned: 2, resolved: 3 };
+const STATE_ORDER = { unassigned: 0, "needs-reassignment": 1, assigned: 2 };
 
 function complaintNumber(id) {
   return Number(String(id).replace(/\D/g, "")) || 0;
-}
-
-function getInitials(name) {
-  const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  return `${parts[0][0]}${parts.length > 1 ? parts[parts.length - 1][0] : ""}`.toUpperCase();
 }
 
 function getPageItems(current, total) {
@@ -60,10 +50,14 @@ function getPageItems(current, total) {
 }
 
 function recommendationChip(rec) {
-  if (rec.status === "ready") return { label: "Ready", className: "ai-chip ai-chip-ready" };
-  if (rec.status === "keep") return { label: "Balanced", className: "ai-chip ai-chip-ok" };
-  if (rec.status === "none") return { label: "No officer", className: "ai-chip ai-chip-none" };
-  return { label: "Closed", className: "ai-chip ai-chip-muted" };
+  if (rec.state === "assigned") return { label: "Assigned", className: "ai-chip ai-chip-ok" };
+  if (rec.state === "needs-reassignment") {
+    return { label: "Officer needs review", className: "ai-chip ai-chip-none" };
+  }
+  if (rec.assignmentStatus === "pending_region_verification") {
+    return { label: "Region verification pending", className: "ai-chip ai-chip-none" };
+  }
+  return { label: "Assignment pending", className: "ai-chip ai-chip-muted" };
 }
 
 function matchesAssignmentFilter(rec, filter) {
@@ -76,11 +70,36 @@ function matchesAssignmentFilter(rec, filter) {
       return rec.state === "needs-reassignment";
     case "assigned":
       return rec.state === "assigned";
-    case "ready":
-      return rec.status === "ready";
     default:
       return true;
   }
+}
+
+function getAssignmentRecord(complaint, snapshot) {
+  const officer = complaint.assignedOfficerId
+    ? snapshot.officersById.get(complaint.assignedOfficerId) || null
+    : null;
+  const assignmentStatus = complaint.assignmentStatus || "pending_assignment";
+  const state =
+    assignmentStatus === "assigned"
+      ? officer?.status === "Active"
+        ? "assigned"
+        : "needs-reassignment"
+      : "unassigned";
+  return {
+    state,
+    assignmentStatus,
+    department: complaint.department || "Unassigned",
+    officer,
+    officerId: complaint.assignedOfficerId || "",
+    problem: complaint.assignmentReason || "",
+    reasons: [
+      complaint.assignmentReason ||
+        (state === "assigned"
+          ? "Automatically assigned using the complaint's category and verified region."
+          : "The complaint remains saved and unassigned until its prerequisites are verified."),
+    ],
+  };
 }
 
 /* ------------------------------------------------------------------ */
@@ -112,18 +131,16 @@ function OfficerCell({ rec }) {
 function RecommendationModal({ row, onClose }) {
   const { complaint, rec } = row;
 
-  const suggested = rec.recommended;
-
   return (
     <ModalShell labelledBy="ai-modal-title" onClose={onClose} className="ai-modal-wide">
       <div className="ad-modal-head">
-        <h2 id="ai-modal-title">Assignment review: {complaint.id}</h2>
+        <h2 id="ai-modal-title">Assignment details: {complaint.id}</h2>
         <button
           type="button"
           className="ad-icon-btn"
           onClick={onClose}
           aria-label="Close assignment review"
-          data-autofocus={rec.status === "ready" ? undefined : "true"}
+          data-autofocus
         >
           <X size={18} />
         </button>
@@ -159,56 +176,25 @@ function RecommendationModal({ row, onClose }) {
           <dd>{complaint.reportedOn}</dd>
         </div>
         <div className="ad-details-wide">
-          <dt>Description</dt>
-          <dd>{complaint.description}</dd>
+          <dt>Assignment status</dt>
+          <dd>
+            {rec.assignmentStatus.replace(/_/g, " ")}
+          </dd>
+        </div>
+        <div>
+          <dt>Assigned officer</dt>
+          <dd>{rec.officer ? `${rec.officer.name} (${rec.officerId})` : "Not assigned"}</dd>
         </div>
         <div className="ad-details-wide">
-          <dt>Current officer</dt>
-          <dd>
-            {rec.state === "unassigned" && "Nobody is assigned yet."}
-            {rec.state !== "unassigned" &&
-              `${rec.officer ? rec.officer.name : "Unknown officer"} (${rec.officerId})`}
-            {rec.problem && <span className="ai-problem"> {rec.problem}</span>}
-          </dd>
+          <dt>Assignment information</dt>
+          <dd>{rec.problem || rec.reasons[0]}</dd>
         </div>
       </dl>
 
-      <section className={`ai-panel ai-panel-${rec.status}`} aria-labelledby="ai-rec-title">
+      <section className={`ai-panel ai-panel-${rec.state}`} aria-labelledby="ai-rec-title">
         <h3 id="ai-rec-title">
-          <Sparkles size={14} aria-hidden="true" /> {rec.headline}
+          Automatic assignment
         </h3>
-
-        {rec.status === "ready" && suggested && (
-          <div className="ai-suggested">
-            <span className="ai-avatar" aria-hidden="true">
-              {getInitials(suggested.officer.name)}
-            </span>
-            <div className="ai-suggested-name">
-              <strong>{suggested.officer.name}</strong>
-              <span className="ai-muted">
-                {suggested.officer.id} Â· {suggested.officer.department}
-              </span>
-            </div>
-            <dl className="ai-workload">
-              <div>
-                <dt>Open now</dt>
-                <dd>{suggested.load.open}</dd>
-              </div>
-              <div>
-                <dt>After</dt>
-                <dd>{suggested.load.open + 1}</dd>
-              </div>
-              <div>
-                <dt>In progress</dt>
-                <dd>{suggested.load.inProgress}</dd>
-              </div>
-              <div>
-                <dt>High priority</dt>
-                <dd>{suggested.load.high}</dd>
-              </div>
-            </dl>
-          </div>
-        )}
 
         <ul className="ai-reasons">
           {rec.reasons.map((reason) => (
@@ -218,45 +204,10 @@ function RecommendationModal({ row, onClose }) {
 
       </section>
 
-      {rec.eligible.length > 0 && (
-        <div className="ai-compare-wrap">
-          <table className="ai-compare">
-            <caption>Eligible officers in {rec.department}, ranked by open workload</caption>
-            <thead>
-              <tr>
-                <th scope="col">Officer</th>
-                <th scope="col">Open</th>
-                <th scope="col">Pending</th>
-                <th scope="col">In progress</th>
-                <th scope="col">High priority</th>
-                <th scope="col">Note</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rec.eligible.map((candidate) => (
-                <tr key={candidate.officer.id}>
-                  <th scope="row">
-                    {candidate.officer.name}
-                    <span className="ai-muted"> {candidate.officer.id}</span>
-                  </th>
-                  <td>{candidate.load.open}</td>
-                  <td>{candidate.load.pending}</td>
-                  <td>{candidate.load.inProgress}</td>
-                  <td>{candidate.load.high}</td>
-                  <td>
-                    {candidate.isCurrent && <span className="ai-tag">Current</span>}
-                    {suggested && candidate.officer.id === suggested.officer.id && (
-                      <span className="ai-tag ai-tag-gold">Recommended</span>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      )}
-
-      <p className="ai-footnote">Automatic routing monitor. Complaints with no matching active officer remain unassigned.</p>
+      <p className="ai-footnote">
+        This view reflects persisted assignment data from the backend. No estimated
+        officer recommendations are applied here.
+      </p>
 
       <div className="ad-modal-actions">
         <button type="button" className="ad-primary-btn" onClick={onClose}>
@@ -285,16 +236,17 @@ function AIAssignments() {
   const [assignmentFilter, setAssignmentFilter] = useState("All");
   const [page, setPage] = useState(1);
 
-  /* ---------- Rows: every complaint with its live recommendation ---------- */
+  /* ---------- Rows reflect persisted backend assignments ---------- */
 
   const rows = useMemo(() => {
-    const workloads = buildWorkloads(snapshot);
     return snapshot.complaints
-      .map((complaint) => ({ complaint, rec: recommend(complaint, snapshot, workloads) }))
+      .map((complaint) => ({
+        complaint,
+        rec: getAssignmentRecord(complaint, snapshot),
+      }))
       .sort(
         (a, b) =>
           STATE_ORDER[a.rec.state] - STATE_ORDER[b.rec.state] ||
-          (PRIORITY_RANK[b.complaint.priority] || 0) - (PRIORITY_RANK[a.complaint.priority] || 0) ||
           complaintNumber(b.complaint.id) - complaintNumber(a.complaint.id)
       );
   }, [snapshot]);
@@ -311,7 +263,7 @@ function AIAssignments() {
   const summary = useMemo(() => {
     let unassigned = 0;
     let reassign = 0;
-    let ready = 0;
+    let assigned = 0;
     let highUnassigned = 0;
     let highReassign = 0;
     rows.forEach(({ complaint, rec }) => {
@@ -324,13 +276,13 @@ function AIAssignments() {
         reassign += 1;
         if (isHigh) highReassign += 1;
       }
-      if (rec.status === "ready") ready += 1;
+      if (rec.state === "assigned") assigned += 1;
     });
     const activeOfficers = snapshot.officers.filter((officer) => officer.status === "Active").length;
     return {
       unassigned,
       reassign,
-      ready,
+      assigned,
       highUnassigned,
       highReassign,
       activeOfficers,
@@ -435,14 +387,14 @@ function AIAssignments() {
       note: `of ${summary.totalOfficers} officers`,
     },
     {
-      key: "ready",
-      label: "Recommendations Ready",
-      value: summary.ready,
-      icon: Sparkles,
+      key: "assigned",
+      label: "Automatically Assigned",
+      value: summary.assigned,
+      icon: UserCheck,
       tone: "teal",
-      note: "Eligible automatic matches",
-      pressed: assignmentFilter === "ready",
-      onClick: () => applyQuickFilter("ready", "All"),
+      note: "Persisted backend assignments",
+      pressed: assignmentFilter === "assigned",
+      onClick: () => applyQuickFilter("assigned", "All"),
     },
     {
       key: "high",
@@ -523,10 +475,8 @@ function AIAssignments() {
 
           {needsAction === 0 && (
             <div className="ai-callout" role="status">
-              <strong>Nothing needs assignment right now.</strong> Every open complaint has an
-              active officer from its department. If you deactivate an officer on Officer
-              Management, their open complaints will appear here as &ldquo;Needs
-              reassignment&rdquo; with a suggested replacement.
+              <strong>No unassigned complaints require attention.</strong> Assignment
+              information below is loaded from the backend.
             </div>
           )}
 
@@ -535,7 +485,7 @@ function AIAssignments() {
             <div className="ad-card-head ai-head">
               <div className="ai-head-title">
                 <h2 id="ai-table-title">Complaints</h2>
-                <span className="ad-sim-tag">Rule-based demo</span>
+                <span className="ad-sim-tag">Live assignment data</span>
               </div>
               <button
                 type="button"
@@ -548,24 +498,12 @@ function AIAssignments() {
             </div>
 
             <details className="ai-how">
-              <summary>How recommendations work</summary>
+              <summary>How automatic assignment works</summary>
               <ul>
-                <li>Only active officers from the complaint&apos;s department are considered.</li>
-                <li>Resolved complaints are never assigned or reassigned.</li>
-                <li>The officer with the fewest open (Pending or In Progress) complaints is preferred.</li>
-                <li>
-                  Ties: for High-priority complaints the officer with fewer High-priority open
-                  complaints wins, otherwise the lower officer ID wins.
-                </li>
-                <li>
-                  A complaint that already has an eligible officer is only moved when that makes
-                  the workload more even.
-                </li>
-                <li>
-                  Approving changes only the assigned officer, never the status. This is a
-                  rule-based demo: no trained AI model or external service is used, and assignments
-                  reset when the page is refreshed.
-                </li>
+                <li>The backend uses the complaint category to resolve an active department.</li>
+                <li>A verified region boundary must uniquely contain the complaint coordinates.</li>
+                <li>Exactly one active Officer with a completed account must match that department and region.</li>
+                <li>When any prerequisite is missing or ambiguous, the complaint stays saved and pending.</li>
               </ul>
             </details>
 
@@ -688,7 +626,7 @@ function AIAssignments() {
                 >
                   <table className="ai-table">
                     <caption className="ai-sr-only">
-                      Complaints and assignment recommendations, page {currentPage} of {totalPages}
+                      Complaints and persisted assignment states, page {currentPage} of {totalPages}
                     </caption>
                     <thead>
                       <tr>
@@ -698,7 +636,7 @@ function AIAssignments() {
                         <th scope="col">Priority</th>
                         <th scope="col">Status</th>
                         <th scope="col">Assigned officer</th>
-                        <th scope="col">Suggestion</th>
+                        <th scope="col">Assignment state</th>
                         <th scope="col">Action</th>
                       </tr>
                     </thead>

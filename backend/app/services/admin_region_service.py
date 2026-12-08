@@ -6,6 +6,7 @@ from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db.mongodb import database
+from app.services.complaint_assignment_service import normalize_boundary_geojson
 
 regions_collection = database["regions"]
 counters_collection = database["counters"]
@@ -31,6 +32,13 @@ class RegionNotFoundError(LookupError):
 
 class DuplicateRegionNameError(ValueError):
     pass
+
+
+class InvalidRegionBoundaryError(ValueError):
+    pass
+
+
+_UNSET = object()
 
 
 def ensure_region_indexes() -> None:
@@ -78,6 +86,22 @@ def _normalize_description(value: str | None) -> str | None:
     return description or None
 
 
+def _normalize_scope_name(value: str | None) -> str | None:
+    if value is None:
+        return None
+    normalized = " ".join(value.split())
+    if len(normalized) > 100:
+        raise ValueError("City and district names must be 100 characters or fewer.")
+    return normalized or None
+
+
+def _normalize_boundary(value: dict | None) -> dict | None:
+    try:
+        return normalize_boundary_geojson(value)
+    except ValueError as exc:
+        raise InvalidRegionBoundaryError(str(exc)) from exc
+
+
 def _validate_region_id(region_id: str) -> str:
     normalized_id = region_id.strip().upper()
     if not REGION_ID_PATTERN.fullmatch(normalized_id):
@@ -123,13 +147,22 @@ def _serialize_region(region: dict) -> dict:
         "region_id": region["region_id"],
         "region_name": region["region_name"],
         "description": region.get("description"),
+        "city_name": region.get("city_name"),
+        "district_name": region.get("district_name"),
+        "boundary_geojson": region.get("boundary_geojson"),
         "status": region["status"],
         "created_at": region["created_at"],
         "updated_at": region["updated_at"],
     }
 
 
-def create_region(region_name: str, description: str | None = None) -> dict:
+def create_region(
+    region_name: str,
+    description: str | None = None,
+    city_name: str | None = None,
+    district_name: str | None = None,
+    boundary_geojson: dict | None = None,
+) -> dict:
     ensure_region_indexes()
     name = normalize_region_name(region_name)
     if _region_name_exists(name):
@@ -142,6 +175,9 @@ def create_region(region_name: str, description: str | None = None) -> dict:
         "region_name": name,
         "region_name_key": _region_name_key(name),
         "description": _normalize_description(description),
+        "city_name": _normalize_scope_name(city_name),
+        "district_name": _normalize_scope_name(district_name),
+        "boundary_geojson": _normalize_boundary(boundary_geojson),
         "status": "active",
         "created_at": now,
         "updated_at": now,
@@ -179,6 +215,9 @@ def update_region(
     region_id: str,
     region_name: str,
     description: str | None = None,
+    city_name: str | None | object = _UNSET,
+    district_name: str | None | object = _UNSET,
+    boundary_geojson: dict | None | object = _UNSET,
 ) -> dict:
     ensure_region_indexes()
     normalized_id = _validate_region_id(region_id)
@@ -189,17 +228,23 @@ def update_region(
     if _region_name_exists(name, normalized_id):
         raise DuplicateRegionNameError("A region with this name already exists.")
 
+    updates = {
+        "region_name": name,
+        "region_name_key": _region_name_key(name),
+        "description": _normalize_description(description),
+        "updated_at": datetime.now(timezone.utc),
+    }
+    if city_name is not _UNSET:
+        updates["city_name"] = _normalize_scope_name(city_name)
+    if district_name is not _UNSET:
+        updates["district_name"] = _normalize_scope_name(district_name)
+    if boundary_geojson is not _UNSET:
+        updates["boundary_geojson"] = _normalize_boundary(boundary_geojson)
+
     try:
         regions_collection.update_one(
             {"region_id": normalized_id},
-            {
-                "$set": {
-                    "region_name": name,
-                    "region_name_key": _region_name_key(name),
-                    "description": _normalize_description(description),
-                    "updated_at": datetime.now(timezone.utc),
-                }
-            },
+            {"$set": updates},
         )
     except DuplicateKeyError as exc:
         if _region_name_exists(name, normalized_id):

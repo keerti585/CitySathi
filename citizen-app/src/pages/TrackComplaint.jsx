@@ -4,7 +4,11 @@ import { useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import "./TrackComplaint.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 function getLegacyComplaintImage(complaint) {
   const image =
@@ -119,6 +123,7 @@ function TrackComplaint() {
 
   function getComplaintId() {
     return (
+      complaint?.complaint_code ??
       complaint?.complaint_id ??
       complaint?.id ??
       complaint?._id ??
@@ -128,6 +133,7 @@ function TrackComplaint() {
 
   function getIssue() {
     return (
+      complaint?.category_label ??
       complaint?.category ??
       complaint?.issue_type ??
       complaint?.issueType ??
@@ -170,6 +176,21 @@ function TrackComplaint() {
       complaint?.assignedDepartment ??
       "Not assigned yet"
     );
+  }
+
+  function getAssignmentStatus() {
+    switch (complaint?.assignment_status) {
+      case "assigned":
+        return "Assigned to an Officer";
+      case "pending_region_verification":
+        return "Pending verified region";
+      case "pending_assignment":
+        return "Pending assignment";
+      default:
+        return complaint?.assigned_officer_name
+          ? "Assigned to an Officer"
+          : "Assignment status unavailable";
+    }
   }
 
   useEffect(() => {
@@ -267,21 +288,14 @@ function TrackComplaint() {
       description: "Your complaint has been successfully registered.",
       statuses: [
         "submitted",
-        "pending",
-        "under review",
-        "assigned",
-        "in progress",
-        "resolved",
       ],
     },
     {
       title: "Under Review",
       description: "Your complaint is being reviewed by the administration.",
       statuses: [
+        "pending",
         "under review",
-        "assigned",
-        "in progress",
-        "resolved",
       ],
     },
     {
@@ -289,8 +303,6 @@ function TrackComplaint() {
       description: "Your complaint has been assigned to the concerned department.",
       statuses: [
         "assigned",
-        "in progress",
-        "resolved",
       ],
     },
     {
@@ -298,7 +310,6 @@ function TrackComplaint() {
       description: "The assigned officer is working to resolve the issue.",
       statuses: [
         "in progress",
-        "resolved",
       ],
     },
     {
@@ -311,6 +322,11 @@ function TrackComplaint() {
   const currentStepIndex = steps.findIndex((step) =>
     step.statuses.includes(currentStatus)
   );
+  const visibleStepIndex =
+    currentStatus === "pending" &&
+    complaint?.assignment_status === "assigned"
+      ? 2
+      : currentStepIndex;
 
   return (
     <div className="dashboard-layout">
@@ -432,6 +448,13 @@ function TrackComplaint() {
                         <strong>{getIssue()}</strong>
                       </div>
 
+                      {complaint.detected_issue && (
+                        <div>
+                          <span>AI-detected issue</span>
+                          <strong>{complaint.detected_issue}</strong>
+                        </div>
+                      )}
+
                       <div>
                         <span>Priority</span>
                         <strong className="track-priority">
@@ -510,10 +533,10 @@ function TrackComplaint() {
                     <div className="track-timeline">
                       {steps.map((step, index) => {
                         const completed =
-                          currentStepIndex >= index &&
-                          currentStepIndex !== -1;
+                          visibleStepIndex >= index &&
+                          visibleStepIndex !== -1;
 
-                        const active = currentStepIndex === index;
+                        const active = visibleStepIndex === index;
 
                         return (
                           <div
@@ -555,6 +578,21 @@ function TrackComplaint() {
                         <strong>{getDepartment()}</strong>
                       </div>
 
+                      <div>
+                        <span>Assignment status</span>
+                        <strong>{getAssignmentStatus()}</strong>
+                        {complaint.assignment_reason && (
+                          <p>{complaint.assignment_reason}</p>
+                        )}
+                      </div>
+
+                      {complaint.assigned_officer_name && (
+                        <div>
+                          <span>Assigned Officer</span>
+                          <strong>{complaint.assigned_officer_name}</strong>
+                        </div>
+                      )}
+
                       <div className="track-current-status">
                         <span>Current Status</span>
                         <strong
@@ -570,6 +608,24 @@ function TrackComplaint() {
 
                   </div>
                 )}
+
+                {Array.isArray(complaint.status_history) &&
+                  complaint.status_history.length > 0 && (
+                    <div className="track-description">
+                      <h3>Status updates</h3>
+                      <ul>
+                        {complaint.status_history.map((update, index) => (
+                          <li key={`${update.created_at || update.status}-${index}`}>
+                            <strong>{update.status || "Status updated"}</strong>
+                            {update.created_at && (
+                              <span> · {formatDate(update.created_at)}</span>
+                            )}
+                            {update.remarks && <p>{update.remarks}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
               </section>
 
               {/* Action Buttons */}

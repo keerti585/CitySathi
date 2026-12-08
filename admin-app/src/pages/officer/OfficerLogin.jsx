@@ -175,6 +175,10 @@ function OfficerLogin() {
             </button>
           </form>
 
+          <p className="card-description">
+            First time here? <a href="/officer/setup">Set up your Officer account</a>.
+          </p>
+
           <div className="security-notice">
             <div className="security-icon">
               <ShieldCheck />

@@ -76,17 +76,23 @@ class ComplaintImageTests(unittest.TestCase):
             inserted_id=self.complaint_id,
         )
 
-    def submit_complaint(self, image, current_user=None):
-        return asyncio.run(
-            complaint_routes.create_complaint(
-                description="  Broken streetlight  ",
-                address="  Main Street  ",
-                latitude=None,
-                longitude=None,
-                image=image,
-                current_user=current_user or {"_id": self.citizen_id},
+    def submit_complaint(self, image, current_user=None, prediction=None):
+        arguments = {
+            "description": "  Broken streetlight  ",
+            "address": "  Main Street  ",
+            "latitude": None,
+            "longitude": None,
+            "image": image,
+            "current_user": current_user or {"_id": self.citizen_id},
+        }
+        if prediction:
+            arguments.update(
+                category=prediction["category"],
+                detected_issue=prediction["detected_issue"],
+                confidence=prediction["confidence"],
+                ai_analysis=json.dumps(prediction),
             )
-        )
+        return asyncio.run(complaint_routes.create_complaint(**arguments))
 
     def test_submit_stores_gridfs_id_and_returns_it(self):
         with (
@@ -111,6 +117,8 @@ class ComplaintImageTests(unittest.TestCase):
         stored = self.collection.insert_one.call_args.args[0]
         self.assertEqual(stored["image_id"], self.image_id)
         self.assertEqual(stored["complaint_code"], "CI000001")
+        self.assertNotIn("category", stored)
+        self.assertNotIn("ai_analysis", stored)
         self.assertNotIn("image_url", stored)
         self.assertNotIn("image_public_id", stored)
         self.assertEqual(result["image_id"], str(self.image_id))
@@ -130,6 +138,41 @@ class ComplaintImageTests(unittest.TestCase):
             "CI000001",
         )
         self.assertTrue(result["notification_saved"])
+
+    def test_submit_persists_ai_prediction_and_returns_category(self):
+        prediction = {
+            "success": True,
+            "category": "pothole",
+            "detected_issue": "Road surface damage",
+            "confidence": 0.94,
+        }
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ),
+        ):
+            result = self.submit_complaint(FakeUpload(), prediction=prediction)
+
+        stored = self.collection.insert_one.call_args.args[0]
+        self.assertEqual(stored["category"], "pothole")
+        self.assertEqual(stored["detected_issue"], "Road surface damage")
+        self.assertEqual(stored["confidence"], 0.94)
+        self.assertEqual(stored["ai_analysis"], prediction)
+        self.assertEqual(result["category"], "pothole")
+        self.assertEqual(result["detected_issue"], "Road surface damage")
+        self.assertEqual(result["confidence"], 0.94)
 
     def test_notification_persistence_failure_is_reported_without_losing_complaint(self):
         with (
@@ -239,6 +282,22 @@ class ComplaintImageTests(unittest.TestCase):
             "upsert",
             counters.find_one_and_update.call_args.kwargs,
         )
+
+    def test_complaint_identifier_accepts_public_code_and_object_id(self):
+        self.assertEqual(
+            complaint_routes._complaint_identifier_filter("ci000123"),
+            {"complaint_code": "CI000123"},
+        )
+        self.assertEqual(
+            complaint_routes._complaint_identifier_filter(str(self.complaint_id)),
+            {"_id": self.complaint_id},
+        )
+
+    def test_complaint_identifier_rejects_unrecognized_values(self):
+        with self.assertRaises(HTTPException) as raised:
+            complaint_routes._complaint_identifier_filter("not-a-complaint")
+
+        self.assertEqual(raised.exception.status_code, 404)
 
     def test_upload_size_limit_is_checked_before_gridfs(self):
         with patch.object(
@@ -369,6 +428,14 @@ class ComplaintImageTests(unittest.TestCase):
                 "_id": self.complaint_id,
                 "description": "Broken streetlight",
                 "category": "Street lighting",
+                "detected_issue": "Broken streetlight",
+                "confidence": 0.91,
+                "ai_analysis": {
+                    "success": True,
+                    "category": "Street lighting",
+                    "detected_issue": "Broken streetlight",
+                    "confidence": 0.91,
+                },
                 "location": {
                     "address": "Main Street",
                     "latitude": 12.5,
@@ -404,6 +471,14 @@ class ComplaintImageTests(unittest.TestCase):
                     "complaint_id": str(self.complaint_id),
                     "description": "Broken streetlight",
                     "category": "Street lighting",
+                    "detected_issue": "Broken streetlight",
+                    "confidence": 0.91,
+                    "ai_analysis": {
+                        "success": True,
+                        "category": "Street lighting",
+                        "detected_issue": "Broken streetlight",
+                        "confidence": 0.91,
+                    },
                     "address": "Main Street",
                     "latitude": 12.5,
                     "longitude": 77.6,
@@ -422,6 +497,9 @@ class ComplaintImageTests(unittest.TestCase):
                 "category": 1,
                 "issue_type": 1,
                 "issueType": 1,
+                "detected_issue": 1,
+                "confidence": 1,
+                "ai_analysis": 1,
                 "location": 1,
                 "status": 1,
                 "created_at": 1,

@@ -2,6 +2,11 @@ from ultralytics import YOLO
 from PIL import Image
 from pathlib import Path
 
+from app.services.complaint_assignment_service import (
+    category_label,
+    normalize_category,
+)
+
 # Model path
 MODEL_PATH = (
     Path(__file__).resolve().parents[1]
@@ -11,16 +16,6 @@ MODEL_PATH = (
 
 # Load the trained model
 model = YOLO(str(MODEL_PATH))
-
-# Map AI detection labels to backend categories
-CATEGORY_MAPPING = {
-    "potholes": "pothole",
-    "broken_street_lights": "streetlight",
-    "waterlogging": "water_issue",
-    "overflowing bin": "garbage",
-    "illegal dumping": "garbage"
-}
-
 
 def detect_issue(image: Image.Image):
 
@@ -47,7 +42,7 @@ def detect_issue(image: Image.Image):
     detected_issue = model.names[class_id]
 
     # Convert AI label into backend category
-    category = CATEGORY_MAPPING.get(detected_issue)
+    category = normalize_category(detected_issue)
 
     if category is None:
         return {
@@ -59,6 +54,7 @@ def detect_issue(image: Image.Image):
     return {
         "success": True,
         "category": category,
+        "category_label": category_label(category),
         "detected_issue": detected_issue,
         "confidence": round(confidence, 4)
     }

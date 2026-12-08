@@ -38,6 +38,22 @@ function validateRegion(values) {
     errors.description = "Description must be 500 characters or fewer.";
   }
 
+  if (values.boundaryGeoJSON.trim()) {
+    try {
+      const boundary = JSON.parse(values.boundaryGeoJSON);
+      if (
+        !boundary ||
+        typeof boundary !== "object" ||
+        !["Polygon", "MultiPolygon"].includes(boundary.type)
+      ) {
+        errors.boundaryGeoJSON =
+          "Boundary must be a GeoJSON Polygon or MultiPolygon geometry.";
+      }
+    } catch {
+      errors.boundaryGeoJSON = "Enter valid GeoJSON boundary JSON.";
+    }
+  }
+
   return errors;
 }
 
@@ -52,8 +68,22 @@ function RegionFormModal({
   const isEdit = mode === "edit";
   const [values, setValues] = useState(() =>
     isEdit
-      ? { name: region.region_name, description: region.description || "" }
-      : { name: "", description: "" }
+      ? {
+          name: region.region_name,
+          description: region.description || "",
+          cityName: region.city_name || "",
+          districtName: region.district_name || "",
+          boundaryGeoJSON: region.boundary_geojson
+            ? JSON.stringify(region.boundary_geojson, null, 2)
+            : "",
+        }
+      : {
+          name: "",
+          description: "",
+          cityName: "",
+          districtName: "",
+          boundaryGeoJSON: "",
+        }
   );
   const [touched, setTouched] = useState({});
   const [submitted, setSubmitted] = useState(false);
@@ -80,14 +110,27 @@ function RegionFormModal({
     setSubmitted(true);
 
     if (hasErrors) {
-      const firstInvalid = ["name", "description"].find((field) => errors[field]);
+      const firstInvalid = [
+        "name",
+        "description",
+        "cityName",
+        "districtName",
+        "boundaryGeoJSON",
+      ].find((field) => errors[field]);
       document.getElementById(`rm-field-${firstInvalid}`)?.focus();
       return;
     }
 
+    let boundaryGeoJSON = null;
+    if (values.boundaryGeoJSON.trim()) {
+      boundaryGeoJSON = JSON.parse(values.boundaryGeoJSON);
+    }
     await onSubmit({
       region_name: normalizeText(values.name),
       description: normalizeText(values.description) || null,
+      city_name: normalizeText(values.cityName) || null,
+      district_name: normalizeText(values.districtName) || null,
+      boundary_geojson: boundaryGeoJSON,
     });
   }
 
@@ -154,6 +197,32 @@ function RegionFormModal({
             )}
           </div>
 
+          <div className="rm-field">
+            <label htmlFor="rm-field-cityName">City (optional)</label>
+            <input
+              id="rm-field-cityName"
+              className="rm-input"
+              type="text"
+              value={values.cityName}
+              onChange={handleChange("cityName")}
+              onBlur={handleBlur("cityName")}
+              maxLength={100}
+            />
+          </div>
+
+          <div className="rm-field">
+            <label htmlFor="rm-field-districtName">District (optional)</label>
+            <input
+              id="rm-field-districtName"
+              className="rm-input"
+              type="text"
+              value={values.districtName}
+              onChange={handleChange("districtName")}
+              onBlur={handleBlur("districtName")}
+              maxLength={100}
+            />
+          </div>
+
           <div className="rm-field rm-field-wide">
             <label htmlFor="rm-field-description">Description</label>
             <textarea
@@ -175,6 +244,39 @@ function RegionFormModal({
               </p>
             )}
             <p className="rm-hint">Optional, up to 500 characters</p>
+          </div>
+
+          <div className="rm-field rm-field-wide">
+            <label htmlFor="rm-field-boundaryGeoJSON">
+              Verified GeoJSON boundary (optional)
+            </label>
+            <textarea
+              id="rm-field-boundaryGeoJSON"
+              className="rm-input rm-textarea"
+              rows={7}
+              value={values.boundaryGeoJSON}
+              onChange={handleChange("boundaryGeoJSON")}
+              onBlur={handleBlur("boundaryGeoJSON")}
+              spellCheck="false"
+              aria-invalid={
+                showError("boundaryGeoJSON") ? "true" : undefined
+              }
+              aria-describedby={
+                showError("boundaryGeoJSON")
+                  ? "rm-field-boundaryGeoJSON-error"
+                  : undefined
+              }
+            />
+            {showError("boundaryGeoJSON") && (
+              <p className="rm-error" id="rm-field-boundaryGeoJSON-error">
+                {showError("boundaryGeoJSON")}
+              </p>
+            )}
+            <p className="rm-hint">
+              Paste a verified GeoJSON Polygon or MultiPolygon geometry using
+              longitude, latitude coordinate order. No boundary is inferred
+              automatically.
+            </p>
           </div>
         </div>
 
@@ -552,6 +654,7 @@ function RegionManagement() {
                       <th scope="col">Region ID</th>
                       <th scope="col">Region name</th>
                       <th scope="col">Description</th>
+                      <th scope="col">Boundary</th>
                       <th scope="col">Status</th>
                       <th scope="col">Actions</th>
                     </tr>
@@ -563,6 +666,11 @@ function RegionManagement() {
                         <td className="rm-name">{region.region_name}</td>
                         <td className="rm-description">
                           {region.description || "—"}
+                        </td>
+                        <td>
+                          {region.boundary_geojson
+                            ? "Verified GeoJSON"
+                            : "Pending verification"}
                         </td>
                         <td>
                           <span

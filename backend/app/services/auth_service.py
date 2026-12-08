@@ -163,7 +163,10 @@ def authenticate_authority(email: str, password: str, expected_role: str):
             f"This account is not authorized for {expected_role} login."
         )
 
-    if user.get("is_active") is False or str(user.get("status", "")).lower() == "inactive":
+    if user.get("is_active") is False or str(user.get("status", "")).casefold() in {
+        "inactive",
+        "pending_setup",
+    }:
         raise AuthorityAccessError("This authority account is inactive.")
 
     safe_user = {

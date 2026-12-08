@@ -3,7 +3,11 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./MyReports.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 function getDisplayComplaintCode(complaint) {
   const complaintId = complaint.complaint_id ?? complaint.id ?? "";
@@ -105,10 +109,14 @@ function MyReports() {
 
   useEffect(() => {
     const controller = new AbortController();
+    const timer = window.setTimeout(() => {
+      void loadReports(controller.signal);
+    }, 0);
 
-    loadReports(controller.signal);
-
-    return () => controller.abort();
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
   }, [loadReports]);
 
   useEffect(() => {
@@ -197,11 +205,27 @@ function MyReports() {
   // Get issue category
   function getIssue(complaint) {
     return (
+      complaint.category_label ??
       complaint.category ??
       complaint.issue_type ??
       complaint.issueType ??
-      "General Issue"
+      "Not provided"
     );
+  }
+
+  function getAssignmentStatus(complaint) {
+    switch (complaint.assignment_status) {
+      case "assigned":
+        return "Assigned to an Officer";
+      case "pending_region_verification":
+        return "Pending verified region";
+      case "pending_assignment":
+        return "Pending assignment";
+      default:
+        return complaint.assigned_officer_name
+          ? "Assigned to an Officer"
+          : "Assignment status unavailable";
+    }
   }
 
   // Get complaint date
@@ -583,6 +607,10 @@ function MyReports() {
 
               <div className="citizen-complaint-details-grid">
                 <div>
+                  <span>Issue category</span>
+                  <p>{getIssue(selectedComplaint)}</p>
+                </div>
+                <div>
                   <span>Description</span>
                   <p>{selectedComplaint.description || "No description provided."}</p>
                 </div>
@@ -594,6 +622,22 @@ function MyReports() {
                   <span>Date submitted</span>
                   <p>{formatDate(getDate(selectedComplaint))}</p>
                 </div>
+                <div>
+                  <span>Assignment</span>
+                  <p>{getAssignmentStatus(selectedComplaint)}</p>
+                </div>
+                {selectedComplaint.assignment_reason && (
+                  <div>
+                    <span>Assignment update</span>
+                    <p>{selectedComplaint.assignment_reason}</p>
+                  </div>
+                )}
+                {selectedComplaint.assigned_officer_name && (
+                  <div>
+                    <span>Assigned Officer</span>
+                    <p>{selectedComplaint.assigned_officer_name}</p>
+                  </div>
+                )}
               </div>
 
               <div className="citizen-complaint-details-photo">

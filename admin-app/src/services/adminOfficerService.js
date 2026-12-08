@@ -36,7 +36,12 @@ function getResponseError(response, data, fallback) {
   return fallback;
 }
 
-async function requestOfficers({ method = "GET", body, fallback } = {}) {
+async function requestOfficers({
+  path = "",
+  method = "GET",
+  body,
+  fallback,
+} = {}) {
   if (!API_BASE_URL) {
     throw new Error("The administrator API URL is not configured.");
   }
@@ -57,7 +62,7 @@ async function requestOfficers({ method = "GET", body, fallback } = {}) {
 
     try {
       response = await fetch(
-        `${API_BASE_URL.replace(/\/+$/, "")}${OFFICERS_PATH}`,
+        `${API_BASE_URL.replace(/\/+$/, "")}${OFFICERS_PATH}${path}`,
         {
           method,
           headers: {
@@ -130,5 +135,18 @@ export async function createOfficer({
     throw new Error("The server returned an invalid officer creation response.");
   }
 
+  return data;
+}
+
+export async function updateOfficerStatus(officerId, status) {
+  const data = await requestOfficers({
+    path: `/${encodeURIComponent(officerId)}/status`,
+    method: "PATCH",
+    body: { status },
+    fallback: "Unable to update Officer status. Please try again.",
+  });
+  if (!data || data.officer_id !== officerId || data.status !== status) {
+    throw new Error("The server returned an invalid Officer status response.");
+  }
   return data;
 }

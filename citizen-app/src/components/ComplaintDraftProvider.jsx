@@ -12,6 +12,7 @@ const EMPTY_DRAFT = {
   selectedLocation: null,
   photo: null,
   photoPreview: "",
+  aiPrediction: null,
 };
 
 export function ComplaintDraftProvider() {
@@ -44,6 +45,7 @@ export function ComplaintDraftProvider() {
       ...currentDraft,
       photo,
       photoPreview: nextPreview,
+      aiPrediction: null,
     }));
   }
 

@@ -11,20 +11,11 @@ import {
 
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
+import { getComplaintImage } from "../../services/complaintService";
 
 /* ==========================================
    LOCATION COORDINATES
 ========================================== */
-
-const locationCoordinates = {
-  Vidyagiri: [16.1778, 75.6961],
-  "Basaveshwar Main Road": [16.1815, 75.6952],
-  "College Road": [16.1752, 75.6915],
-  "Sector 4": [16.184, 75.7005],
-  "Ring Road": [16.1805, 75.6985],
-};
-
-const defaultCoordinates = [16.1778, 75.6961];
 
 /* ==========================================
    MAP MARKER
@@ -75,35 +66,97 @@ function ComplaintDetails({
   const initialStatus = normalizeStatus(complaint?.status);
 
   const [status, setStatus] = useState(initialStatus);
-  const [remarks, setRemarks] = useState("");
+  const [remarks, setRemarks] = useState(
+    complaint?.resolutionRemarks || complaint?.remarks || ""
+  );
   const [resolutionPhoto, setResolutionPhoto] = useState(null);
-  const [resolutionPreview, setResolutionPreview] = useState("");
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState("");
-
-  /* ==========================================
-     RESET WHEN COMPLAINT CHANGES
-  ========================================== */
-
-  useEffect(() => {
-    setStatus(normalizeStatus(complaint?.status));
-
-    setRemarks(
-      complaint?.resolutionRemarks || complaint?.remarks || ""
-    );
-
-    setResolutionPhoto(null);
-
-    setResolutionPreview(
-      complaint?.resolutionPhotoPreview ||
+  const [resolutionPreview, setResolutionPreview] = useState(
+    complaint?.resolutionPhotoPreview ||
       complaint?.resolutionPhotoUrl ||
       (typeof complaint?.resolutionPhoto === "string"
         ? complaint.resolutionPhoto
         : "")
-    );
+  );
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [complaintImage, setComplaintImage] = useState("");
+  const [complaintImageError, setComplaintImageError] = useState("");
+  const [storedResolutionPhoto, setStoredResolutionPhoto] = useState("");
 
-    setError("");
-  }, [complaint]);
+  useEffect(() => {
+    let isCurrent = true;
+    let objectUrl = "";
+    if (!complaint?.imageUrl || !complaint?.mongoId) {
+      return () => {
+        isCurrent = false;
+      };
+    }
+
+    getComplaintImage("officer", complaint.mongoId, complaint.imageUrl)
+      .then((blob) => {
+        if (!isCurrent) return;
+        objectUrl = URL.createObjectURL(blob);
+        setComplaintImage(objectUrl);
+      })
+      .catch((imageError) => {
+        if (isCurrent) {
+          setComplaintImageError(
+            imageError instanceof Error
+              ? imageError.message
+              : "Unable to load the complaint photo."
+          );
+        }
+      });
+
+    return () => {
+      isCurrent = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [complaint?.mongoId, complaint?.imageUrl]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    let objectUrl = "";
+    if (!complaint?.resolutionPhotoUrl || !complaint?.mongoId) {
+      return () => {
+        isCurrent = false;
+      };
+    }
+
+    getComplaintImage(
+      "officer",
+      complaint.mongoId,
+      complaint.resolutionPhotoUrl
+    )
+      .then((blob) => {
+        if (!isCurrent) return;
+        objectUrl = URL.createObjectURL(blob);
+        setStoredResolutionPhoto(objectUrl);
+      })
+      .catch((imageError) => {
+        if (isCurrent) {
+          setComplaintImageError(
+            imageError instanceof Error
+              ? imageError.message
+              : "Unable to load the saved resolution photo."
+          );
+        }
+      });
+
+    return () => {
+      isCurrent = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [complaint?.mongoId, complaint?.resolutionPhotoUrl]);
+
+  useEffect(
+    () => () => {
+      if (resolutionPreview.startsWith("blob:")) {
+        URL.revokeObjectURL(resolutionPreview);
+      }
+    },
+    [resolutionPreview]
+  );
 
   /* ==========================================
      COMPLAINT INFORMATION
@@ -120,7 +173,7 @@ function ComplaintDetails({
     type:
       complaint?.type ||
       complaint?.category ||
-      "General",
+      "Not provided",
 
     description:
       complaint?.description ||
@@ -128,7 +181,7 @@ function ComplaintDetails({
 
     location:
       complaint?.location ||
-      "Vidyagiri, Bagalkot",
+      "Location not provided",
 
     department:
       complaint?.department ||
@@ -141,7 +194,7 @@ function ComplaintDetails({
     priority:
       complaint?.priority ||
       complaint?.severity ||
-      "Medium",
+      "Not set",
 
     date:
       complaint?.date ||
@@ -157,50 +210,55 @@ function ComplaintDetails({
       complaint?.aiConfidence ??
       complaint?.confidence ??
       null,
+    assignmentStatus:
+      complaint?.assignmentStatus ||
+      complaint?.assignment_status ||
+      "Assignment status unavailable",
+    assignmentReason:
+      complaint?.assignmentReason || complaint?.assignment_reason || "",
   };
-
-  /* ==========================================
-     COMPLAINT IMAGE
-  ========================================== */
-
-  const complaintImage =
-    complaint?.image ||
-    complaint?.photo ||
-    complaint?.imageUrl ||
-    complaint?.photoUrl ||
-    null;
 
   /* ==========================================
      MAP COORDINATES
   ========================================== */
 
-  const locationName = complaintData.location
-    .split(",")[0]
-    .trim();
-
   const coordinates = useMemo(() => {
+    const latitude = Number(complaint?.latitude);
+    const longitude = Number(complaint?.longitude);
     if (
-      complaint?.latitude &&
-      complaint?.longitude
+      complaint?.latitude !== null &&
+      complaint?.latitude !== undefined &&
+      complaint?.longitude !== null &&
+      complaint?.longitude !== undefined &&
+      Number.isFinite(latitude) &&
+      Number.isFinite(longitude) &&
+      latitude >= -90 &&
+      latitude <= 90 &&
+      longitude >= -180 &&
+      longitude <= 180
     ) {
-      return [
-        Number(complaint.latitude),
-        Number(complaint.longitude),
-      ];
+      return [latitude, longitude];
     }
 
     if (
       complaint?.coordinates &&
       Array.isArray(complaint.coordinates)
     ) {
-      return complaint.coordinates;
+      const [lat, lng] = complaint.coordinates.map(Number);
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lng) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lng >= -180 &&
+        lng <= 180
+      ) {
+        return [lat, lng];
+      }
     }
 
-    return (
-      locationCoordinates[locationName] ||
-      defaultCoordinates
-    );
-  }, [complaint, locationName]);
+    return null;
+  }, [complaint]);
 
   /* ==========================================
      NO COMPLAINT SELECTED
@@ -250,10 +308,6 @@ function ComplaintDetails({
       setError("Please upload a valid image file.");
       event.target.value = "";
       return;
-    }
-
-    if (resolutionPreview.startsWith("blob:")) {
-      URL.revokeObjectURL(resolutionPreview);
     }
 
     setResolutionPhoto(file);
@@ -314,11 +368,7 @@ function ComplaintDetails({
         remarks: remarks.trim(),
         resolutionRemarks: remarks.trim(),
 
-        // Frontend demo data.
-        // The backend will later store the actual image.
         resolutionPhoto: resolutionPhoto,
-        resolutionPhotoPreview: resolutionPreview,
-
         updatedAt: new Date().toISOString(),
       };
 
@@ -393,8 +443,8 @@ function ComplaintDetails({
   ========================================== */
 
   const savedResolutionPhoto =
+    storedResolutionPhoto ||
     complaint.resolutionPhotoPreview ||
-    complaint.resolutionPhotoUrl ||
     (typeof complaint.resolutionPhoto === "string"
       ? complaint.resolutionPhoto
       : "") ||
@@ -555,7 +605,7 @@ function ComplaintDetails({
 
               <div className="info-item">
                 <span>Assignment Status</span>
-                <strong>{status}</strong>
+                <strong>{complaintData.assignmentStatus}</strong>
               </div>
 
             </div>
@@ -621,6 +671,9 @@ function ComplaintDetails({
                     appear here when image data is
                     available.
                   </p>
+                  {complaintImageError && (
+                    <p role="alert">{complaintImageError}</p>
+                  )}
                 </div>
               )}
 
@@ -654,8 +707,13 @@ function ComplaintDetails({
                 </strong>
 
                 <p>
-                  {complaintData.region},
-                  Bagalkot, Karnataka
+                  {[
+                    complaintData.region,
+                    complaint?.districtName,
+                    complaint?.cityName,
+                  ]
+                    .filter(Boolean)
+                    .join(", ")}
                 </p>
               </div>
 
@@ -671,17 +729,18 @@ function ComplaintDetails({
 
             {/* MAP WITH STREET AND SATELLITE LAYERS */}
 
-            <div
-              id="complaint-map"
-              className="complaint-map-wrapper"
-              style={{
-                width: "100%",
-                height: "420px",
-                minHeight: "420px",
-                borderRadius: "12px",
-                overflow: "hidden",
-              }}
-            >
+            {coordinates ? (
+              <div
+                id="complaint-map"
+                className="complaint-map-wrapper"
+                style={{
+                  width: "100%",
+                  height: "420px",
+                  minHeight: "420px",
+                  borderRadius: "12px",
+                  overflow: "hidden",
+                }}
+              >
               <MapContainer
                 key={complaintData.id}
                 center={coordinates}
@@ -749,7 +808,12 @@ function ComplaintDetails({
                 </Marker>
 
               </MapContainer>
-            </div>
+              </div>
+            ) : (
+              <p role="status">
+                Verified coordinates are not available for this complaint.
+              </p>
+            )}
           </div>
 
           {/* OFFICER STATUS MANAGEMENT */}

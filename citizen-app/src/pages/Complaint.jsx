@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
@@ -10,10 +10,11 @@ function Complaint() {
   const navigate = useNavigate();
   const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
   const { description, location, selectedLocation, photo, photoPreview } = draft;
+  const detection = draft.aiPrediction;
 
   const [detecting, setDetecting] = useState(false);
-  const [detection, setDetection] = useState(null);
   const [detectionError, setDetectionError] = useState("");
+  const detectionRequestRef = useRef(0);
 
   // Receive location from GPS, search or map.
   function handleLocationSelect(locationData) {
@@ -33,9 +34,11 @@ function Complaint() {
 
   // Send uploaded image to YOLO AI backend.
   async function detectIssue(selectedPhoto) {
+    const requestId = detectionRequestRef.current + 1;
+    detectionRequestRef.current = requestId;
     setDetecting(true);
-    setDetection(null);
     setDetectionError("");
+    updateDraft({ aiPrediction: null });
 
     try {
       const formData = new FormData();
@@ -53,18 +56,32 @@ function Complaint() {
 
       if (!response.ok) {
         throw new Error(
-          result.detail || "AI detection failed."
+          result?.detail || "AI detection failed."
         );
       }
 
-      if (!result.success) {
+      if (
+        !result ||
+        result.success !== true ||
+        typeof result.category !== "string" ||
+        !result.category.trim() ||
+        typeof result.detected_issue !== "string" ||
+        !result.detected_issue.trim() ||
+        typeof result.confidence !== "number" ||
+        !Number.isFinite(result.confidence) ||
+        result.confidence < 0 ||
+        result.confidence > 1
+      ) {
         throw new Error(
-          result.message || "No civic issue detected."
+          result?.message || "The AI service returned an invalid prediction."
         );
       }
 
-      setDetection(result);
+      if (requestId === detectionRequestRef.current) {
+        updateDraft({ aiPrediction: result });
+      }
     } catch (error) {
+      if (requestId !== detectionRequestRef.current) return;
       console.error("AI detection error:", error);
 
       setDetectionError(
@@ -72,7 +89,9 @@ function Complaint() {
         "Unable to connect to the AI detection service."
       );
     } finally {
-      setDetecting(false);
+      if (requestId === detectionRequestRef.current) {
+        setDetecting(false);
+      }
     }
   }
 
@@ -107,8 +126,9 @@ function Complaint() {
 
   // Remove selected photo and AI result.
   function handleRemovePhoto() {
+    detectionRequestRef.current += 1;
     setDraftPhoto(null);
-    setDetection(null);
+    setDetecting(false);
     setDetectionError("");
   }
 

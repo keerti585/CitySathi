@@ -1,7 +1,11 @@
 import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
-import { statusClass, priorityClass } from "../data/complaintsData";
+import {
+  getComplaintType,
+  statusClass,
+  priorityClass,
+} from "../data/complaintsData";
 import { useComplaintStore } from "../data/complaintStore";
 import { getComplaintDepartment } from "../data/departmentsData";
 
@@ -85,7 +89,7 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
         <dl className="ad-details">
           <div>
             <dt>Type</dt>
-            <dd>{live.type}</dd>
+            <dd>{getComplaintType(live) || "Not provided"}</dd>
           </div>
           <div>
             <dt>Location</dt>
@@ -119,10 +123,35 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
                 : "Not assigned"}
             </dd>
           </div>
+          <div>
+            <dt>Assignment status</dt>
+            <dd>{(live.assignmentStatus || "pending_assignment").replace(/_/g, " ")}</dd>
+          </div>
+          {live.assignmentReason && (
+            <div className="ad-details-wide">
+              <dt>Assignment information</dt>
+              <dd>{live.assignmentReason}</dd>
+            </div>
+          )}
           <div className="ad-details-wide">
             <dt>Description</dt>
             <dd>{live.description}</dd>
           </div>
+          {Array.isArray(live.status_history) && live.status_history.length > 0 && (
+            <div className="ad-details-wide">
+              <dt>Status history</dt>
+              <dd>
+                <ul>
+                  {live.status_history.map((entry, index) => (
+                    <li key={`${entry.created_at || entry.status}-${index}`}>
+                      {entry.status}
+                      {entry.remarks ? ` - ${entry.remarks}` : ""}
+                    </li>
+                  ))}
+                </ul>
+              </dd>
+            </div>
+          )}
         </dl>
 
         <div className="ad-modal-actions">

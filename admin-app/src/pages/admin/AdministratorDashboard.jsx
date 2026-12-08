@@ -7,6 +7,7 @@ import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
+  getComplaintType,
   TYPE_META,
   statusClass,
   priorityClass,
@@ -36,7 +37,7 @@ function AdministratorDashboard() {
   const [analyticsRegion, setAnalyticsRegion] = useState("All");
   const [analyticsDepartment, setAnalyticsDepartment] = useState("All");
   const complaintTypes = useMemo(
-    () => [...new Set(complaints.map((complaint) => complaint.type).filter(Boolean))].sort(),
+    () => [...new Set(complaints.map(getComplaintType).filter(Boolean))].sort(),
     [complaints]
   );
 
@@ -54,7 +55,7 @@ function AdministratorDashboard() {
     return complaintTypes.map((type) => ({
       type,
       color: TYPE_META[type]?.color || "#8a9a90",
-      count: complaints.filter((complaint) => complaint.type === type).length,
+      count: complaints.filter((complaint) => getComplaintType(complaint) === type).length,
     }));
   }, [complaints, complaintTypes]);
 
@@ -76,7 +77,10 @@ function AdministratorDashboard() {
       const items = complaints.filter((c) => (c.region || c.location) === location);
       const typeCounts = {};
       items.forEach((c) => {
-        typeCounts[c.type] = (typeCounts[c.type] || 0) + 1;
+        const type = getComplaintType(c);
+        if (type) {
+          typeCounts[type] = (typeCounts[type] || 0) + 1;
+        }
       });
       const dominantType = Object.keys(typeCounts).sort((a, b) => typeCounts[b] - typeCounts[a])[0];
       return { location, count: items.length, dominantType };
@@ -131,12 +135,12 @@ function AdministratorDashboard() {
       const matchesSearch =
         query === "" ||
         c.id.toLowerCase().includes(query) ||
-        c.type.toLowerCase().includes(query) ||
+        String(getComplaintType(c) || "").toLowerCase().includes(query) ||
         c.location.toLowerCase().includes(query) ||
         c.status.toLowerCase().includes(query);
       const matchesStatus = statusFilter === "All" || c.status === statusFilter;
       const matchesPriority = priorityFilter === "All" || c.priority === priorityFilter;
-      const matchesType = typeFilter === "All" || c.type === typeFilter;
+      const matchesType = typeFilter === "All" || getComplaintType(c) === typeFilter;
       return matchesSearch && matchesStatus && matchesPriority && matchesType;
     });
   }, [complaints, searchText, statusFilter, priorityFilter, typeFilter]);
@@ -417,7 +421,7 @@ function AdministratorDashboard() {
                       visibleComplaints.map((item) => (
                         <tr key={item.id}>
                           <td className="ad-id">{item.id}</td>
-                          <td>{item.type}</td>
+                          <td>{getComplaintType(item) || "Not provided"}</td>
                           <td>{item.location}</td>
                           <td>
                             <span className={statusClass(item.status)}>{item.status}</span>

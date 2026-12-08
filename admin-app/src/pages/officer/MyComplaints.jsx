@@ -38,10 +38,12 @@ function MyComplaints({
   complaints = [],
   onViewComplaint,
   onBack,
-  currentOfficerId = "OFFICER-001",
-  currentOfficerName = "Officer A",
-  currentOfficerDepartment = "Waste Management",
-  currentOfficerRegion = "Vidyagiri",
+  currentOfficerId = "",
+  currentOfficerName = "Officer",
+  currentOfficerDepartment = "Department not provided",
+  currentOfficerRegion = "Region not provided",
+  isLoading = false,
+  errorMessage = "",
 }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
@@ -110,7 +112,7 @@ function MyComplaints({
 
   const pendingCount = officerComplaints.filter(
     (complaint) =>
-      String(complaint.status).toLowerCase() === "pending"
+      ["pending", "assigned"].includes(String(complaint.status).toLowerCase())
   ).length;
 
   const completedCount = officerComplaints.filter(
@@ -144,6 +146,7 @@ function MyComplaints({
             Complaints assigned specifically to{" "}
             <strong>{currentOfficerName}</strong>.
           </p>
+          {errorMessage && <p role="alert">{errorMessage}</p>}
         </div>
 
         <div className="complaints-count">
@@ -268,6 +271,7 @@ function MyComplaints({
           >
             <option value="All">Status: All</option>
             <option value="Pending">Pending</option>
+            <option value="Assigned">Assigned</option>
             <option value="In Progress">In Progress</option>
             <option value="Completed">Completed</option>
             <option value="Resolved">Resolved</option>
@@ -313,7 +317,13 @@ function MyComplaints({
 
             <tbody>
 
-              {filteredComplaints.length > 0 ? (
+              {isLoading ? (
+                <tr>
+                  <td colSpan="5" className="no-results">
+                    Loading assigned complaints...
+                  </td>
+                </tr>
+              ) : filteredComplaints.length > 0 ? (
                 filteredComplaints.map((complaint) => (
 
                   <tr key={complaint.id}>

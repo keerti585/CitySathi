@@ -25,6 +25,11 @@ import MyComplaints from "./MyComplaints";
 import ComplaintDetails from "./ComplaintDetails";
 import Profile from "./Profile";
 import { clearAuthoritySession } from "../../services/auth";
+import {
+  getOfficerComplaints,
+  updateOfficerComplaint,
+} from "../../services/complaintService";
+import { getComplaintType } from "../../data/complaintsData";
 
 // ====================================================
 // LEAFLET MARKER ICON
@@ -65,53 +70,45 @@ const normalizeText = (value) =>
     .replace(/[_-]/g, " ")
     .replace(/\s+/g, " ");
 
-const getDepartment = (value) => {
-  const department = normalizeText(value);
-
-  const departmentAliases = {
-    "waste management": "sanitation",
-    garbage: "sanitation",
-    sanitation: "sanitation",
-
-    "roads infrastructure": "pwd",
-    "roads and infrastructure": "pwd",
-    pwd: "pwd",
-
-    "electrical street lighting": "streetlight",
-    electrical: "streetlight",
-    "street lighting": "streetlight",
-    "street light": "streetlight",
-    streetlight: "streetlight",
-
-    "water supply": "water supply",
-    water: "water supply",
-  };
-
-  return departmentAliases[department] || department;
-};
-
-const getRegion = (value) => normalizeText(value);
+const getComplaintRegion = (complaint) =>
+  complaint.region || complaint.region_name || "Region not available";
 
 const isCompleted = (status) =>
   ["completed", "resolved"].includes(normalizeText(status));
 
-const getComplaintOfficerId = (complaint) =>
-  complaint.assignedOfficerId ||
-  complaint.officerId ||
-  complaint.assignedToId ||
-  "";
-
-const getComplaintDepartment = (complaint) =>
-  complaint.department ||
-  complaint.assignedDepartment ||
-  "";
-
-const getComplaintRegion = (complaint) =>
-  complaint.region ||
-  complaint.assignedRegion ||
-  complaint.area ||
-  complaint.ward ||
-  "";
+function mapOfficerComplaint(record) {
+  const confidence =
+    typeof record.confidence === "number" &&
+    Number.isFinite(record.confidence)
+      ? record.confidence
+      : null;
+  return {
+    ...record,
+    id: record.complaint_code || record.complaint_id,
+    mongoId: record.complaint_id,
+    type:
+      record.category_label ||
+      record.category ||
+      record.issue_type ||
+      "Uncategorized",
+    category: record.category || "",
+    location: record.address || "Location not provided",
+    department: record.department_name || "Department not provided",
+    region: record.region_name || "Region not available",
+    cityName: record.city_name || "",
+    districtName: record.district_name || "",
+    priority: record.priority || "Not set",
+    assignedOfficerId: record.assigned_officer_id || "",
+    assignedOfficer: record.assigned_officer_name || "Officer",
+    lat: record.latitude,
+    lng: record.longitude,
+    date: record.created_at,
+    imageUrl: record.image_url || "",
+    resolutionPhotoUrl: record.resolution_image_url || "",
+    resolutionRemarks: record.status_remarks || "",
+    aiConfidence: confidence === null ? null : Math.round(confidence * 100),
+  };
+}
 
 // ====================================================
 // LIVE DATE AND TIME
@@ -193,7 +190,7 @@ const DashboardMap = memo(function DashboardMap({
             <Popup>
               <strong>{complaint.id}</strong>
               <br />
-              {complaint.type}
+              {getComplaintType(complaint) || "Not provided"}
               <br />
               {complaint.location}
               <br />
@@ -430,30 +427,28 @@ function OfficerDashboard() {
   }, []);
 
   const currentOfficerId =
+    officerData.officer_id ||
     officerData.officerId ||
     officerData.id ||
-    officerData._id ||
-    localStorage.getItem("officerId") ||
-    sessionStorage.getItem("officerId") ||
-    "OFFICER-001";
+    "Officer ID unavailable";
 
   const currentOfficerName =
     officerData.name ||
     officerData.fullName ||
     officerData.officerName ||
-    "Officer A";
+    "Officer";
 
   const currentOfficerDepartment =
     officerData.department ||
     officerData.assignedDepartment ||
-    "Waste Management";
+    "Department not provided";
 
   const currentOfficerRegion =
     officerData.region ||
     officerData.assignedRegion ||
     officerData.area ||
     officerData.ward ||
-    "Vidyagiri";
+    "Region not provided";
 
   // ==================================================
   // LOGOUT
@@ -485,133 +480,49 @@ function OfficerDashboard() {
   const [priorityFilter, setPriorityFilter] = useState("All");
 
   // ==================================================
-  // SAMPLE COMPLAINT DATA
-  // ==================================================
-
-  const [complaints, setComplaints] = useState([
-    {
-      id: "CC-10248",
-      type: "Garbage",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Pending",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1778,
-      lng: 75.6961,
-    },
-    {
-      id: "CC-10251",
-      type: "Waste Collection",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "Medium",
-      status: "In Progress",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1785,
-      lng: 75.6971,
-    },
-    {
-      id: "CC-10253",
-      type: "Garbage",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Completed",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1769,
-      lng: 75.6955,
-    },
-    {
-      id: "CC-10247",
-      type: "Pothole",
-      location: "Basaveshwar Main Road, Bagalkot",
-      region: "Bagalkote",
-      priority: "Medium",
-      status: "In Progress",
-      department: "PWD",
-      assignedOfficerId: "OFFICER-002",
-      assignedOfficer: "Officer B",
-      lat: 16.1815,
-      lng: 75.6952,
-    },
-    {
-      id: "CC-10246",
-      type: "Street Light",
-      location: "College Road, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Pending",
-      department: "Streetlight",
-      assignedOfficerId: "OFFICER-003",
-      assignedOfficer: "Officer C",
-      lat: 16.1752,
-      lng: 75.6915,
-    },
-    {
-      id: "CC-10245",
-      type: "Water Leakage",
-      location: "Sector 4, Bagalkot",
-      region: "Navanagar",
-      priority: "Medium",
-      status: "Resolved",
-      department: "Water Supply",
-      assignedOfficerId: "OFFICER-004",
-      assignedOfficer: "Officer D",
-      lat: 16.184,
-      lng: 75.7005,
-    },
-    {
-      id: "CC-10244",
-      type: "Road Damage",
-      location: "Ring Road, Bagalkot",
-      region: "Gaddankeri",
-      priority: "High",
-      status: "Pending",
-      department: "PWD",
-      assignedOfficerId: "OFFICER-005",
-      assignedOfficer: "Officer E",
-      lat: 16.1805,
-      lng: 75.6985,
-    },
-  ]);
+  // Assigned complaint data
 
   // ==================================================
-  // OFFICER ACCESS FILTER
+
+  const [complaints, setComplaints] = useState([]);
+  const [isLoadingComplaints, setIsLoadingComplaints] = useState(true);
+  const [complaintLoadError, setComplaintLoadError] = useState("");
+  const [complaintRetry, setComplaintRetry] = useState(0);
+
+  // ==================================================
+  // Server-scoped Officer access
   // ==================================================
 
-  const officerComplaints = useMemo(() => {
-    return complaints.filter((complaint) => {
-      const matchesOfficer =
-        String(getComplaintOfficerId(complaint)) ===
-        String(currentOfficerId);
+  const officerComplaints = complaints;
 
-      const matchesDepartment =
-        getDepartment(getComplaintDepartment(complaint)) ===
-        getDepartment(currentOfficerDepartment);
-
-      const matchesRegion =
-        getRegion(getComplaintRegion(complaint)) ===
-        getRegion(currentOfficerRegion);
-
-      return (
-        matchesOfficer &&
-        matchesDepartment &&
-        matchesRegion
-      );
-    });
-  }, [
-    complaints,
-    currentOfficerId,
-    currentOfficerDepartment,
-    currentOfficerRegion,
-  ]);
+  useEffect(() => {
+    let isCurrent = true;
+    const timer = window.setTimeout(() => {
+      if (!isCurrent) return;
+      setIsLoadingComplaints(true);
+      setComplaintLoadError("");
+      getOfficerComplaints()
+        .then((records) => {
+          if (isCurrent) setComplaints(records.map(mapOfficerComplaint));
+        })
+        .catch((error) => {
+          if (isCurrent) {
+            setComplaintLoadError(
+              error instanceof Error
+                ? error.message
+                : "Unable to load assigned complaints."
+            );
+          }
+        })
+        .finally(() => {
+          if (isCurrent) setIsLoadingComplaints(false);
+        });
+    }, 0);
+    return () => {
+      isCurrent = false;
+      window.clearTimeout(timer);
+    };
+  }, [complaintRetry]);
 
   // ==================================================
   // NOTIFICATION MANAGEMENT
@@ -648,7 +559,7 @@ function OfficerDashboard() {
         complaint.priority === "High"
           ? "High Priority Complaint"
           : "Complaint Assigned",
-      message: `${complaint.id} - ${complaint.type} at ${complaint.location}`,
+      message: `${complaint.id} - ${getComplaintType(complaint) || "Not provided"} at ${complaint.location}`,
       time: new Date().toISOString(),
       read: false,
     }));
@@ -684,7 +595,7 @@ function OfficerDashboard() {
           id: `assigned-${complaint.id}-${Date.now()}`,
           type: "assigned",
           title: "New Complaint Assigned",
-          message: `${complaint.id} - ${complaint.type} has been assigned to you.`,
+          message: `${complaint.id} - ${getComplaintType(complaint) || "Not provided"} has been assigned to you.`,
           time: new Date().toISOString(),
           read: false,
         });
@@ -754,7 +665,7 @@ function OfficerDashboard() {
   // STATUS UPDATE
   // ==================================================
 
-  const handleStatusUpdate = (
+  const handleStatusUpdate = async (
     complaintId,
     newStatus,
     updateData = {}
@@ -764,41 +675,33 @@ function OfficerDashboard() {
     );
 
     if (!targetComplaint) {
-      console.error(
-        "You cannot update a complaint that is not assigned to you."
-      );
-      return;
+      throw new Error("You cannot update a complaint that is not assigned to you.");
     }
 
     if (isCompleted(targetComplaint.status)) {
-      console.error(
-        "Completed complaints are read-only. Contact Admin if reopening is required."
+      throw new Error(
+        "Completed complaints are read-only. Contact the Administrator if reopening is required."
       );
-      return;
     }
 
+    const savedRecord = await updateOfficerComplaint(
+      targetComplaint.mongoId,
+      {
+        status: newStatus,
+        remarks: updateData.remarks,
+        resolutionPhoto: updateData.resolutionPhoto,
+      }
+    );
+    const savedComplaint = mapOfficerComplaint(savedRecord);
     setComplaints((previousComplaints) =>
       previousComplaints.map((complaint) =>
-        complaint.id === complaintId
-          ? {
-              ...complaint,
-              ...updateData,
-              status: newStatus,
-            }
-          : complaint
+        complaint.id === complaintId ? savedComplaint : complaint
       )
     );
-
     setSelectedComplaint((previousComplaint) =>
-      previousComplaint &&
-      previousComplaint.id === complaintId
-        ? {
-            ...previousComplaint,
-            ...updateData,
-            status: newStatus,
-          }
-        : previousComplaint
+      previousComplaint?.id === complaintId ? savedComplaint : previousComplaint
     );
+    return savedComplaint;
   };
 
   // ==================================================
@@ -810,6 +713,7 @@ function OfficerDashboard() {
   const pendingCount = officerComplaints.filter(
     (complaint) =>
       normalizeText(complaint.status) === "pending" ||
+      normalizeText(complaint.status) === "assigned" ||
       normalizeText(complaint.status) === "new"
   ).length;
 
@@ -862,6 +766,10 @@ function OfficerDashboard() {
     () =>
       officerComplaints.filter(
         (complaint) =>
+          complaint.lat !== null &&
+          complaint.lat !== undefined &&
+          complaint.lng !== null &&
+          complaint.lng !== undefined &&
           Number.isFinite(Number(complaint.lat)) &&
           Number.isFinite(Number(complaint.lng))
       ),
@@ -909,6 +817,8 @@ function OfficerDashboard() {
     return renderPage(
       <MyComplaints
         complaints={officerComplaints}
+        isLoading={isLoadingComplaints}
+        errorMessage={complaintLoadError}
         currentOfficerId={currentOfficerId}
         currentOfficerName={currentOfficerName}
         currentOfficerDepartment={currentOfficerDepartment}
@@ -943,6 +853,7 @@ function OfficerDashboard() {
   if (currentPage === "details") {
     return renderPage(
       <ComplaintDetails
+        key={selectedComplaint?.mongoId || selectedComplaint?.id}
         complaint={selectedComplaint}
         onBack={() => setCurrentPage("complaints")}
         onStatusUpdate={handleStatusUpdate}
@@ -1036,7 +947,7 @@ function OfficerDashboard() {
                         {complaint.id}
                       </td>
 
-                      <td>{complaint.type}</td>
+                      <td>{getComplaintType(complaint) || "Not provided"}</td>
                       <td>{complaint.location}</td>
 
                       <td>
@@ -1095,6 +1006,17 @@ function OfficerDashboard() {
           <p>
             Here's your assigned work for today.
           </p>
+          {complaintLoadError && (
+            <p role="alert">
+              {complaintLoadError}{" "}
+              <button
+                type="button"
+                onClick={() => setComplaintRetry((count) => count + 1)}
+              >
+                Retry
+              </button>
+            </p>
+          )}
         </div>
 
         <LiveDateTime />
@@ -1287,6 +1209,7 @@ function OfficerDashboard() {
             >
               <option value="All">Status: All</option>
               <option value="Pending">Status: Pending</option>
+              <option value="Assigned">Status: Assigned</option>
               <option value="In Progress">Status: In Progress</option>
               <option value="Completed">Status: Completed</option>
               <option value="Resolved">Status: Resolved</option>
@@ -1321,14 +1244,18 @@ function OfficerDashboard() {
               </thead>
 
               <tbody>
-                {filteredComplaints.length > 0 ? (
+                {isLoadingComplaints ? (
+                  <tr>
+                    <td colSpan="6">Loading assigned complaints...</td>
+                  </tr>
+                ) : filteredComplaints.length > 0 ? (
                   filteredComplaints.map((complaint) => (
                     <tr key={complaint.id}>
                       <td className="complaint-id">
                         {complaint.id}
                       </td>
 
-                      <td>{complaint.type}</td>
+                      <td>{getComplaintType(complaint) || "Not provided"}</td>
                       <td>{complaint.location}</td>
 
                       <td>
@@ -1372,8 +1299,9 @@ function OfficerDashboard() {
                         padding: "30px",
                       }}
                     >
-                      No complaints found for your officer ID,
-                      department and region.
+                      {complaintLoadError
+                        ? "Assigned complaints could not be loaded."
+                        : "No complaints are currently assigned to you."}
                     </td>
                   </tr>
                 )}
@@ -1446,7 +1374,7 @@ function OfficerDashboard() {
                   </strong>
 
                   <p>
-                    {complaint.type} • {complaint.location}
+                    {getComplaintType(complaint) || "Not provided"} • {complaint.location}
                   </p>
                 </div>
 
