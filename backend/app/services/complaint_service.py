@@ -1,0 +1,989 @@
+import base64
+import binascii
+import logging
+import re
+import threading
+from collections import Counter, defaultdict
+from datetime import datetime, timedelta, timezone
+from math import floor
+
+from bson import Binary, ObjectId
+from pymongo import ASCENDING, DESCENDING
+from pymongo.errors import DuplicateKeyError
+
+from app.db.mongodb import database
+
+logger = logging.getLogger(__name__)
+
+complaints_collection = database["complaints"]
+departments_collection = database["departments"]
+officers_collection = database["officers"]
+regions_collection = database["regions"]
+
+HOTSPOT_CELL_SIZE = 0.01
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+_indexes_ready = False
+_indexes_lock = threading.Lock()
+
+
+class InvalidComplaintIdError(ValueError):
+    pass
+
+
+class ComplaintNotFoundError(LookupError):
+    pass
+
+
+class InvalidComplaintFilterError(ValueError):
+    pass
+
+
+class InvalidComplaintAssignmentError(ValueError):
+    pass
+
+
+class InvalidComplaintStatusError(ValueError):
+    pass
+
+
+class DuplicateComplaintError(ValueError):
+    pass
+
+
+def ensure_complaint_indexes():
+    global _indexes_ready
+    if _indexes_ready:
+        return
+
+    with _indexes_lock:
+        if _indexes_ready:
+            return
+        complaints_collection.create_index(
+            [("complaint_id", ASCENDING)],
+            unique=True,
+            name="complaints_id_unique",
+            partialFilterExpression={
+                "complaint_id": {"$type": "string", "$gt": ""}
+            },
+        )
+        complaints_collection.create_index(
+            [("citizen_id", ASCENDING), ("created_at", DESCENDING)],
+            name="complaints_citizen_created_at_desc",
+        )
+        complaints_collection.create_index(
+            [("status", ASCENDING), ("created_at", DESCENDING)],
+            name="complaints_status_created_at_desc",
+        )
+        complaints_collection.create_index(
+            [("assigned_department_id", ASCENDING)],
+            name="complaints_assigned_department_id",
+        )
+        _indexes_ready = True
+
+
+def _utc_datetime(value):
+    if isinstance(value, datetime):
+        if value.tzinfo is None:
+            return value.replace(tzinfo=timezone.utc)
+        return value.astimezone(timezone.utc)
+    if isinstance(value, str):
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        return _utc_datetime(parsed)
+    return None
+
+
+def _iso_datetime(value):
+    normalized = _utc_datetime(value)
+    return normalized.isoformat() if normalized else None
+
+
+def _string(value, fallback=""):
+    return value if isinstance(value, str) else fallback
+
+
+def _safe_history(history):
+    if not isinstance(history, list):
+        return []
+    sanitized = []
+    for event in history:
+        if not isinstance(event, dict):
+            continue
+        sanitized.append(
+            {
+                key: _iso_datetime(value) if isinstance(value, datetime) else value
+                for key, value in event.items()
+                if key not in {"password_hash", "setup_code_hash", "token"}
+            }
+        )
+    return sanitized
+
+
+def _photo_data_uri(document):
+    image = document.get("photo")
+    content_type = document.get("photo_content_type")
+    if not isinstance(image, (bytes, bytearray, Binary)) or content_type not in ALLOWED_IMAGE_TYPES:
+        return None
+    encoded = base64.b64encode(bytes(image)).decode("ascii")
+    return f"data:{content_type};base64,{encoded}"
+
+
+def serialize_complaint(document, include_image=False):
+    complaint_id = _string(
+        document.get("complaint_id") or document.get("id") or document.get("_id")
+    )
+    location = document.get("location")
+    if isinstance(location, dict):
+        location = (
+            location.get("address")
+            or location.get("name")
+            or location.get("formatted_address")
+        )
+    if not isinstance(location, str):
+        location = _string(document.get("locationName") or document.get("address"))
+
+    citizen = document.get("citizen")
+    if not isinstance(citizen, dict):
+        citizen = {}
+    created_at = (
+        document.get("created_at")
+        or document.get("createdAt")
+        or document.get("timestamp")
+    )
+    category = (
+        document.get("category")
+        or document.get("issue_type")
+        or document.get("issueType")
+        or document.get("type")
+        or "Uncategorized"
+    )
+    department_id = (
+        document.get("assigned_department_id")
+        or document.get("department_id")
+    )
+    department_name = (
+        document.get("assigned_department_name")
+        or document.get("department_name")
+        or document.get("department")
+        or document.get("assigned_department")
+    )
+    result = {
+        "id": complaint_id,
+        "complaint_id": complaint_id,
+        "category": _string(category, "Uncategorized"),
+        "type": _string(category, "Uncategorized"),
+        "detected_issue": _string(document.get("detected_issue")) or None,
+        "confidence": document.get("confidence"),
+        "title": _string(document.get("title")),
+        "description": _string(document.get("description")),
+        "location": location,
+        "latitude": document.get("latitude", document.get("lat")),
+        "longitude": document.get("longitude", document.get("lng")),
+        "region_id": document.get("region_id"),
+        "region": document.get("region"),
+        "gps_accuracy": document.get("gps_accuracy", document.get("gpsAccuracy")),
+        "location_source": document.get("location_source", document.get("locationSource")),
+        "priority": _string(document.get("priority"), "Medium"),
+        "status": _string(document.get("status"), "Pending"),
+        "created_at": _iso_datetime(created_at),
+        "department_id": department_id,
+        "department_name": department_name if isinstance(department_name, str) else None,
+        "assigned_department_id": department_id,
+        "assigned_department": department_name if isinstance(department_name, str) else None,
+        "assigned_officer_id": document.get("assigned_officer_id"),
+        "assigned_officer_name": document.get("assigned_officer_name"),
+        "citizen_name": _string(document.get("citizen_name") or citizen.get("name")),
+        "citizen_email": _string(document.get("citizen_email") or citizen.get("email")),
+        "assignment_history": _safe_history(document.get("assignment_history")),
+        "status_history": _safe_history(document.get("status_history")),
+    }
+    if include_image:
+        result["image_data_uri"] = _photo_data_uri(document)
+        result["photo_name"] = _string(document.get("photo_name")) or None
+    return result
+
+
+def decode_image_data(image_data):
+    if image_data is None:
+        return None
+    if not isinstance(image_data, str):
+        raise ValueError("Complaint image must be a data URL.")
+    match = re.fullmatch(
+        r"data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})",
+        image_data.strip(),
+    )
+    if not match:
+        raise ValueError("Complaint image must be a valid base64 image data URL.")
+    content_type = match.group(1).lower()
+    if content_type not in ALLOWED_IMAGE_TYPES:
+        raise ValueError("Only JPEG, PNG, WebP, or GIF images are supported.")
+    try:
+        image = base64.b64decode(match.group(2), validate=True)
+    except (binascii.Error, ValueError) as exc:
+        raise ValueError("Complaint image data is invalid.") from exc
+    if not image or len(image) > MAX_IMAGE_BYTES:
+        raise ValueError("Complaint images must be smaller than 5 MB.")
+    return content_type, Binary(image)
+
+
+def create_complaint(
+    *,
+    citizen_id,
+    citizen_name,
+    citizen_email,
+    category,
+    location,
+    description,
+    latitude,
+    longitude,
+    gps_accuracy,
+    location_source,
+    image_data,
+    detected_issue=None,
+    confidence=None,
+):
+    ensure_complaint_indexes()
+    now = datetime.now(timezone.utc)
+    complaint_id = f"CMP-{ObjectId()}"
+    document = {
+        "complaint_id": complaint_id,
+        "citizen_id": str(citizen_id),
+        "citizen_name": citizen_name,
+        "citizen_email": citizen_email,
+        "category": category,
+        "detected_issue": detected_issue,
+        "confidence": confidence,
+        "description": description,
+        "location": location,
+        "latitude": latitude,
+        "longitude": longitude,
+        "gps_accuracy": gps_accuracy,
+        "location_source": location_source,
+        "priority": "Medium",
+        "status": "Pending",
+        "created_at": now,
+        "updated_at": now,
+        "department_id": None,
+        "assigned_department_id": None,
+        "assigned_department_name": None,
+        "assigned_officer_id": None,
+        "assigned_officer_name": None,
+        "assignment_history": [],
+        "status_history": [
+            {
+                "status": "Pending",
+                "changed_at": now,
+                "changed_by_id": str(citizen_id),
+                "changed_by_role": "citizen",
+            }
+        ],
+    }
+    photo = decode_image_data(image_data)
+    if photo:
+        document["photo_content_type"], document["photo"] = photo
+    try:
+        complaints_collection.insert_one(document)
+    except DuplicateKeyError as exc:
+        logger.exception("Complaint identifier uniqueness constraint was violated.")
+        raise DuplicateComplaintError("Unable to create a unique complaint ID.") from exc
+    return serialize_complaint(document, include_image=True)
+
+
+def _valid_complaint_id(value):
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"CMP-[A-Za-z0-9-]{1,75}", value.strip())
+    ):
+        raise InvalidComplaintIdError("Complaint ID is invalid.")
+    return value.strip()
+
+
+def _find_complaint(complaint_id):
+    normalized = _valid_complaint_id(complaint_id)
+    return complaints_collection.find_one(
+        {
+            "$or": [
+                {"complaint_id": normalized},
+                {"id": normalized},
+                {"_id": ObjectId(normalized) if ObjectId.is_valid(normalized) else None},
+            ]
+        }
+    )
+
+
+def get_admin_complaint(complaint_id):
+    document = _find_complaint(complaint_id)
+    if document is None:
+        raise ComplaintNotFoundError("Complaint not found.")
+    return serialize_complaint(document, include_image=True)
+
+
+def get_complaint_history(complaint_id):
+    document = _find_complaint(complaint_id)
+    if document is None:
+        raise ComplaintNotFoundError("Complaint not found.")
+    return {
+        "complaint_id": document.get("complaint_id") or document.get("id"),
+        "assignment_history": _safe_history(document.get("assignment_history")),
+        "status_history": _safe_history(document.get("status_history")),
+    }
+
+
+def get_citizen_complaint(complaint_id, citizen_id):
+    document = _find_complaint(complaint_id)
+    if document is None or document.get("citizen_id") != str(citizen_id):
+        raise ComplaintNotFoundError("Complaint not found.")
+    return serialize_complaint(document, include_image=True)
+
+
+def _date_range_clause(date_from, date_to):
+    clauses = []
+    date_fields = ("created_at", "createdAt", "timestamp")
+    for field in date_fields:
+        bounds = {}
+        if date_from is not None:
+            bounds["$gte"] = date_from
+        if date_to is not None:
+            bounds["$lt"] = date_to
+        if bounds:
+            clauses.append({field: bounds})
+    return {"$or": clauses} if clauses else None
+
+
+def _parse_date(value, parameter):
+    if value is None:
+        return None
+    parsed = _utc_datetime(value)
+    if parsed is None:
+        raise InvalidComplaintFilterError(f"{parameter} must be a valid ISO date.")
+    if parameter == "date_to" and isinstance(value, str) and len(value) == 10:
+        parsed += timedelta(days=1)
+    return parsed
+
+
+def build_complaint_query(
+    *,
+    search=None,
+    category=None,
+    status_filter=None,
+    priority=None,
+    department_id=None,
+    date_from=None,
+    date_to=None,
+    assignment=None,
+    hotspot=None,
+):
+    clauses = []
+    if search:
+        escaped = re.escape(search.strip())
+        clauses.append(
+            {
+                "$or": [
+                    {"complaint_id": {"$regex": escaped, "$options": "i"}},
+                    {"id": {"$regex": escaped, "$options": "i"}},
+                    {"category": {"$regex": escaped, "$options": "i"}},
+                    {"type": {"$regex": escaped, "$options": "i"}},
+                    {"issue_type": {"$regex": escaped, "$options": "i"}},
+                    {"location": {"$regex": escaped, "$options": "i"}},
+                    {"locationName": {"$regex": escaped, "$options": "i"}},
+                ]
+            }
+        )
+    if category:
+        clauses.append(
+            {
+                "$or": [
+                    {"category": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
+                    {"type": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
+                    {"issue_type": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
+                    {"issueType": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
+                ]
+            }
+        )
+    if status_filter:
+        clauses.append(
+            {"status": {"$regex": f"^{re.escape(status_filter.strip())}$", "$options": "i"}}
+        )
+    if priority:
+        clauses.append(
+            {"priority": {"$regex": f"^{re.escape(priority.strip())}$", "$options": "i"}}
+        )
+    if department_id:
+        clauses.append(
+            {
+                "$or": [
+                    {"department_id": department_id},
+                    {"assigned_department_id": department_id},
+                ]
+            }
+        )
+    if assignment not in (None, "assigned", "unassigned"):
+        raise InvalidComplaintFilterError(
+            "assignment must be assigned or unassigned."
+        )
+    if assignment == "assigned":
+        clauses.append(
+            {"assigned_officer_id": {"$exists": True, "$nin": [None, ""]}}
+        )
+    elif assignment == "unassigned":
+        clauses.append(
+            {
+                "$or": [
+                    {"assigned_officer_id": {"$exists": False}},
+                    {"assigned_officer_id": None},
+                    {"assigned_officer_id": ""},
+                ]
+            }
+        )
+    start = _parse_date(date_from, "date_from")
+    end = _parse_date(date_to, "date_to")
+    if start and end and start > end:
+        raise InvalidComplaintFilterError("date_from must be earlier than date_to.")
+    date_clause = _date_range_clause(start, end)
+    if date_clause:
+        clauses.append(date_clause)
+    if hotspot:
+        latitude, longitude = hotspot
+        lat_cell = floor(latitude / HOTSPOT_CELL_SIZE)
+        lng_cell = floor(longitude / HOTSPOT_CELL_SIZE)
+        clauses.append(
+            {
+                "$expr": {
+                    "$and": [
+                        {
+                            "$eq": [
+                                {
+                                    "$floor": {
+                                        "$divide": [
+                                            {"$ifNull": ["$latitude", "$lat"]},
+                                            HOTSPOT_CELL_SIZE,
+                                        ]
+                                    }
+                                },
+                                lat_cell,
+                            ]
+                        },
+                        {
+                            "$eq": [
+                                {
+                                    "$floor": {
+                                        "$divide": [
+                                            {"$ifNull": ["$longitude", "$lng"]},
+                                            HOTSPOT_CELL_SIZE,
+                                        ]
+                                    }
+                                },
+                                lng_cell,
+                            ]
+                        },
+                    ]
+                }
+            }
+        )
+    return {"$and": clauses} if clauses else {}
+
+
+def list_admin_complaints(
+    *,
+    page,
+    page_size,
+    search=None,
+    category=None,
+    status_filter=None,
+    priority=None,
+    department_id=None,
+    date_from=None,
+    date_to=None,
+    sort="newest",
+    assignment=None,
+    hotspot=None,
+):
+    ensure_complaint_indexes()
+    if sort not in {"newest", "oldest"}:
+        raise InvalidComplaintFilterError("sort must be newest or oldest.")
+    query = build_complaint_query(
+        search=search,
+        category=category,
+        status_filter=status_filter,
+        priority=priority,
+        department_id=department_id,
+        date_from=date_from,
+        date_to=date_to,
+        assignment=assignment,
+        hotspot=hotspot,
+    )
+    direction = DESCENDING if sort == "newest" else ASCENDING
+    cursor = complaints_collection.find(query, {"photo": 0}).sort("created_at", direction)
+    total = complaints_collection.count_documents(query)
+    records = [
+        serialize_complaint(document)
+        for document in cursor.skip((page - 1) * page_size).limit(page_size)
+    ]
+    return {
+        "items": records,
+        "page": page,
+        "page_size": page_size,
+        "total": total,
+        "total_pages": (total + page_size - 1) // page_size,
+    }
+
+
+def _officer_is_active(officer):
+    active = officer.get("is_active")
+    if isinstance(active, bool):
+        return active
+    return officer.get("status") != "inactive"
+
+
+def assign_complaint(complaint_id, department_id, officer_id, admin_id):
+    document = _find_complaint(complaint_id)
+    if document is None:
+        raise ComplaintNotFoundError("Complaint not found.")
+    if document.get("status") == "Resolved":
+        raise InvalidComplaintAssignmentError(
+            "Resolved complaints cannot be assigned. Reopen the complaint first."
+        )
+
+    department = departments_collection.find_one({"department_id": department_id})
+    if department is None:
+        raise InvalidComplaintAssignmentError("Department not found.")
+    if department.get("status") != "active":
+        raise InvalidComplaintAssignmentError("Only active departments can receive assignments.")
+
+    officer = officers_collection.find_one({"officer_id": officer_id})
+    if officer is None:
+        raise InvalidComplaintAssignmentError("Officer not found.")
+    if not _officer_is_active(officer):
+        raise InvalidComplaintAssignmentError("Inactive officers cannot receive assignments.")
+    if officer.get("department_id") != department_id:
+        raise InvalidComplaintAssignmentError(
+            "Officer must belong to the selected department."
+        )
+    complaint_region = document.get("region_id") or document.get("region")
+    if complaint_region:
+        region_id = complaint_region
+        if not (isinstance(complaint_region, str) and complaint_region.upper().startswith("REG")):
+            region = regions_collection.find_one({"region_name": complaint_region})
+            if region is None:
+                raise InvalidComplaintAssignmentError(
+                    "Complaint region could not be matched to an active region."
+                )
+            region_id = region.get("region_id")
+        if officer.get("region_id") != region_id:
+            raise InvalidComplaintAssignmentError(
+                "Officer region must match the complaint region."
+            )
+    if (
+        document.get("assigned_department_id") == department_id
+        and document.get("assigned_officer_id") == officer_id
+    ):
+        raise InvalidComplaintAssignmentError(
+            "This complaint is already assigned to that officer."
+        )
+
+    now = datetime.now(timezone.utc)
+    previous_assignment = {
+        "department_id": document.get("assigned_department_id"),
+        "department_name": document.get("assigned_department_name"),
+        "officer_id": document.get("assigned_officer_id"),
+        "officer_name": document.get("assigned_officer_name"),
+    }
+    event = {
+        "department_id": department_id,
+        "department_name": department.get("department_name"),
+        "officer_id": officer_id,
+        "officer_name": officer.get("name"),
+        "assigned_at": now,
+        "assigned_by_admin_id": str(admin_id),
+        "previous_assignment": previous_assignment,
+    }
+    complaints_collection.update_one(
+        {"_id": document["_id"]},
+        {
+            "$set": {
+                "department_id": department_id,
+                "assigned_department_id": department_id,
+                "assigned_department_name": department.get("department_name"),
+                "assigned_officer_id": officer_id,
+                "assigned_officer_name": officer.get("name"),
+                "updated_at": now,
+            },
+            "$push": {"assignment_history": event},
+        },
+    )
+    return get_admin_complaint(document.get("complaint_id") or document.get("id"))
+
+
+STATUS_TRANSITIONS = {
+    "Pending": {"In Progress"},
+    "In Progress": {"Pending", "Resolved"},
+    "Resolved": {"Pending"},
+}
+
+
+def update_complaint_status(complaint_id, next_status, admin_id):
+    document = _find_complaint(complaint_id)
+    if document is None:
+        raise ComplaintNotFoundError("Complaint not found.")
+    current_status = document.get("status", "Pending")
+    if next_status not in STATUS_TRANSITIONS.get(current_status, set()):
+        raise InvalidComplaintStatusError(
+            f"A {current_status} complaint cannot be changed to {next_status}."
+        )
+    if next_status == "In Progress" and not document.get("assigned_officer_id"):
+        raise InvalidComplaintStatusError(
+            "Assign an officer before moving this complaint to In Progress."
+        )
+    now = datetime.now(timezone.utc)
+    complaints_collection.update_one(
+        {"_id": document["_id"]},
+        {
+            "$set": {"status": next_status, "updated_at": now},
+            "$push": {
+                "status_history": {
+                    "status": next_status,
+                    "previous_status": current_status,
+                    "changed_at": now,
+                    "changed_by_id": str(admin_id),
+                    "changed_by_role": "admin",
+                }
+            },
+        },
+    )
+    return get_admin_complaint(document.get("complaint_id") or document.get("id"))
+
+
+def _dashboard_pipeline():
+    category = {
+        "$ifNull": [
+            "$category",
+            {"$ifNull": ["$issue_type", {"$ifNull": ["$issueType", {"$ifNull": ["$type", "Uncategorized"]}]}]},
+        ]
+    }
+    department = {
+        "$ifNull": [
+            "$assigned_department_id",
+            {"$ifNull": ["$department_id", {"$ifNull": ["$department", "Unassigned"]}]},
+        ]
+    }
+    region = {"$ifNull": ["$region_id", {"$ifNull": ["$region", ""]}]}
+    return [
+        {
+            "$facet": {
+                "statuses": [
+                    {"$group": {"_id": {"$toLower": {"$ifNull": ["$status", "pending"]}}, "count": {"$sum": 1}}}
+                ],
+                "categories": [
+                    {"$group": {"_id": category, "count": {"$sum": 1}}},
+                    {"$sort": {"count": -1, "_id": 1}},
+                ],
+                "departments": [
+                    {"$group": {"_id": department, "count": {"$sum": 1}}},
+                    {"$sort": {"count": -1, "_id": 1}},
+                ],
+                "regions": [
+                    {"$match": {"$or": [{"region_id": {"$exists": True}}, {"region": {"$exists": True}}]}},
+                    {"$group": {"_id": region, "count": {"$sum": 1}}},
+                    {"$sort": {"count": -1, "_id": 1}},
+                ],
+                "assignments": [
+                    {
+                        "$group": {
+                            "_id": {
+                                "$cond": [
+                                    {"$ifNull": ["$assigned_officer_id", False]},
+                                    "assigned",
+                                    "unassigned",
+                                ]
+                            },
+                            "count": {"$sum": 1},
+                        }
+                    }
+                ],
+                "recent": [
+                    {"$sort": {"created_at": -1}},
+                    {"$limit": 8},
+                    {"$project": {"photo": 0, "password_hash": 0, "setup_code_hash": 0}},
+                ],
+            }
+        }
+    ]
+
+
+def dashboard_summary():
+    ensure_complaint_indexes()
+    response = list(complaints_collection.aggregate(_dashboard_pipeline()))
+    facets = response[0] if response else {}
+    status_counts = Counter()
+    for item in facets.get("statuses", []):
+        raw_status = _string(item.get("_id")).strip().lower().replace("_", " ")
+        if raw_status in {"pending", "submitted", "under review"}:
+            status_counts["Pending"] += item.get("count", 0)
+        elif raw_status in {"in progress", "in-progress", "assigned"}:
+            status_counts["In Progress"] += item.get("count", 0)
+        elif raw_status == "resolved":
+            status_counts["Resolved"] += item.get("count", 0)
+        else:
+            status_counts["Other"] += item.get("count", 0)
+
+    total = sum(status_counts.values())
+    categories = [
+        {"category": _string(item.get("_id"), "Uncategorized"), "count": item.get("count", 0)}
+        for item in facets.get("categories", [])
+    ]
+    department_items = facets.get("departments", [])
+    department_ids = [
+        item["_id"] for item in department_items
+        if isinstance(item.get("_id"), str) and item["_id"] != "Unassigned"
+    ]
+    department_names = {
+        document.get("department_id"): document.get("department_name")
+        for document in departments_collection.find(
+            {"department_id": {"$in": department_ids}},
+            {"_id": 0, "department_id": 1, "department_name": 1},
+        )
+    }
+    departments = [
+        {
+            "department_id": item.get("_id") if item.get("_id") != "Unassigned" else None,
+            "department": department_names.get(item.get("_id")) or _string(item.get("_id"), "Unassigned"),
+            "count": item.get("count", 0),
+        }
+        for item in department_items
+    ]
+    regions = [
+        {"region": _string(item.get("_id")), "count": item.get("count", 0)}
+        for item in facets.get("regions", [])
+        if item.get("_id")
+    ]
+    assignments = {item.get("_id"): item.get("count", 0) for item in facets.get("assignments", [])}
+    recent = [
+        serialize_complaint(document)
+        for document in facets.get("recent", [])
+    ]
+    return {
+        "total": total,
+        "statuses": {
+            "pending": status_counts["Pending"],
+            "in_progress": status_counts["In Progress"],
+            "resolved": status_counts["Resolved"],
+            "other": status_counts["Other"],
+        },
+        "categories": categories,
+        "departments": departments,
+        "regions": regions,
+        "assignments": {
+            "assigned": assignments.get("assigned", 0),
+            "unassigned": assignments.get("unassigned", 0),
+        },
+        "recent": recent,
+    }
+
+
+def _hotspot_pipeline(
+    category=None,
+    status_filter=None,
+    priority=None,
+    department_id=None,
+    date_from=None,
+    date_to=None,
+):
+    match = {}
+    clauses = []
+    if category:
+        clauses.append(
+            {
+                "$or": [
+                    {"category": {"$regex": f"^{re.escape(category)}$", "$options": "i"}},
+                    {"type": {"$regex": f"^{re.escape(category)}$", "$options": "i"}},
+                    {"issue_type": {"$regex": f"^{re.escape(category)}$", "$options": "i"}},
+                    {"issueType": {"$regex": f"^{re.escape(category)}$", "$options": "i"}},
+                ]
+            }
+        )
+    if status_filter:
+        clauses.append(
+            {"status": {"$regex": f"^{re.escape(status_filter)}$", "$options": "i"}}
+        )
+    if priority:
+        clauses.append(
+            {"priority": {"$regex": f"^{re.escape(priority)}$", "$options": "i"}}
+        )
+    if department_id:
+        clauses.append(
+            {
+                "$or": [
+                    {"department_id": department_id},
+                    {"assigned_department_id": department_id},
+                ]
+            }
+        )
+    start = _parse_date(date_from, "date_from")
+    end = _parse_date(date_to, "date_to")
+    if start and end and start > end:
+        raise InvalidComplaintFilterError("date_from must be earlier than date_to.")
+    date_clause = _date_range_clause(start, end)
+    if date_clause:
+        clauses.append(date_clause)
+    if clauses:
+        match = {"$and": clauses}
+    return [
+        {"$match": match},
+        {
+            "$addFields": {
+                "__lat": {"$convert": {"input": {"$ifNull": ["$latitude", "$lat"]}, "to": "double", "onError": None, "onNull": None}},
+                "__lng": {"$convert": {"input": {"$ifNull": ["$longitude", "$lng"]}, "to": "double", "onError": None, "onNull": None}},
+            }
+        },
+        {
+            "$match": {
+                "$expr": {
+                    "$and": [
+                        {"$ne": ["$__lat", None]},
+                        {"$ne": ["$__lng", None]},
+                        {"$gte": ["$__lat", -90]},
+                        {"$lte": ["$__lat", 90]},
+                        {"$gte": ["$__lng", -180]},
+                        {"$lte": ["$__lng", 180]},
+                    ]
+                }
+            }
+        },
+        {
+            "$project": {
+                "complaint_id": {
+                    "$ifNull": [
+                        "$complaint_id",
+                        {"$ifNull": ["$id", {"$toString": "$_id"}]},
+                    ]
+                },
+                "category": {"$ifNull": ["$category", {"$ifNull": ["$issue_type", {"$ifNull": ["$issueType", {"$ifNull": ["$type", "Uncategorized"]}]}]}]},
+                "location": {"$ifNull": ["$location", "$locationName"]},
+                "status": {"$ifNull": ["$status", "Pending"]},
+                "priority": {"$ifNull": ["$priority", "Medium"]},
+                "latitude": "$__lat",
+                "longitude": "$__lng",
+            }
+        },
+        {
+            "$group": {
+                "_id": {
+                    "lat_cell": {"$floor": {"$divide": ["$latitude", HOTSPOT_CELL_SIZE]}},
+                    "lng_cell": {"$floor": {"$divide": ["$longitude", HOTSPOT_CELL_SIZE]}},
+                },
+                "count": {"$sum": 1},
+                "latitude_total": {"$sum": "$latitude"},
+                "longitude_total": {"$sum": "$longitude"},
+                "complaints": {
+                    "$push": {
+                        "id": "$complaint_id",
+                        "category": "$category",
+                        "location": "$location",
+                        "status": "$status",
+                        "priority": "$priority",
+                        "latitude": "$latitude",
+                        "longitude": "$longitude",
+                    }
+                },
+            }
+        },
+    ]
+
+
+def _hotspot_location(value):
+    if isinstance(value, str):
+        return value.strip() or None
+    if isinstance(value, dict):
+        for key in ("address", "name", "formatted_address"):
+            location = value.get(key)
+            if isinstance(location, str) and location.strip():
+                return location.strip()
+    return None
+
+
+def problem_hotspots(
+    *,
+    category=None,
+    status_filter=None,
+    priority=None,
+    department_id=None,
+    date_from=None,
+    date_to=None,
+):
+    ensure_complaint_indexes()
+    groups = complaints_collection.aggregate(
+        _hotspot_pipeline(
+            category,
+            status_filter,
+            priority,
+            department_id,
+            date_from,
+            date_to,
+        )
+    )
+    hotspots = []
+    for group in groups:
+        entries = group.get("complaints", [])
+        category_counts = Counter(
+            _string(entry.get("category"), "Uncategorized") for entry in entries
+        )
+        location_counts = Counter(
+            location
+            for entry in entries
+            if (location := _hotspot_location(entry.get("location")))
+        )
+        dominant_category = (
+            category_counts.most_common(1)[0][0] if category_counts else "Uncategorized"
+        )
+        cell = group.get("_id", {})
+        count = group.get("count", 0)
+        hotspots.append(
+            {
+                "hotspot_id": f"{cell.get('lat_cell')}:{cell.get('lng_cell')}",
+                "latitude": group.get("latitude_total", 0) / count if count else None,
+                "longitude": group.get("longitude_total", 0) / count if count else None,
+                "count": count,
+                "dominant_category": dominant_category,
+                "categories": [
+                    {"category": name, "count": amount}
+                    for name, amount in category_counts.most_common()
+                ],
+                "location": location_counts.most_common(1)[0][0] if location_counts else None,
+                "complaint_ids": [
+                    entry.get("id") for entry in entries if isinstance(entry.get("id"), str)
+                ],
+                "complaints": [
+                    {
+                        "id": _string(entry.get("id"), "Unknown complaint"),
+                        "category": _string(entry.get("category"), "Uncategorized"),
+                        "status": _string(entry.get("status"), "Pending"),
+                        "priority": _string(entry.get("priority"), "Medium"),
+                        "location": _hotspot_location(entry.get("location")),
+                        "latitude": entry.get("latitude"),
+                        "longitude": entry.get("longitude"),
+                    }
+                    for entry in entries
+                ],
+            }
+        )
+    return sorted(hotspots, key=lambda hotspot: hotspot["count"], reverse=True)
+
+
+def eligible_officers(department_id, region_id=None):
+    query = {"department_id": department_id, "is_active": {"$ne": False}}
+    if region_id:
+        query["region_id"] = region_id
+    return [
+        {
+            "officer_id": officer.get("officer_id"),
+            "name": officer.get("name"),
+            "department_id": officer.get("department_id"),
+            "region_id": officer.get("region_id"),
+            "is_active": _officer_is_active(officer),
+        }
+        for officer in officers_collection.find(query, {"_id": 0})
+        if _officer_is_active(officer)
+    ]

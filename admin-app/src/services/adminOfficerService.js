@@ -36,7 +36,12 @@ function getResponseError(response, data, fallback) {
   return fallback;
 }
 
-async function requestOfficers({ method = "GET", body, fallback } = {}) {
+async function requestOfficers({
+  method = "GET",
+  path = OFFICERS_PATH,
+  body,
+  fallback,
+} = {}) {
   if (!API_BASE_URL) {
     throw new Error("The administrator API URL is not configured.");
   }
@@ -57,7 +62,7 @@ async function requestOfficers({ method = "GET", body, fallback } = {}) {
 
     try {
       response = await fetch(
-        `${API_BASE_URL.replace(/\/+$/, "")}${OFFICERS_PATH}`,
+        `${API_BASE_URL.replace(/\/+$/, "")}${path}`,
         {
           method,
           headers: {
@@ -95,6 +100,50 @@ export async function getOfficers() {
   });
   if (!Array.isArray(data)) {
     throw new Error("The server returned an invalid officer directory response.");
+  }
+  return data;
+}
+
+export async function getOfficer(officerId) {
+  const data = await requestOfficers({
+    path: `${OFFICERS_PATH}/${encodeURIComponent(officerId)}`,
+    fallback: "Unable to load officer details. Please try again.",
+  });
+  if (!data || data.officer_id !== officerId) {
+    throw new Error("The server returned invalid officer details.");
+  }
+  return data;
+}
+
+export async function updateOfficer(
+  officerId,
+  { name, email, phone_number, department_id, region_id }
+) {
+  const data = await requestOfficers({
+    method: "PUT",
+    path: `${OFFICERS_PATH}/${encodeURIComponent(officerId)}`,
+    body: { name, email, phone_number, department_id, region_id },
+    fallback: "Unable to update the officer. Please review the details and try again.",
+  });
+  if (!data || data.officer_id !== officerId) {
+    throw new Error("The server returned an invalid officer update response.");
+  }
+  return data;
+}
+
+export async function updateOfficerAvailability(officerId, isActive) {
+  const data = await requestOfficers({
+    method: "PATCH",
+    path: `${OFFICERS_PATH}/${encodeURIComponent(officerId)}/status`,
+    body: { is_active: isActive },
+    fallback: "Unable to change officer availability. Please try again.",
+  });
+  if (
+    !data ||
+    data.officer_id !== officerId ||
+    data.is_active !== isActive
+  ) {
+    throw new Error("The server returned an invalid officer status response.");
   }
   return data;
 }

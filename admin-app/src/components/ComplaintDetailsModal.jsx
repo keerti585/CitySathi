@@ -1,4 +1,5 @@
 import "../pages/admin/AdministratorDashboard.css";
+import "./ComplaintDetailsModal.css";
 import { useEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { statusClass, priorityClass } from "../data/complaintsData";
@@ -17,8 +18,17 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
      page that opened this modal is still holding an older copy of the complaint. */
   const store = useComplaintStore();
   const live = store.complaintsById.get(complaint.id) || complaint;
-  const officerId = store.assignments[live.id];
+  const officerId = live.assigned_officer_id || store.assignments[live.id];
   const officer = officerId ? store.officersById.get(officerId) : undefined;
+  const assignedOfficer = live.assigned_officer_name
+    ? `${live.assigned_officer_name} (${officerId})`
+    : officer
+      ? `${officer.name} (${officer.id})`
+      : "Not assigned";
+  const department =
+    live.assigned_department ||
+    live.department_name ||
+    getComplaintDepartment(live);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -70,7 +80,7 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ad-modal-head">
-          <h2 id="ad-modal-title">Complaint {live.id}</h2>
+          <h2 id="ad-modal-title">Complaint {live.id || live.complaint_id}</h2>
           <button
             type="button"
             className="ad-icon-btn"
@@ -109,26 +119,79 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
           </div>
           <div>
             <dt>Department</dt>
-            <dd>{getComplaintDepartment(live)}</dd>
+            <dd>{department}</dd>
           </div>
           <div>
             <dt>Assigned officer</dt>
             <dd>
-              {officer
-                ? `${officer.name} (${officer.id})${officer.status === "Active" ? "" : ", inactive"}`
-                : "Not assigned"}
+              {assignedOfficer}
             </dd>
           </div>
+          <div>
+            <dt>Assigned officer ID</dt>
+            <dd>{officerId || "—"}</dd>
+          </div>
+          {live.citizen_name && (
+            <div>
+              <dt>Citizen</dt>
+              <dd>{live.citizen_name}{live.citizen_email ? ` · ${live.citizen_email}` : ""}</dd>
+            </div>
+          )}
+          {(live.latitude != null || live.longitude != null) && (
+            <div>
+              <dt>Coordinates</dt>
+              <dd>{live.latitude ?? "—"}, {live.longitude ?? "—"}</dd>
+            </div>
+          )}
           <div className="ad-details-wide">
             <dt>Description</dt>
             <dd>{live.description}</dd>
           </div>
+          {live.imageData && (
+            <div className="ad-details-wide">
+              <dt>Uploaded image</dt>
+              <dd><img className="ad-complaint-image" src={live.imageData} alt={`Evidence for complaint ${live.id}`} /></dd>
+            </div>
+          )}
+          {Array.isArray(live.assignment_history) && live.assignment_history.length > 0 && (
+            <div className="ad-details-wide">
+              <dt>Assignment history</dt>
+              <dd>
+                <ol className="ad-history-list">
+                  {live.assignment_history.map((event, index) => (
+                    <li key={`${event.assigned_at || event.assigned_by_admin_id}-${index}`}>
+                      {event.previous_assignment?.officer_name
+                        ? `Reassigned from ${event.previous_assignment.officer_name} to `
+                        : "Assigned to "}
+                      {event.officer_name || event.officer_id} · {event.department_name || event.department_id} · {event.assigned_at ? new Date(event.assigned_at).toLocaleString() : "Date unavailable"}
+                    </li>
+                  ))}
+                </ol>
+              </dd>
+            </div>
+          )}
+          {Array.isArray(live.status_history) && live.status_history.length > 0 && (
+            <div className="ad-details-wide">
+              <dt>Status history</dt>
+              <dd>
+                <ol className="ad-history-list">
+                  {live.status_history.map((event, index) => (
+                    <li key={`${event.changed_at || event.changed_by_id}-${index}`}>
+                      {event.status || "Status updated"} · {event.changed_at ? new Date(event.changed_at).toLocaleString() : "Date unavailable"} · {event.changed_by_role || "system"}
+                    </li>
+                  ))}
+                </ol>
+              </dd>
+            </div>
+          )}
         </dl>
 
         <div className="ad-modal-actions">
-          <button type="button" className="ad-secondary-btn" onClick={onOpenFullPage}>
-            Open full page
-          </button>
+          {onOpenFullPage && (
+            <button type="button" className="ad-secondary-btn" onClick={onOpenFullPage}>
+              Open full page
+            </button>
+          )}
           <button type="button" className="ad-primary-btn" onClick={onClose}>
             Close
           </button>

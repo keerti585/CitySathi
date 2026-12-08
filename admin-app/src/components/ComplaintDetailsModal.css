@@ -1,0 +1,18 @@
+.ad-root .ad-complaint-image {
+  display: block;
+  max-width: min(100%, 520px);
+  max-height: 360px;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  object-fit: contain;
+}
+
+.ad-root .ad-history-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 19px;
+  color: var(--ad-text);
+  font-size: 12px;
+  line-height: 1.45;
+}

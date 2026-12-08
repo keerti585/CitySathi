@@ -7,7 +7,6 @@ import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
   ClipboardList,
-  ClipboardCheck,
   Users,
   Building2,
   MapPin,
@@ -31,12 +30,6 @@ const NAV_ITEMS = [
     label: "All Complaints",
     icon: ClipboardList,
     path: "/admin/complaints",
-  },
-  {
-    key: "tracking",
-    label: "Assignment & Tracking",
-    icon: ClipboardCheck,
-    path: "/admin/tracking",
   },
   {
     key: "officers",

@@ -5,7 +5,6 @@ import PortalSelection from "./pages/PortalSelection";
 import AdministratorLogin from "./pages/admin/AdministratorLogin";
 import AdministratorDashboard from "./pages/admin/AdministratorDashboard";
 import AllComplaints from "./pages/admin/AllComplaints";
-import ComplaintTracking from "./pages/admin/ComplaintTracking";
 import OfficerManagement from "./pages/admin/OfficerManagement";
 import DepartmentManagement from "./pages/admin/DepartmentManagement";
 import RegionManagement from "./pages/admin/RegionManagement";
@@ -46,7 +45,6 @@ function App() {
             }
           />
           <Route path="complaints" element={<AllComplaints />} />
-          <Route path="tracking" element={<ComplaintTracking />} />
           <Route path="officers" element={<OfficerManagement />} />
           <Route path="departments" element={<DepartmentManagement />} />
           <Route path="regions" element={<RegionManagement />} />

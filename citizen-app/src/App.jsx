@@ -78,7 +78,22 @@ function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="/track-complaint" element={<TrackComplaint />} />
+          <Route
+            path="/track-complaint"
+            element={
+              <ProtectedRoute>
+                <TrackComplaint />
+              </ProtectedRoute>
+            }
+          />
+          <Route
+            path="/complaint-tracking/:complaintId"
+            element={
+              <ProtectedRoute>
+                <TrackComplaint />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/notifications"
             element={

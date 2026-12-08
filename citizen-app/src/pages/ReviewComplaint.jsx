@@ -1,9 +1,9 @@
 import { useRef, useState } from "react";
 import { Navigate, useNavigate } from "react-router-dom";
 import { useComplaintDraft } from "../components/complaintDraftContext";
+import { submitCitizenComplaint } from "../services/citizenComplaintService";
 import "./ReviewComplaint.css";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -44,6 +44,10 @@ function ReviewComplaint() {
       setError("Please return to the form and enter the complaint address.");
       return;
     }
+    if (!draft.category?.trim()) {
+      setError("Please return to the form and select a complaint category.");
+      return;
+    }
 
     if (
       !ALLOWED_IMAGE_TYPES.includes(draft.photo.type) ||
@@ -53,59 +57,23 @@ function ReviewComplaint() {
       return;
     }
 
-    const token =
-      localStorage.getItem("access_token") ||
-      localStorage.getItem("token");
-
-    if (!token) {
-      setError("Your session has expired. Sign in again before submitting.");
-      return;
-    }
-
-    const formData = new FormData();
-    formData.append("description", (draft.description || "").trim());
-    formData.append("address", draft.location.trim());
-    formData.append("image", draft.photo);
-    formData.append("category", aiDetection.category);
-    formData.append("detected_issue", aiDetection.detected_issue);
-    formData.append("confidence", String(aiDetection.confidence));
-
-    const latitude = selectedLocation?.latitude;
-    const longitude = selectedLocation?.longitude;
-
-    if (
-      latitude !== null &&
-      latitude !== undefined &&
-      Number.isFinite(Number(latitude))
-    ) {
-      formData.append("latitude", String(latitude));
-    }
-
-    if (
-      longitude !== null &&
-      longitude !== undefined &&
-      Number.isFinite(Number(longitude))
-    ) {
-      formData.append("longitude", String(longitude));
-    }
-
     submittingRef.current = true;
     setIsSubmitting(true);
     setError("");
 
     try {
-      const response = await fetch(`${API_BASE_URL}/api/complaints/`, {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${token}`,
-        },
-        body: formData,
+      const result = await submitCitizenComplaint({
+        category: draft.category,
+        location: draft.location.trim(),
+        latitude: selectedLocation?.latitude ?? null,
+        longitude: selectedLocation?.longitude ?? null,
+        gpsAccuracy: selectedLocation?.accuracy ?? null,
+        locationSource: selectedLocation?.source ?? "manual",
+        description: (draft.description || "").trim(),
+        photo: draft.photo,
+        detectedIssue: aiDetection.detected_issue,
+        confidence: aiDetection.confidence,
       });
-
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.detail || "Unable to submit complaint.");
-      }
 
       alert(
         result.notification_saved === false
@@ -115,9 +83,11 @@ function ReviewComplaint() {
       navigate("/my-reports");
     } catch (submitError) {
       setError(
-        submitError.message === "Failed to fetch"
+        submitError instanceof Error && submitError.message === "Failed to fetch"
           ? "Unable to connect to the server. Your details are still here; please try again."
-          : submitError.message || "Unable to submit complaint. Your details are still here."
+          : submitError instanceof Error
+            ? submitError.message
+            : "Unable to submit complaint. Your details are still here."
       );
     } finally {
       submittingRef.current = false;
@@ -157,7 +127,7 @@ function ReviewComplaint() {
               <div>
                 <dt>Issue category</dt>
                 <dd>
-                  {aiDetection?.category || "Not available"}
+                  {draft.category || aiDetection?.category || "Not available"}
                   {aiDetection?.detected_issue && (
                     <small>AI detected: {aiDetection.detected_issue}</small>
                   )}

@@ -12,6 +12,8 @@ const EMPTY_DRAFT = {
   selectedLocation: null,
   photo: null,
   photoPreview: "",
+  category: "",
+  aiDetection: null,
 };
 
 export function ComplaintDraftProvider() {

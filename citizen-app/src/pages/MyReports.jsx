@@ -3,14 +3,15 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./MyReports.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 function getDisplayComplaintCode(complaint) {
   const complaintId = complaint.complaint_id ?? complaint.id ?? "";
-  return (
-    complaint.complaint_code ||
-    (complaintId ? `Legacy: ${complaintId}` : "—")
-  );
+  return complaint.complaint_code || complaintId || "—";
 }
 
 function MyReports() {
@@ -65,9 +66,7 @@ function MyReports() {
 
       const data = await response.json();
 
-      const records = Array.isArray(data)
-        ? data
-        : data.complaints;
+      const records = Array.isArray(data) ? data : data.complaints;
 
       if (!Array.isArray(records)) {
         throw new Error("Invalid complaint data received.");
@@ -105,14 +104,12 @@ function MyReports() {
 
   useEffect(() => {
     const controller = new AbortController();
-
-    loadReports(controller.signal);
-
+    void Promise.resolve().then(() => loadReports(controller.signal));
     return () => controller.abort();
   }, [loadReports]);
 
   useEffect(() => {
-    if (!selectedComplaint?.image_id) return undefined;
+    if (!selectedComplaint) return undefined;
 
     const complaintId =
       selectedComplaint.complaint_id ?? selectedComplaint.id;
@@ -120,7 +117,6 @@ function MyReports() {
       localStorage.getItem("access_token") ||
       localStorage.getItem("token");
     const controller = new AbortController();
-    let objectUrl;
 
     async function loadImage() {
       try {
@@ -129,7 +125,7 @@ function MyReports() {
         }
 
         const response = await fetch(
-          `${API_URL}/api/complaints/${encodeURIComponent(String(complaintId))}/image`,
+          `${API_URL}/api/complaints/${encodeURIComponent(String(complaintId))}`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -142,12 +138,12 @@ function MyReports() {
           throw new Error(`Unable to load complaint image (${response.status}).`);
         }
 
-        const imageBlob = await response.blob();
+        const complaint = await response.json();
+        const imageUrl = complaint.image_data_uri || complaint.image_url || null;
         if (!controller.signal.aborted) {
-          objectUrl = URL.createObjectURL(imageBlob);
           setLoadedImage({
             complaintId,
-            url: objectUrl,
+            url: imageUrl,
             error: "",
           });
         }
@@ -166,9 +162,6 @@ function MyReports() {
 
     return () => {
       controller.abort();
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
     };
   }, [selectedComplaint]);
 
@@ -605,9 +598,20 @@ function MyReports() {
                     src={loadedImage.url}
                     alt={`Photo for ${getDisplayComplaintCode(selectedComplaint)}`}
                   />
+                ) : selectedComplaint.image_data_uri ? (
+                  <img
+                    src={selectedComplaint.image_data_uri}
+                    alt={`Photo for ${getDisplayComplaintCode(selectedComplaint)}`}
+                  />
                 ) : selectedComplaint.image_url ? (
                   <img
                     src={selectedComplaint.image_url}
+                    alt={`Photo for ${getDisplayComplaintCode(selectedComplaint)}`}
+                  />
+                ) : loadedImage.complaintId === getId(selectedComplaint) &&
+                  loadedImage.url ? (
+                  <img
+                    src={loadedImage.url}
                     alt={`Photo for ${getDisplayComplaintCode(selectedComplaint)}`}
                   />
                 ) : loadedImage.complaintId === getId(selectedComplaint) &&
@@ -615,12 +619,45 @@ function MyReports() {
                   <p className="citizen-error" role="alert">
                     {loadedImage.error}
                   </p>
-                ) : selectedComplaint.image_id ? (
-                  <p>Loading complaint photo...</p>
-                ) : (
+                ) : loadedImage.complaintId === getId(selectedComplaint) ? (
                   <p>No complaint photo available.</p>
+                ) : (
+                  <p>Loading complaint photo...</p>
                 )}
               </div>
+              <div className="citizen-complaint-details-grid">
+                <div>
+                  <span>Category</span>
+                  <p>{getIssue(selectedComplaint)}</p>
+                </div>
+                <div>
+                  <span>Priority</span>
+                  <p>{selectedComplaint.priority || "Not specified"}</p>
+                </div>
+                {selectedComplaint.detected_issue && (
+                  <div>
+                    <span>AI-detected issue</span>
+                    <p>{selectedComplaint.detected_issue}</p>
+                  </div>
+                )}
+                {Number.isFinite(selectedComplaint.confidence) && (
+                  <div>
+                    <span>AI confidence</span>
+                    <p>{(selectedComplaint.confidence * 100).toFixed(2)}%</p>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                className="citizen-view-btn"
+                onClick={() =>
+                  navigate(
+                    `/complaint-tracking/${encodeURIComponent(String(getId(selectedComplaint)))}`
+                  )
+                }
+              >
+                Track progress
+              </button>
             </section>
           )}
 

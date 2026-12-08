@@ -5,18 +5,36 @@ import LocationPicker from "../components/LocationPicker";
 import "./Complaint.css";
 
 const API_URL = (
-  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
+  import.meta.env.VITE_API_URL ||
+  import.meta.env.VITE_API_BASE_URL ||
+  "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+const COMPLAINT_CATEGORIES = [
+  "Pothole",
+  "Garbage",
+  "Street Light",
+  "Drainage",
+  "Water Leakage",
+  "Pollution",
+];
+const AI_CATEGORY_LABELS = {
+  pothole: "Pothole",
+  garbage: "Garbage",
+  streetlight: "Street Light",
+  water_issue: "Water Leakage",
+};
 
 function Complaint() {
   const navigate = useNavigate();
   const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
   const { description, location, selectedLocation, photo, photoPreview } = draft;
+  const [category, setCategory] = useState(draft.category || "");
   const [detecting, setDetecting] = useState(false);
   const [detectionError, setDetectionError] = useState("");
   const analysisControllerRef = useRef(null);
+  const categoryRef = useRef(draft.category || "");
   const detection = draft.aiDetection;
 
   useEffect(() => {
@@ -25,6 +43,13 @@ function Complaint() {
       analysisControllerRef.current = null;
     };
   }, []);
+
+  function handleCategoryChange(event) {
+    const nextCategory = event.target.value;
+    categoryRef.current = nextCategory;
+    setCategory(nextCategory);
+    updateDraft({ category: nextCategory });
+  }
 
   function handleLocationSelect(locationData) {
     updateDraft({
@@ -51,7 +76,6 @@ function Complaint() {
     try {
       const formData = new FormData();
       formData.append("file", selectedPhoto);
-
       const response = await fetch(`${API_URL}/api/ai/detect`, {
         method: "POST",
         body: formData,
@@ -77,7 +101,16 @@ function Complaint() {
         throw new Error(result.message || "No civic issue detected.");
       }
 
-      updateDraft({ aiDetection: result });
+      const suggestedCategory = AI_CATEGORY_LABELS[result.category];
+      const selectedCategory = categoryRef.current || suggestedCategory || "";
+      if (selectedCategory && !categoryRef.current) {
+        categoryRef.current = selectedCategory;
+        setCategory(selectedCategory);
+      }
+      updateDraft({
+        aiDetection: result,
+        category: selectedCategory,
+      });
     } catch (error) {
       if (controller.signal.aborted) return;
       console.error("AI detection error:", error);
@@ -99,17 +132,17 @@ function Complaint() {
     if (!selectedPhoto) return;
 
     if (!ALLOWED_IMAGE_TYPES.includes(selectedPhoto.type)) {
-      alert("Please select a JPG, PNG or WEBP image.");
+      setDetectionError("Please select a JPG, PNG or WEBP image.");
       event.target.value = "";
       return;
     }
-
     if (selectedPhoto.size > MAX_IMAGE_SIZE) {
-      alert("Please select an image smaller than 5 MB.");
+      setDetectionError("Please select an image smaller than 5 MB.");
       event.target.value = "";
       return;
     }
 
+    setDetectionError("");
     setDraftPhoto(selectedPhoto);
     updateDraft({ aiDetection: null });
     void detectIssue(selectedPhoto);
@@ -127,24 +160,28 @@ function Complaint() {
 
   function handleContinue(event) {
     event.preventDefault();
-
     if (!photo) {
-      alert("Please upload or capture a photo of the issue.");
+      setDetectionError("Please upload or capture a photo of the issue.");
       return;
     }
     if (detecting) {
-      alert("Please wait until AI detection is complete.");
+      setDetectionError("Please wait until AI detection is complete.");
       return;
     }
     if (!detection) {
-      alert("Please upload an image with a supported civic issue before continuing.");
+      setDetectionError("Please analyze a supported civic issue image before continuing.");
+      return;
+    }
+    if (!category) {
+      setDetectionError("Please select a complaint category.");
       return;
     }
     if (!location.trim()) {
-      alert("Please select or enter the complaint location.");
+      setDetectionError("Please select or enter the complaint location.");
       return;
     }
 
+    updateDraft({ category });
     navigate("/complaint/review");
   }
 
@@ -159,22 +196,43 @@ function Complaint() {
           >
             ← Back to Dashboard
           </button>
-
-          <h1>Report a Civic Issue</h1>
+          <h1>Report an Issue</h1>
           <p className="form-subtitle">
-            Upload a photo of the issue. Our AI system will automatically identify
-            the civic problem.
+            Upload a photo for AI analysis, select the issue category and verify
+            its location before submitting.
           </p>
         </div>
 
         <form onSubmit={handleContinue}>
           <section className="form-section">
             <div className="section-heading">
-              <h2>Select Issue Location</h2>
+              <h2>Issue Category</h2>
+              <span className="required-label">Required</span>
+            </div>
+            <select
+              value={category}
+              onChange={handleCategoryChange}
+              required
+              aria-label="Complaint category"
+            >
+              <option value="">Select a category</option>
+              {COMPLAINT_CATEGORIES.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+            <p className="location-input-hint">
+              New reports are submitted with Medium priority for administrator review.
+            </p>
+          </section>
+
+          <section className="form-section">
+            <div className="section-heading">
+              <h2>Select Complaint Location</h2>
               <span className="required-label">Required</span>
             </div>
             <p className="section-description">
-              Use GPS, search for an address or select the exact location on the map.
+              Search for an area, use your current location or select the exact
+              issue location on the map.
             </p>
             <div className="location-picker-container">
               <LocationPicker
@@ -194,8 +252,8 @@ function Complaint() {
                 required
               />
               <p className="location-input-hint">
-                Verify the selected address. Edit it if it does not match the actual
-                issue location.
+                Verify the selected address. Edit it if it does not match the
+                actual issue location.
               </p>
             </div>
           </section>
@@ -205,15 +263,11 @@ function Complaint() {
               <h2>Upload or Capture Photo</h2>
               <span className="required-label">Required</span>
             </div>
-            <p className="section-description">
-              Upload an existing image or capture a new photo of the civic issue.
-            </p>
             <div className="photo-upload-box">
-              <h3 className="photo-box-title">Add Issue Photo</h3>
+              <p className="photo-box-title">Add a photo of the issue</p>
               <p className="photo-box-subtitle">
-                Our AI model will automatically detect the issue.
+                Upload an existing image or capture a new one for AI analysis.
               </p>
-
               <div className="photo-options">
                 <label htmlFor="uploadPhoto" className="photo-option">
                   <div className="photo-icon">📁</div>
@@ -227,7 +281,6 @@ function Complaint() {
                   hidden
                   onChange={handlePhotoChange}
                 />
-
                 <label htmlFor="capturePhoto" className="photo-option">
                   <div className="photo-icon">📷</div>
                   <span className="photo-option-title">Capture Photo</span>
@@ -245,9 +298,7 @@ function Complaint() {
 
               {photo ? (
                 <div className="photo-preview">
-                  {photoPreview && (
-                    <img src={photoPreview} alt="Selected complaint" />
-                  )}
+                  {photoPreview && <img src={photoPreview} alt="Selected complaint" />}
                   <p>Selected: {photo.name}</p>
                   <button
                     type="button"
@@ -267,28 +318,23 @@ function Complaint() {
                   <p>AI is analysing your image. Please wait...</p>
                 </div>
               )}
-
               {detection && (
                 <div className="ai-detection-result">
                   <h3>AI Detection Successful</h3>
-                  <p>
-                    <strong>Detected Issue:</strong> {detection.detected_issue}
-                  </p>
-                  <p>
-                    <strong>Complaint Category:</strong> {detection.category}
-                  </p>
+                  <p><strong>Detected Issue:</strong> {detection.detected_issue}</p>
+                  <p><strong>AI Category:</strong> {detection.category}</p>
                   <p>
                     <strong>Confidence:</strong>{" "}
                     {(detection.confidence * 100).toFixed(2)}%
                   </p>
+                  <p><strong>Complaint priority:</strong> Medium</p>
                   <p>Please verify the detected issue before continuing.</p>
                 </div>
               )}
-
               {detectionError && (
                 <div className="ai-detection-error" role="alert">
                   <p>{detectionError}</p>
-                  <p>Please try another image of the civic issue.</p>
+                  {photo && <p>Please try another image of the civic issue.</p>}
                 </div>
               )}
             </div>
@@ -305,14 +351,11 @@ function Complaint() {
               onChange={(event) => updateDraft({ description: event.target.value })}
               placeholder="Describe the issue in detail..."
               rows="5"
+              maxLength={5000}
             />
           </section>
 
-          <button
-            type="submit"
-            className="submit-btn"
-            disabled={detecting}
-          >
+          <button type="submit" className="submit-btn" disabled={detecting}>
             {detecting ? "Analysing Image..." : "Continue to Review"}
           </button>
         </form>

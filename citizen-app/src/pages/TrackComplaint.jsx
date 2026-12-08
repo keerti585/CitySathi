@@ -1,10 +1,13 @@
-
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import "./TrackComplaint.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 function getLegacyComplaintImage(complaint) {
   const image =
@@ -16,99 +19,101 @@ function getLegacyComplaintImage(complaint) {
     complaint?.file_url;
 
   if (typeof image === "string" && image.trim()) {
-    if (
-      image.startsWith("http://") ||
-      image.startsWith("https://") ||
-      image.startsWith("data:") ||
-      image.startsWith("blob:")
-    ) {
-      return image;
-    }
-
+    if (/^(https?:|data:|blob:)/i.test(image)) return image;
     return `${API_URL}/${image.replace(/^\/+/, "")}`;
   }
-
   if (image && typeof image === "object") {
     const imageUrl = image.url ?? image.uri;
-
     if (typeof imageUrl === "string" && imageUrl.trim()) {
-      return imageUrl.startsWith("http") ||
-        imageUrl.startsWith("data:")
-        ? imageUrl
-        : `${API_URL}/${imageUrl.replace(/^\/+/, "")}`;
+      if (/^(https?:|data:|blob:)/i.test(imageUrl)) return imageUrl;
+      return `${API_URL}/${imageUrl.replace(/^\/+/, "")}`;
     }
   }
-
   return null;
 }
 
 function TrackComplaint() {
   const navigate = useNavigate();
-
-  const [complaintId, setComplaintId] = useState("");
+  const { complaintId: routeComplaintId } = useParams();
+  const [complaintId, setComplaintId] = useState(routeComplaintId || "");
   const [complaint, setComplaint] = useState(null);
-  const [complaintImage, setComplaintImage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
+  const loadComplaint = useCallback(async (id, signal) => {
+    const token =
+      localStorage.getItem("access_token") || localStorage.getItem("token");
+    if (!token) {
+      throw new Error("Please sign in to view this complaint.");
+    }
+
+    const response = await fetch(
+      `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
+      {
+        headers: { Authorization: `Bearer ${token}` },
+        signal,
+      }
+    );
+    if (response.status === 404) {
+      throw new Error("Complaint not found. Please check the complaint ID.");
+    }
+    if (response.status === 401 || response.status === 403) {
+      throw new Error("You are not authorized to view this complaint. Please log in again.");
+    }
+    if (!response.ok) {
+      throw new Error(`Unable to track complaint (${response.status}).`);
+    }
+
+    const data = await response.json();
+    return data.complaint ?? data;
+  }, []);
+
   async function handleTrack(event) {
     event.preventDefault();
-
     const id = complaintId.trim();
-
     if (!id) {
       setError("Please enter a complaint ID.");
       return;
     }
 
+    const controller = new AbortController();
     setLoading(true);
     setError("");
     setComplaint(null);
-
     try {
-      const token =
-        localStorage.getItem("access_token") ||
-        localStorage.getItem("token");
-
-      const response = await fetch(
-        `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
-        {
-          headers: token
-            ? { Authorization: `Bearer ${token}` }
-            : {},
-        }
-      );
-
-      if (response.status === 404) {
-        throw new Error(
-          "Complaint not found. Please check the complaint ID."
+      setComplaint(await loadComplaint(id, controller.signal));
+    } catch (trackError) {
+      if (trackError.name !== "AbortError") {
+        setError(
+          trackError instanceof Error
+            ? trackError.message
+            : "Unable to retrieve complaint details."
         );
       }
-
-      if (response.status === 401 || response.status === 403) {
-        throw new Error(
-          "You are not authorized to view this complaint. Please log in again."
-        );
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          `Unable to track complaint (${response.status}).`
-        );
-      }
-
-      const data = await response.json();
-      const record = data.complaint ?? data;
-
-      setComplaint(record);
-    } catch (err) {
-      setError(
-        err.message || "Unable to retrieve complaint details."
-      );
     } finally {
       setLoading(false);
     }
   }
+
+  useEffect(() => {
+    if (!routeComplaintId) return undefined;
+    const controller = new AbortController();
+    loadComplaint(routeComplaintId, controller.signal)
+      .then((record) => {
+        setComplaintId(routeComplaintId);
+        setComplaint(record);
+      })
+      .catch((loadError) => {
+        if (!controller.signal.aborted) {
+          setError(
+            loadError instanceof Error
+              ? loadError.message
+              : "Unable to retrieve complaint details."
+          );
+        }
+      })
+    return () => controller.abort();
+  }, [routeComplaintId, loadComplaint]);
 
   function getStatus() {
     return String(complaint?.status || "Pending")
@@ -118,12 +123,7 @@ function TrackComplaint() {
   }
 
   function getComplaintId() {
-    return (
-      complaint?.complaint_id ??
-      complaint?.id ??
-      complaint?._id ??
-      complaintId
-    );
+    return complaint?.complaint_id ?? complaint?.id ?? complaint?._id ?? complaintId;
   }
 
   function getIssue() {
@@ -136,29 +136,15 @@ function TrackComplaint() {
   }
 
   function getDate() {
-    return (
-      complaint?.created_at ??
-      complaint?.createdAt ??
-      complaint?.timestamp
-    );
+    return complaint?.created_at ?? complaint?.createdAt ?? complaint?.timestamp;
   }
 
   function getLocation() {
     const location = complaint?.location;
-
-    if (typeof location === "string") {
-      return location || "Not provided";
-    }
-
+    if (typeof location === "string") return location || "Not provided";
     if (location && typeof location === "object") {
-      return (
-        location.address ??
-        location.name ??
-        location.formatted_address ??
-        "Location provided"
-      );
+      return location.address ?? location.name ?? location.formatted_address ?? "Location provided";
     }
-
     return complaint?.address ?? "Not provided";
   }
 
@@ -172,80 +158,9 @@ function TrackComplaint() {
     );
   }
 
-  useEffect(() => {
-    let objectUrl;
-    const controller = new AbortController();
-
-    async function loadComplaintImage() {
-      if (!complaint) {
-        setComplaintImage(null);
-        return;
-      }
-
-      if (!complaint.image_id) {
-        setComplaintImage(getLegacyComplaintImage(complaint));
-        return;
-      }
-
-      const id =
-        complaint.complaint_id ??
-        complaint.id ??
-        complaint._id ??
-        complaintId;
-      const token =
-        localStorage.getItem("access_token") ||
-        localStorage.getItem("token");
-
-      if (!id || !token) {
-        setComplaintImage(null);
-        return;
-      }
-
-      try {
-        const response = await fetch(
-          `${API_URL}/api/complaints/${encodeURIComponent(String(id))}/image`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-            signal: controller.signal,
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error(
-            `Unable to retrieve complaint image (${response.status}).`
-          );
-        }
-
-        const imageBlob = await response.blob();
-        if (!controller.signal.aborted) {
-          objectUrl = URL.createObjectURL(imageBlob);
-          setComplaintImage(objectUrl);
-        }
-      } catch (err) {
-        if (err.name !== "AbortError") {
-          console.error("Complaint image retrieval error:", err);
-          setComplaintImage(null);
-        }
-      }
-    }
-
-    loadComplaintImage();
-
-    return () => {
-      controller.abort();
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [complaint, complaintId]);
-
   function formatDate(value) {
     if (!value) return "—";
-
     const date = new Date(value);
-
     return Number.isNaN(date.getTime())
       ? "—"
       : date.toLocaleString("en-IN", {
@@ -258,48 +173,27 @@ function TrackComplaint() {
   }
 
   const currentStatus = getStatus();
-
   const isRejected = currentStatus === "rejected";
-
   const steps = [
     {
       title: "Complaint Submitted",
       description: "Your complaint has been successfully registered.",
-      statuses: [
-        "submitted",
-        "pending",
-        "under review",
-        "assigned",
-        "in progress",
-        "resolved",
-      ],
+      statuses: ["submitted", "pending", "under review", "assigned", "in progress", "resolved"],
     },
     {
       title: "Under Review",
       description: "Your complaint is being reviewed by the administration.",
-      statuses: [
-        "under review",
-        "assigned",
-        "in progress",
-        "resolved",
-      ],
+      statuses: ["under review", "assigned", "in progress", "resolved"],
     },
     {
       title: "Assigned",
       description: "Your complaint has been assigned to the concerned department.",
-      statuses: [
-        "assigned",
-        "in progress",
-        "resolved",
-      ],
+      statuses: ["assigned", "in progress", "resolved"],
     },
     {
       title: "In Progress",
       description: "The assigned officer is working to resolve the issue.",
-      statuses: [
-        "in progress",
-        "resolved",
-      ],
+      statuses: ["in progress", "resolved"],
     },
     {
       title: "Complaint Resolved",
@@ -307,149 +201,96 @@ function TrackComplaint() {
       statuses: ["resolved"],
     },
   ];
-
   const currentStepIndex = steps.findIndex((step) =>
     step.statuses.includes(currentStatus)
   );
+  const complaintImage =
+    complaint?.image_data_uri || getLegacyComplaintImage(complaint);
+  const statusHistory = Array.isArray(complaint?.status_history)
+    ? complaint.status_history
+    : [];
 
   return (
     <div className="dashboard-layout">
-      {/* Shared Sidebar - Do not change its design */}
       <Sidebar />
-
-      {/* Track Complaint Main Content */}
       <main className="citizen-reports-main track-main">
-
-        {/* Topbar */}
         <header className="track-topbar">
           <div>
             <h1>Track Complaint</h1>
             <p>Follow the progress of your reported civic issue.</p>
           </div>
-
           <div className="track-profile">
             <div className="track-avatar">C</div>
-            <div>
-              <strong>Citizen Portal</strong>
-              <span>My Account</span>
-            </div>
+            <div><strong>Citizen Portal</strong><span>My Account</span></div>
           </div>
         </header>
 
         <div className="track-content">
-
-          {/* Search Section */}
           <section className="track-search-card">
             <div className="track-search-heading">
               <div>
-                <span className="track-eyebrow">
-                  COMPLAINT TRACKING
-                </span>
+                <span className="track-eyebrow">COMPLAINT TRACKING</span>
                 <h2>Find Your Complaint</h2>
-                <p>
-                  Enter your complaint ID to check the latest status
-                  of your submitted report.
-                </p>
+                <p>Enter your complaint ID to check the latest status of your report.</p>
               </div>
             </div>
-
             <form onSubmit={handleTrack}>
-              <label htmlFor="complaintId">
-                Complaint ID
-              </label>
-
+              <label htmlFor="complaintId">Complaint ID</label>
               <div className="track-search-row">
                 <input
                   id="complaintId"
                   type="text"
                   placeholder="Enter your complaint ID"
                   value={complaintId}
-                  onChange={(event) =>
-                    setComplaintId(event.target.value)
-                  }
+                  onChange={(event) => setComplaintId(event.target.value)}
                   required
                 />
-
-                <button
-                  className="track-search-btn"
-                  type="submit"
-                  disabled={loading}
-                >
+                <button className="track-search-btn" type="submit" disabled={loading}>
                   {loading ? "Searching..." : "⌕  Track Complaint"}
                 </button>
               </div>
             </form>
-
-            {error && (
-              <div className="track-error" role="alert">
-                {error}
-              </div>
-            )}
+            {error && <div className="track-error" role="alert">{error}</div>}
           </section>
 
           {complaint && (
             <>
-              {/* Success Message */}
               <div className="track-success">
                 <span className="track-success-icon">✓</span>
                 <strong>Complaint found!</strong>
                 <span>Your complaint details are displayed below.</span>
               </div>
-
-              {/* Complaint Information */}
               <section className="track-overview-card">
-
                 <div className="track-overview-heading">
                   <div>
-                    <span className="track-eyebrow">
-                      COMPLAINT DETAILS
-                    </span>
-
+                    <span className="track-eyebrow">COMPLAINT DETAILS</span>
                     <h2>{getIssue()}</h2>
-
-                    <p>
-                      Complaint ID:{" "}
-                      <strong>{String(getComplaintId())}</strong>
-                    </p>
+                    <p>Complaint ID: <strong>{String(getComplaintId())}</strong></p>
                   </div>
-
-                  <span
-                    className={`track-status-badge status-${currentStatus.replace(
-                      /\s+/g,
-                      "-"
-                    )}`}
-                  >
+                  <span className={`track-status-badge status-${currentStatus.replace(/\s+/g, "-")}`}>
                     {complaint.status || "Pending"}
                   </span>
                 </div>
-
                 <div className="track-details-content">
                   <div className="track-details-left">
-
                     <div className="track-detail-grid">
-                      <div>
-                        <span>Issue Type</span>
-                        <strong>{getIssue()}</strong>
-                      </div>
-
+                      <div><span>Issue Type</span><strong>{getIssue()}</strong></div>
                       <div>
                         <span>Priority</span>
-                        <strong className="track-priority">
-                          {complaint.priority || "Not specified"}
-                        </strong>
+                        <strong className="track-priority">{complaint.priority || "Not specified"}</strong>
                       </div>
-
-                      <div>
-                        <span>Date Submitted</span>
-                        <strong>{formatDate(getDate())}</strong>
-                      </div>
-
-                      <div>
-                        <span>Location</span>
-                        <strong>{getLocation()}</strong>
-                      </div>
+                      <div><span>Date Submitted</span><strong>{formatDate(getDate())}</strong></div>
+                      <div><span>Location</span><strong>{getLocation()}</strong></div>
+                      {complaint.detected_issue && (
+                        <div><span>AI-detected issue</span><strong>{complaint.detected_issue}</strong></div>
+                      )}
+                      {Number.isFinite(complaint.confidence) && (
+                        <div>
+                          <span>AI confidence</span>
+                          <strong>{(complaint.confidence * 100).toFixed(2)}%</strong>
+                        </div>
+                      )}
                     </div>
-
                     {complaint.description && (
                       <div className="track-description">
                         <h3>Problem Description</h3>
@@ -457,11 +298,8 @@ function TrackComplaint() {
                       </div>
                     )}
                   </div>
-
-                  {/* Complaint Photo */}
                   <div className="track-photo-section">
                     <h3>Complaint Photo</h3>
-
                     {complaintImage ? (
                       <img
                         src={complaintImage}
@@ -470,121 +308,84 @@ function TrackComplaint() {
                       />
                     ) : (
                       <div className="track-no-image">
-                        <span>▧</span>
-                        <p>No complaint photo available</p>
+                        <span>▧</span><p>No complaint photo available</p>
                       </div>
                     )}
                   </div>
                 </div>
               </section>
 
-              {/* Progress Timeline */}
               <section className="track-timeline-card">
                 <div className="track-timeline-heading">
                   <div>
-                    <span className="track-eyebrow">
-                      STATUS UPDATES
-                    </span>
+                    <span className="track-eyebrow">STATUS UPDATES</span>
                     <h2>Complaint Progress</h2>
-                    <p>
-                      Follow the different stages of your complaint.
-                    </p>
+                    <p>Follow the different stages of your complaint.</p>
                   </div>
                 </div>
-
                 {isRejected ? (
                   <div className="track-rejected">
                     <span className="track-timeline-icon">!</span>
                     <div>
                       <h3>Complaint Rejected</h3>
-                      <p>
-                        This complaint has been marked as rejected.
-                        Please contact the concerned department if
-                        you need clarification.
-                      </p>
+                      <p>This complaint has been marked as rejected. Please contact the concerned department if you need clarification.</p>
                     </div>
                   </div>
                 ) : (
                   <div className="track-progress-layout">
-
                     <div className="track-timeline">
                       {steps.map((step, index) => {
-                        const completed =
-                          currentStepIndex >= index &&
-                          currentStepIndex !== -1;
-
+                        const completed = currentStepIndex >= index && currentStepIndex !== -1;
                         const active = currentStepIndex === index;
-
                         return (
                           <div
-                            className={`track-timeline-step ${
-                              completed ? "step-complete" : ""
-                            } ${active ? "step-active" : ""}`}
+                            className={`track-timeline-step ${completed ? "step-complete" : ""} ${active ? "step-active" : ""}`}
                             key={step.title}
                           >
-                            <div className="track-timeline-marker">
-                              {completed ? "✓" : index + 1}
-                            </div>
-
+                            <div className="track-timeline-marker">{completed ? "✓" : index + 1}</div>
                             <div className="track-timeline-copy">
                               <h3>{step.title}</h3>
                               <p>{step.description}</p>
-
-                              {index === 0 && getDate() && (
-                                <span>
-                                  {formatDate(getDate())}
-                                </span>
-                              )}
-
-                              {active && (
-                                <span className="track-current-label">
-                                  Current stage
-                                </span>
-                              )}
+                              {index === 0 && getDate() && <span>{formatDate(getDate())}</span>}
+                              {active && <span className="track-current-label">Current stage</span>}
                             </div>
                           </div>
                         );
                       })}
                     </div>
-
-                    {/* Department and Current Status */}
                     <aside className="track-assignment-card">
                       <div className="track-assignment-icon">▦</div>
-                      <div>
-                        <span>Assigned Department</span>
-                        <strong>{getDepartment()}</strong>
-                      </div>
-
+                      <div><span>Assigned Department</span><strong>{getDepartment()}</strong></div>
                       <div className="track-current-status">
                         <span>Current Status</span>
-                        <strong
-                          className={`track-status-badge status-${currentStatus.replace(
-                            /\s+/g,
-                            "-"
-                          )}`}
-                        >
+                        <strong className={`track-status-badge status-${currentStatus.replace(/\s+/g, "-")}`}>
                           {complaint.status || "Pending"}
                         </strong>
                       </div>
                     </aside>
-
                   </div>
                 )}
               </section>
 
-              {/* Action Buttons */}
+              {statusHistory.length > 0 && (
+                <section className="track-timeline-card" aria-label="Status history">
+                  <h2>Status history</h2>
+                  <ol>
+                    {statusHistory.map((entry, index) => (
+                      <li key={`${entry.status}-${entry.changed_at || index}`}>
+                        <strong>{entry.status}</strong>
+                        {entry.changed_at && <span> · {formatDate(entry.changed_at)}</span>}
+                      </li>
+                    ))}
+                  </ol>
+                </section>
+              )}
+
               <div className="track-actions">
-                <button
-                  className="track-secondary-btn"
-                  onClick={() => navigate("/my-reports")}
-                >
+                <button className="track-secondary-btn" onClick={() => navigate("/my-reports")}>
                   ← Back to My Reports
                 </button>
-
-                <button
-                  className="track-primary-btn"
-                  onClick={() => navigate("/complaint")}
-                >
+                <button className="track-primary-btn" onClick={() => navigate("/complaint")}>
                   + Report Another Issue
                 </button>
               </div>
