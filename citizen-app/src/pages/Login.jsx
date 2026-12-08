@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Mail, LockKeyhole } from "lucide-react";
 import GoogleAuthButton from "../components/GoogleAuthButton";
+import BackToHome from "../components/BackToHome";
 import logo from "../assets/civicconnect-logo.jpeg";
 import "./Login.css";
 
@@ -69,6 +70,7 @@ function Login() {
     return (
         <div className="login-page">
             <div className="login-card">
+                <BackToHome />
                 <img
                     src={logo}
                     alt="CivicConnect Logo"

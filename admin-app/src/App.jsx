@@ -1,4 +1,4 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { BrowserRouter, Routes, Route, Outlet } from "react-router-dom";
 
 import PortalSelection from "./pages/PortalSelection";
 
@@ -17,7 +17,7 @@ import OfficerLogin from "./pages/officer/OfficerLogin";
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
 
 import LandingGate from "./components/LandingGate";
-import ProtectedRoute from "./components/ProtectedRoute";
+import RequireAuthority from "./components/RequireAuthority";
 
 function App() {
   return (
@@ -29,7 +29,14 @@ function App() {
         {/* Administrator */}
         <Route path="/admin/login" element={<AdministratorLogin />} />
 
-        <Route path="/admin" element={<ProtectedRoute />}>
+        <Route
+          path="/admin"
+          element={
+            <RequireAuthority role="admin">
+              <Outlet />
+            </RequireAuthority>
+          }
+        >
           <Route
             path="dashboard"
             element={
@@ -50,7 +57,14 @@ function App() {
 
         {/* Officer */}
         <Route path="/officer/login" element={<OfficerLogin />} />
-        <Route path="/officer/dashboard" element={<OfficerDashboard />} />
+        <Route
+          path="/officer/dashboard"
+          element={
+            <RequireAuthority role="officer">
+              <OfficerDashboard />
+            </RequireAuthority>
+          }
+        />
       </Routes>
     </BrowserRouter>
   );

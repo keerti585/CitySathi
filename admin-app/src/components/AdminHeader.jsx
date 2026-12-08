@@ -4,6 +4,7 @@ import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Menu } from "lucide-react";
 import { useActivity } from "../data/complaintStore";
 import { ADMIN_ROLE, endAdminSession, useSettings } from "../data/settingsStore";
+import { clearAuthoritySession } from "../services/auth";
 
 function AdminHeader({
   title,
@@ -52,13 +53,11 @@ function AdminHeader({
   function handleLogout() {
     setProfileOpen(false);
 
-    // Clear administrator authentication credentials
     for (const storage of [window.localStorage, window.sessionStorage]) {
       storage.removeItem("adminAccessToken");
       storage.removeItem("adminTokenType");
     }
-
-    // End the existing administrator session
+    clearAuthoritySession();
     endAdminSession();
 
     // Redirect to administrator login

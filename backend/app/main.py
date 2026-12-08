@@ -11,7 +11,15 @@ from app.routes.auth_routes import (
     router as auth_router,
     users_router,
 )
-
+from app.routes.department_routes import router as department_router
+from app.routes.admin_auth_routes import router as admin_auth_router
+from app.routes.admin_department_routes import router as admin_department_router
+from app.routes.admin_officer_routes import router as admin_officer_router
+from app.routes.admin_region_routes import router as admin_region_router
+from app.routes.complaint_routes import router as complaint_router
+from app.routes.notification_routes import router as notification_router
+from app.routes.officer_setup_routes import router as officer_setup_router
+from app.ai.ai_routes import router as ai_router
 
 # Create the application
 app = FastAPI(title="CitySathi API")
@@ -34,7 +42,15 @@ app.add_middleware(
 app.include_router(otp_router)
 app.include_router(auth_router)
 app.include_router(users_router)
-
+app.include_router(department_router)
+app.include_router(ai_router)
+app.include_router(admin_auth_router)
+app.include_router(admin_department_router)
+app.include_router(admin_officer_router)
+app.include_router(admin_region_router)
+app.include_router(complaint_router)
+app.include_router(notification_router)
+app.include_router(officer_setup_router)
 
 # Home endpoint
 @app.get("/")

@@ -138,6 +138,9 @@ async def create_complaint(
     address: str = Form(...),
     latitude: float | None = Form(None),
     longitude: float | None = Form(None),
+    category: str | None = Form(None),
+    detected_issue: str | None = Form(None),
+    confidence: float | None = Form(None),
     image: UploadFile = File(...),
     current_user: dict = Depends(require_role("citizen")),
 ):
@@ -184,6 +187,9 @@ async def create_complaint(
         complaint = {
             "citizen_id": current_user["_id"],
             "description": description.strip(),
+            "category": category.strip() if category else None,
+            "detected_issue": detected_issue.strip() if detected_issue else None,
+            "confidence": confidence,
             "location": {
                 "address": address.strip(),
                 "latitude": latitude,

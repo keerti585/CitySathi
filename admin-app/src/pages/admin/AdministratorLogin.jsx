@@ -1,4 +1,4 @@
-﻿import { useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import {
   Mail,
@@ -13,11 +13,8 @@ import {
   Users,
 } from "lucide-react";
 
-import { loginAdministrator } from "../../services/adminAuthService";
 import "./AdministratorLogin.css";
-
-const ADMIN_ACCESS_TOKEN_KEY = "adminAccessToken";
-const ADMIN_TOKEN_TYPE_KEY = "adminTokenType";
+import { loginAuthority } from "../../services/auth";
 
 function AdministratorLogin() {
   const navigate = useNavigate();
@@ -25,13 +22,13 @@ function AdministratorLogin() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
-  const [isLoading, setIsLoading] = useState(false);
+  const [loading, setLoading] = useState(false);
 
   const handleLogin = async (event) => {
     event.preventDefault();
     setError("");
 
-    if (isLoading) {
+    if (loading) {
       return;
     }
 
@@ -40,17 +37,10 @@ function AdministratorLogin() {
       return;
     }
 
-    setIsLoading(true);
-
+    setLoading(true);
     try {
-      const { access_token, token_type } = await loginAdministrator({
-        email: email.trim(),
-        password,
-      });
-      window.localStorage.setItem(ADMIN_ACCESS_TOKEN_KEY, access_token);
-      window.localStorage.setItem(ADMIN_TOKEN_TYPE_KEY, token_type);
-
-      navigate("/admin/dashboard");
+      await loginAuthority("admin", email.trim(), password);
+      navigate("/admin/dashboard", { replace: true });
     } catch (loginError) {
       setError(
         loginError instanceof Error
@@ -58,7 +48,7 @@ function AdministratorLogin() {
           : "Unable to log in. Please try again."
       );
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
   };
 
@@ -162,6 +152,7 @@ function AdministratorLogin() {
                   id="admin-email"
                   type="email"
                   placeholder="Enter your email address"
+                  inputMode="email"
                   value={email}
                   onChange={(event) => setEmail(event.target.value)}
                   autoComplete="email"
@@ -208,10 +199,10 @@ function AdministratorLogin() {
             <button
               type="submit"
               className="admin-login-submit"
-              disabled={isLoading}
-              aria-busy={isLoading}
+              disabled={loading}
+              aria-busy={loading}
             >
-              <span>{isLoading ? "Logging in..." : "Login"}</span>
+              <span>{loading ? "Logging in..." : "Login"}</span>
               <ArrowRight size={21} aria-hidden="true" />
             </button>
           </form>
