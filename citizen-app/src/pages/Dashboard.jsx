@@ -1,10 +1,14 @@
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle } from "lucide-react";
 import "./Dashboard.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 function normalizeStatus(status) {
   return String(status || "pending")
@@ -34,36 +38,205 @@ function formatDate(value) {
 }
 
 function getPublicComplaintCode(complaint) {
-  const code = complaint?.complaint_code;
-  return typeof code === "string" && code.trim()
-    ? code
-    : "Not assigned";
+  return (
+    complaint.complaint_code ||
+    complaint.complaint_id ||
+    complaint.id ||
+    "Not assigned"
+  );
+}
+
+function getComplaintId(complaint) {
+  return complaint.complaint_id || complaint.id || "";
+}
+
+function getCreatedAt(complaint) {
+  return complaint.created_at || complaint.createdAt || complaint.timestamp;
+}
+
+function getComplaintImage(complaint) {
+  const image = complaint.image_data_uri || complaint.image_url;
+  return typeof image === "string" && image.trim() ? image : null;
 }
 
 function Dashboard() {
   const navigate = useNavigate();
   const [complaints, setComplaints] = useState([]);
+  const [loadedImages, setComplaintImages] = useState({
+    complaintKey: "",
+    images: {},
+  });
+  const [isLoading, setIsLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+
+  const loadComplaints = useCallback(async (signal) => {
+    try {
+      const token =
+        localStorage.getItem("access_token") ||
+        localStorage.getItem("token");
+
+      if (!token) {
+        throw new Error("Please sign in to view your complaints.");
+      }
+
+      const response = await fetch(`${API_URL}/api/complaints/mine`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        signal,
+      });
+
+      let data;
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        if (!(parseError instanceof SyntaxError)) throw parseError;
+        data = null;
+      }
+
+      if (!response.ok) {
+        throw new Error(
+          typeof data?.detail === "string"
+            ? data.detail
+            : `Unable to load complaints (${response.status}).`
+        );
+      }
+
+      const records = Array.isArray(data) ? data : data?.complaints;
+      if (!Array.isArray(records)) {
+        throw new Error("The server returned invalid complaint data.");
+      }
+
+      if (!signal.aborted) {
+        setComplaints(records);
+      }
+    } catch (loadError) {
+      if (!signal.aborted) {
+        setComplaints([]);
+        setError(
+          loadError instanceof Error
+            ? loadError.message
+            : "Unable to load your complaints."
+        );
+      }
+    } finally {
+      if (!signal.aborted) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  const refreshComplaints = useCallback(() => {
+    setError("");
+    setIsLoading(true);
+    setRefreshKey((key) => key + 1);
+  }, []);
 
   useEffect(() => {
-    function loadComplaints() {
-      try {
-        const saved = JSON.parse(
-          localStorage.getItem("complaints") || "[]"
-        );
-        setComplaints(Array.isArray(saved) ? saved : []);
-      } catch (error) {
-        console.error("Unable to load complaints:", error);
-        setComplaints([]);
+    const controller = new AbortController();
+    void Promise.resolve().then(() => {
+      if (!controller.signal.aborted) {
+        return loadComplaints(controller.signal);
+      }
+    });
+    return () => controller.abort();
+  }, [loadComplaints, refreshKey]);
+
+  useEffect(() => {
+    window.addEventListener("focus", refreshComplaints);
+    return () => {
+      window.removeEventListener("focus", refreshComplaints);
+    };
+  }, [refreshComplaints]);
+
+  const recentComplaints = useMemo(
+    () =>
+      [...complaints]
+        .sort((left, right) => {
+          const leftDate = new Date(getCreatedAt(left) || 0).getTime();
+          const rightDate = new Date(getCreatedAt(right) || 0).getTime();
+          return (
+            (Number.isFinite(rightDate) ? rightDate : 0) -
+            (Number.isFinite(leftDate) ? leftDate : 0)
+          );
+        })
+        .slice(0, 3),
+    [complaints]
+  );
+
+  const recentComplaintKey = JSON.stringify(
+    recentComplaints.map(getComplaintId)
+  );
+  const complaintImages = useMemo(() => {
+    const images = {};
+    for (const complaint of recentComplaints) {
+      const image = getComplaintImage(complaint);
+      const id = getComplaintId(complaint);
+      if (id && image) images[id] = image;
+    }
+
+    if (loadedImages.complaintKey === recentComplaintKey) {
+      Object.assign(images, loadedImages.images);
+    }
+    return images;
+  }, [loadedImages, recentComplaintKey, recentComplaints]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const token =
+      localStorage.getItem("access_token") ||
+      localStorage.getItem("token");
+
+    const complaintsWithoutImages = recentComplaints.filter(
+      (complaint) =>
+        getComplaintId(complaint) &&
+        !getComplaintImage(complaint)
+    );
+
+    if (!token || complaintsWithoutImages.length === 0) {
+      return () => controller.abort();
+    }
+
+    async function loadImages() {
+      const images = {};
+      await Promise.all(
+        complaintsWithoutImages.map(async (complaint) => {
+          const id = getComplaintId(complaint);
+          try {
+            const response = await fetch(
+              `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
+              {
+                headers: {
+                  Authorization: `Bearer ${token}`,
+                },
+                signal: controller.signal,
+              }
+            );
+            if (!response.ok) return;
+
+            const details = await response.json();
+            const image = getComplaintImage(details);
+            if (image) images[id] = image;
+          } catch (imageError) {
+            if (!controller.signal.aborted) {
+              console.warn(`Unable to load image for complaint ${id}.`, imageError);
+            }
+          }
+        })
+      );
+
+      if (!controller.signal.aborted) {
+        setComplaintImages({
+          complaintKey: recentComplaintKey,
+          images,
+        });
       }
     }
 
-    loadComplaints();
-    window.addEventListener("focus", loadComplaints);
-
-    return () => {
-      window.removeEventListener("focus", loadComplaints);
-    };
-  }, []);
+    void loadImages();
+    return () => controller.abort();
+  }, [recentComplaintKey, recentComplaints]);
 
   const pendingCount = complaints.filter((complaint) =>
     ["pending", "submitted"].includes(normalizeStatus(complaint.status))
@@ -179,7 +352,7 @@ function Dashboard() {
         </div>
 
         <p className="stats-note">
-          Statistics are based on complaints saved in this browser.
+          Statistics are based on complaints linked to your account.
         </p>
       </section>
 
@@ -201,7 +374,21 @@ function Dashboard() {
           </button>
         </div>
 
-        {recentComplaints.length === 0 ? (
+        {isLoading ? (
+          <div className="empty-complaints" role="status">
+            <p>Loading your complaints...</p>
+          </div>
+        ) : error ? (
+          <div className="empty-complaints dashboard-error" role="alert">
+            <p>{error}</p>
+            <button
+              type="button"
+              onClick={refreshComplaints}
+            >
+              Try again
+            </button>
+          </div>
+        ) : recentComplaints.length === 0 ? (
           <div className="empty-complaints">
             <div className="empty-icon">▤</div>
             <h3>No complaints to display yet</h3>
@@ -220,17 +407,13 @@ function Dashboard() {
             {recentComplaints.map((complaint, index) => (
               <div
                 className="recent-complaint-item"
-                key={complaint.id || index}
+                key={getComplaintId(complaint) || index}
               >
                 <div className="recent-complaint-icon">
-                  {complaintImages[complaint.complaint_id] ||
-                  complaint.image_url ? (
+                  {complaintImages[getComplaintId(complaint)] ? (
                     <img
                       className="recent-complaint-image"
-                      src={
-                        complaintImages[complaint.complaint_id] ||
-                        complaint.image_url
-                      }
+                      src={complaintImages[getComplaintId(complaint)]}
                       alt=""
                     />
                   ) : (
@@ -239,23 +422,26 @@ function Dashboard() {
                 </div>
 
                 <div className="recent-complaint-details">
-                  <h3>{complaint.issueType || "General Issue"}</h3>
-                  <p>{complaint.id || "Complaint"}</p>
+                  <h3>
+                    {complaint.category ||
+                      complaint.issue_type ||
+                      complaint.issueType ||
+                      "General Issue"}
+                  </h3>
+                  <p>{getComplaintId(complaint) || "Complaint"}</p>
                   <p>
                     Complaint ID:{" "}
                     {getPublicComplaintCode(complaint)}
                   </p>
                   <p>{complaint.description || "No description provided."}</p>
                   <p>{getLocation(complaint)}</p>
-                  <p>Submitted: {formatDate(complaint.created_at)}</p>
+                  <p>Submitted: {formatDate(getCreatedAt(complaint))}</p>
                 </div>
 
                 <span
                   className={
                     "report-status " +
-                    String(complaint.status || "Pending")
-                      .toLowerCase()
-                      .replace(/\s+/g, "-")
+                    normalizeStatus(complaint.status).replace(/\s+/g, "-")
                   }
                 >
                   {complaint.status || "Pending"}
