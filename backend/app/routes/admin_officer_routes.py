@@ -8,7 +8,7 @@ from pymongo.errors import PyMongoError
 
 from app.routes.admin_auth_routes import get_current_admin
 from app.services.otp_service import OTPServiceError
-from app.services.officer_service import (
+from app.services.admin_officer_service import (
     DuplicateOfficerEmailError,
     InactiveOfficerDepartmentError,
     InactiveOfficerRegionError,

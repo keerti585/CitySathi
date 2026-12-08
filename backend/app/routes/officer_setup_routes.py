@@ -10,7 +10,7 @@ from pymongo.errors import PyMongoError
 
 from app.routes.admin_auth_routes import JWT_ALGORITHM, JWT_SECRET
 from app.services.otp_service import OTPServiceError
-from app.services.officer_service import (
+from app.services.admin_officer_service import (
     ExpiredOfficerSetupCodeError,
     InvalidOfficerSetupCredentialsError,
     OfficerNotEligibleForSetupError,
