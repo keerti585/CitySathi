@@ -31,9 +31,7 @@ function Profile() {
   const [showPassword, setShowPassword] = useState(false);
   const [message, setMessage] = useState("");
 
-  const token =
-    localStorage.getItem("access_token") ||
-    localStorage.getItem("token");
+  const token = localStorage.getItem("token");
 
   const authHeaders = {
     "Content-Type": "application/json",

@@ -545,79 +545,6 @@
   background: #e0efdc;
 }
 
-.citizen-complaint-details {
-  margin-top: 20px;
-  padding: 20px;
-  border: 1px solid var(--cc-border);
-  border-radius: 12px;
-  background: #fbfcf5;
-}
-
-.citizen-complaint-details-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 18px;
-}
-
-.citizen-complaint-details-heading h3 {
-  margin: 6px 0 0;
-  overflow-wrap: anywhere;
-}
-
-.citizen-complaint-details-grid {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
-}
-
-.citizen-complaint-details-grid > div {
-  min-width: 0;
-  padding: 14px;
-  border: 1px solid var(--cc-border);
-  border-radius: 9px;
-  background: #fffef9;
-}
-
-.citizen-complaint-details-grid span {
-  color: var(--cc-muted);
-  font-size: 11px;
-  font-weight: 700;
-}
-
-.citizen-complaint-details-grid p {
-  margin: 7px 0 0;
-  font-size: 13px;
-  line-height: 1.6;
-  overflow-wrap: anywhere;
-}
-
-.citizen-complaint-details-photo {
-  margin-top: 18px;
-}
-
-.citizen-complaint-details-photo h4 {
-  margin: 0 0 10px;
-  font-size: 13px;
-}
-
-.citizen-complaint-details-photo img {
-  display: block;
-  width: min(100%, 520px);
-  max-height: 360px;
-  border: 1px solid var(--cc-border);
-  border-radius: 10px;
-  object-fit: contain;
-  background: #fff;
-}
-
-.citizen-complaint-details-photo p {
-  margin: 0;
-  color: var(--cc-muted);
-  font-size: 12px;
-}
-
 /* Loading, Empty and Error Messages */
 
 .citizen-message,
@@ -798,14 +725,6 @@
   .citizen-filter-row {
     align-items: stretch;
     flex-direction: column;
-  }
-
-  .citizen-complaint-details {
-    padding: 16px 12px;
-  }
-
-  .citizen-complaint-details-grid {
-    grid-template-columns: 1fr;
   }
 
   .citizen-status-filter {

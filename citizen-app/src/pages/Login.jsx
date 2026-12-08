@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { Eye, EyeOff, Mail, LockKeyhole } from "lucide-react";
 import GoogleAuthButton from "../components/GoogleAuthButton";
+import BackToHome from "../components/BackToHome";
 import logo from "../assets/civicconnect-logo.jpeg";
 import "./Login.css";
 
@@ -47,7 +48,6 @@ function Login() {
 
             // Store JWT token
             localStorage.setItem("access_token", data.access_token);
-            localStorage.setItem("token", data.access_token);
 
             // Store logged-in user details
             localStorage.setItem("user", JSON.stringify(data.user));
@@ -69,6 +69,7 @@ function Login() {
     return (
         <div className="login-page">
             <div className="login-card">
+                <BackToHome />
                 <img
                     src={logo}
                     alt="CivicConnect Logo"

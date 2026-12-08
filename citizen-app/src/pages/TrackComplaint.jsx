@@ -1,53 +1,16 @@
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import "./TrackComplaint.css";
 
 const API_URL = "http://127.0.0.1:8000";
 
-function getLegacyComplaintImage(complaint) {
-  const image =
-    complaint?.photo_url ??
-    complaint?.image_url ??
-    complaint?.image ??
-    complaint?.photo ??
-    complaint?.attachment_url ??
-    complaint?.file_url;
-
-  if (typeof image === "string" && image.trim()) {
-    if (
-      image.startsWith("http://") ||
-      image.startsWith("https://") ||
-      image.startsWith("data:") ||
-      image.startsWith("blob:")
-    ) {
-      return image;
-    }
-
-    return `${API_URL}/${image.replace(/^\/+/, "")}`;
-  }
-
-  if (image && typeof image === "object") {
-    const imageUrl = image.url ?? image.uri;
-
-    if (typeof imageUrl === "string" && imageUrl.trim()) {
-      return imageUrl.startsWith("http") ||
-        imageUrl.startsWith("data:")
-        ? imageUrl
-        : `${API_URL}/${imageUrl.replace(/^\/+/, "")}`;
-    }
-  }
-
-  return null;
-}
-
 function TrackComplaint() {
   const navigate = useNavigate();
 
   const [complaintId, setComplaintId] = useState("");
   const [complaint, setComplaint] = useState(null);
-  const [complaintImage, setComplaintImage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
@@ -66,9 +29,7 @@ function TrackComplaint() {
     setComplaint(null);
 
     try {
-      const token =
-        localStorage.getItem("access_token") ||
-        localStorage.getItem("token");
+      const token = localStorage.getItem("token");
 
       const response = await fetch(
         `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
@@ -172,74 +133,41 @@ function TrackComplaint() {
     );
   }
 
-  useEffect(() => {
-    let objectUrl;
-    const controller = new AbortController();
+  function getComplaintImage() {
+    const image =
+      complaint?.photo_url ??
+      complaint?.image_url ??
+      complaint?.image ??
+      complaint?.photo ??
+      complaint?.attachment_url ??
+      complaint?.file_url;
 
-    async function loadComplaintImage() {
-      if (!complaint) {
-        setComplaintImage(null);
-        return;
+    if (typeof image === "string" && image.trim()) {
+      if (
+        image.startsWith("http://") ||
+        image.startsWith("https://") ||
+        image.startsWith("data:") ||
+        image.startsWith("blob:")
+      ) {
+        return image;
       }
 
-      if (!complaint.image_id) {
-        setComplaintImage(getLegacyComplaintImage(complaint));
-        return;
-      }
+      return `${API_URL}/${image.replace(/^\/+/, "")}`;
+    }
 
-      const id =
-        complaint.complaint_id ??
-        complaint.id ??
-        complaint._id ??
-        complaintId;
-      const token =
-        localStorage.getItem("access_token") ||
-        localStorage.getItem("token");
+    if (image && typeof image === "object") {
+      const imageUrl = image.url ?? image.uri;
 
-      if (!id || !token) {
-        setComplaintImage(null);
-        return;
-      }
-
-      try {
-        const response = await fetch(
-          `${API_URL}/api/complaints/${encodeURIComponent(String(id))}/image`,
-          {
-            headers: {
-              Authorization: `Bearer ${token}`,
-            },
-            signal: controller.signal,
-          }
-        );
-
-        if (!response.ok) {
-          throw new Error(
-            `Unable to retrieve complaint image (${response.status}).`
-          );
-        }
-
-        const imageBlob = await response.blob();
-        if (!controller.signal.aborted) {
-          objectUrl = URL.createObjectURL(imageBlob);
-          setComplaintImage(objectUrl);
-        }
-      } catch (err) {
-        if (err.name !== "AbortError") {
-          console.error("Complaint image retrieval error:", err);
-          setComplaintImage(null);
-        }
+      if (typeof imageUrl === "string" && imageUrl.trim()) {
+        return imageUrl.startsWith("http") ||
+          imageUrl.startsWith("data:")
+          ? imageUrl
+          : `${API_URL}/${imageUrl.replace(/^\/+/, "")}`;
       }
     }
 
-    loadComplaintImage();
-
-    return () => {
-      controller.abort();
-      if (objectUrl) {
-        URL.revokeObjectURL(objectUrl);
-      }
-    };
-  }, [complaint, complaintId]);
+    return null;
+  }
 
   function formatDate(value) {
     if (!value) return "—";
@@ -311,6 +239,8 @@ function TrackComplaint() {
   const currentStepIndex = steps.findIndex((step) =>
     step.statuses.includes(currentStatus)
   );
+
+  const complaintImage = getComplaintImage();
 
   return (
     <div className="dashboard-layout">

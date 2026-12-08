@@ -1,28 +1,42 @@
 
+import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
 import "./Complaint.css";
 
 function Complaint() {
   const navigate = useNavigate();
-  const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
-  const { description, location, selectedLocation, photo, photoPreview } = draft;
 
-  // Receive location from GPS, search or map.
+  const [description, setDescription] = useState("");
+  const [location, setLocation] = useState("");
+  const [selectedLocation, setSelectedLocation] = useState(null);
+
+  const [photo, setPhoto] = useState(null);
+  const [photoPreview, setPhotoPreview] = useState("");
+
+  // Generate and clean up the photo preview.
+  useEffect(() => {
+    if (!photo) {
+      setPhotoPreview("");
+      return;
+    }
+
+    const previewUrl = URL.createObjectURL(photo);
+    setPhotoPreview(previewUrl);
+
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [photo]);
+
+  // Receive location from GPS, search or map selection.
   function handleLocationSelect(locationData) {
-    updateDraft({
-      selectedLocation: locationData,
-      location: locationData.address || "",
-    });
+    setSelectedLocation(locationData);
+    setLocation(locationData.address || "");
   }
 
-  // Clear coordinates when address is manually changed.
+  // Clear old coordinates when the address is manually changed.
   function handleManualLocationChange(event) {
-    updateDraft({
-      location: event.target.value,
-      selectedLocation: null,
-    });
+    setLocation(event.target.value);
+    setSelectedLocation(null);
   }
 
   // Handle image upload and camera capture.
@@ -31,14 +45,8 @@ function Complaint() {
 
     if (!selectedPhoto) return;
 
-    const allowedTypes = [
-      "image/jpeg",
-      "image/png",
-      "image/webp",
-    ];
-
-    if (!allowedTypes.includes(selectedPhoto.type)) {
-      alert("Please select a JPG, PNG or WEBP image.");
+    if (!selectedPhoto.type.startsWith("image/")) {
+      alert("Please select a valid image.");
       event.target.value = "";
       return;
     }
@@ -49,12 +57,12 @@ function Complaint() {
       return;
     }
 
-    setDraftPhoto(selectedPhoto);
+    setPhoto(selectedPhoto);
     event.target.value = "";
   }
 
-  // Continue to review without sending data to the backend.
-  function handleContinue(event) {
+  // Save complaint.
+  function handleSubmit(event) {
     event.preventDefault();
 
     if (!photo) {
@@ -67,7 +75,47 @@ function Complaint() {
       return;
     }
 
-    navigate("/complaint/review");
+    try {
+      const savedData = JSON.parse(
+        localStorage.getItem("complaints") || "[]"
+      );
+
+      if (!Array.isArray(savedData)) {
+        throw new Error("Invalid complaint storage.");
+      }
+
+      const newComplaint = {
+        id: `CMP-${Date.now()}`,
+
+        location: location.trim(),
+        locationName: location.trim(),
+
+        latitude: selectedLocation?.latitude ?? null,
+        longitude: selectedLocation?.longitude ?? null,
+        gpsAccuracy: selectedLocation?.accuracy ?? null,
+        locationSource: selectedLocation?.source ?? "manual",
+
+        description: description.trim(),
+
+        photoName: photo.name,
+
+        status: "Pending",
+        createdAt: new Date().toISOString(),
+      };
+
+      savedData.unshift(newComplaint);
+
+      localStorage.setItem(
+        "complaints",
+        JSON.stringify(savedData)
+      );
+
+      alert("Complaint submitted successfully!");
+      navigate("/my-reports");
+    } catch (error) {
+      console.error("Error saving complaint:", error);
+      alert("Unable to save the complaint. Please try again.");
+    }
   }
 
   return (
@@ -91,9 +139,10 @@ function Complaint() {
           </p>
         </div>
 
-        <form onSubmit={handleContinue}>
+        <form onSubmit={handleSubmit}>
 
-          {/* 1. Location picker */}
+
+          {/* 2. Location picker */}
           <section className="form-section">
             <div className="section-heading">
               <h2>Select Complaint Location</h2>
@@ -108,33 +157,12 @@ function Complaint() {
             <div className="location-picker-container">
               <LocationPicker
                 onLocationSelect={handleLocationSelect}
-                initialLocation={selectedLocation}
               />
             </div>
 
-            <div className="address-field">
-              <label htmlFor="locationDetails">
-                Location Details
-              </label>
-
-              <input
-                id="locationDetails"
-                type="text"
-                value={location}
-                onChange={handleManualLocationChange}
-                placeholder="Enter street, area or landmark"
-                autoComplete="street-address"
-                required
-              />
-
-              <p className="location-input-hint">
-                Verify the selected address. Edit it if it does
-                not match the actual issue location.
-              </p>
-            </div>
-          </section>
-
-          {/* 2. Photo upload */}
+            
+            
+          {/* 1. Photo upload */}
           <section className="form-section">
             <div className="section-heading">
               <h2>Upload or Capture Photo</h2>
@@ -166,7 +194,7 @@ function Complaint() {
                 <input
                   id="uploadPhoto"
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   hidden
                   onChange={handlePhotoChange}
                 />
@@ -185,7 +213,7 @@ function Complaint() {
                 <input
                   id="capturePhoto"
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   capture="environment"
                   hidden
                   onChange={handlePhotoChange}
@@ -205,16 +233,40 @@ function Complaint() {
                   <button
                     type="button"
                     className="remove-photo-btn"
-                    onClick={() => setDraftPhoto(null)}
+                    onClick={() => setPhoto(null)}
                   >
                     Remove Photo
                   </button>
                 </div>
               ) : (
                 <p className="photo-hint">
-                  JPG, PNG or WEBP (maximum 5 MB)
+                  JPG, PNG or other supported image formats
+                  (maximum 5 MB)
                 </p>
               )}
+            </div>
+          </section>
+
+            {/* Editable address */}
+            <div className="address-field">
+              <label htmlFor="locationDetails">
+                Location Details
+              </label>
+
+              <input
+                id="locationDetails"
+                type="text"
+                value={location}
+                onChange={handleManualLocationChange}
+                placeholder="Enter street, area or landmark"
+                autoComplete="street-address"
+                required
+              />
+
+              <p className="location-input-hint">
+                Verify the selected address. Edit it if it does
+                not match the actual issue location.
+              </p>
             </div>
           </section>
 
@@ -228,20 +280,18 @@ function Complaint() {
             <textarea
               id="description"
               value={description}
-              onChange={(event) =>
-                updateDraft({ description: event.target.value })
-              }
+              onChange={(event) => setDescription(event.target.value)}
               placeholder="Describe the issue in detail..."
               rows="5"
             />
           </section>
 
-          {/* 4. Review */}
+          {/* 4. Submit */}
           <button
             type="submit"
             className="submit-btn"
           >
-            Continue to Review
+            Submit Complaint
           </button>
 
         </form>
