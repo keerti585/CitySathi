@@ -19,6 +19,8 @@ from app.services.officer_security_services import (
 
 logger = logging.getLogger(__name__)
 officers_collection = database["officers"]
+departments_collection = database["departments"]
+regions_collection = database["regions"]
 password_hash = PasswordHash.recommended()
 _indexes_ready = False
 OFFICER_ID_PATTERN = re.compile(r"^[A-Z0-9][A-Z0-9_-]{2,31}$")
@@ -253,20 +255,135 @@ def activate_officer(setup_token: str, new_password: str) -> dict:
     return public_officer(officer)
 
 
+def complete_officer_setup(officer_id: str, new_password: str) -> dict:
+    if len(new_password) < 8:
+        raise OfficerServiceError("Password must contain at least 8 characters.")
+    if len(new_password) > 128:
+        raise OfficerServiceError("Password must contain no more than 128 characters.")
+
+    officer_id = _normalize_officer_id(officer_id)
+    completion_filter = {
+        "officer_id": officer_id,
+        "status": "pending_setup",
+        "setup_code_used": True,
+        "password_hash": None,
+    }
+    try:
+        eligible = officers_collection.find_one(completion_filter)
+    except PyMongoError as exc:
+        logger.exception("Unable to load officer setup account.")
+        raise OfficerServiceError("Officer activation is unavailable.") from exc
+    if not eligible:
+        raise OfficerServiceError(
+            "Officer setup is invalid or has already been completed."
+        )
+
+    try:
+        hashed_password = password_hash.hash(new_password)
+    except Exception as exc:
+        logger.exception("Unable to hash officer setup password.")
+        raise OfficerServiceError("Officer activation is unavailable.") from exc
+
+    now = datetime.now(timezone.utc)
+    try:
+        officer = officers_collection.find_one_and_update(
+            completion_filter,
+            {
+                "$set": {
+                    "password_hash": hashed_password,
+                    "password_set_at": now,
+                    "activated": True,
+                    "activated_at": now,
+                    "status": "active",
+                    "updated_at": now,
+                },
+                "$unset": {
+                    "setup_code_hash": "",
+                    "setup_code_created_at": "",
+                    "setup_code_expires_at": "",
+                    "setup_code_used": "",
+                    "setup_code_used_at": "",
+                    "setup_code_attempts": "",
+                },
+            },
+            return_document=ReturnDocument.AFTER,
+        )
+    except PyMongoError as exc:
+        logger.exception("Unable to complete officer setup.")
+        raise OfficerServiceError("Officer activation is unavailable.") from exc
+
+    if not officer:
+        raise OfficerServiceError(
+            "Officer setup is invalid or has already been completed."
+        )
+    return public_officer(officer)
+
+
+def _is_active_officer(officer: dict) -> bool:
+    activated = officer.get("activated")
+    return (
+        str(officer.get("status", "")).casefold() == "active"
+        and isinstance(officer.get("password_hash"), str)
+        and bool(officer["password_hash"])
+        and (activated is True or "activated" not in officer)
+    )
+
+
+def _active_officer_update_query(officer: dict) -> dict:
+    query = {
+        "_id": officer["_id"],
+        "status": officer["status"],
+        "password_hash": officer["password_hash"],
+    }
+    query["activated"] = (
+        officer["activated"]
+        if "activated" in officer
+        else {"$exists": False}
+    )
+    return query
+
+
+def _assignment_name(
+    officer: dict,
+    direct_field: str,
+    id_field: str,
+    collection,
+    name_field: str,
+) -> str:
+    value = officer.get(direct_field)
+    if isinstance(value, str) and value.strip():
+        return value
+
+    assignment_id = officer.get(id_field)
+    if not isinstance(assignment_id, str) or not assignment_id:
+        raise OfficerServiceError(f"Officer {direct_field} is unavailable.")
+    try:
+        assignment = collection.find_one(
+            {id_field: assignment_id},
+            {"_id": 0, name_field: 1},
+        )
+    except PyMongoError as exc:
+        logger.exception("Unable to load officer %s.", direct_field)
+        raise OfficerServiceError(
+            f"Officer {direct_field} is unavailable."
+        ) from exc
+
+    value = assignment.get(name_field) if assignment else None
+    if not isinstance(value, str) or not value:
+        raise OfficerServiceError(f"Officer {direct_field} is unavailable.")
+    return value
+
+
 def authenticate_officer(officer_id: str, password: str) -> dict:
     _ensure_indexes()
     officer_id = _normalize_officer_id(officer_id)
     try:
-        officer = officers_collection.find_one({
-            "officer_id": officer_id,
-            "activated": True,
-            "status": "Active",
-        })
+        officer = officers_collection.find_one({"officer_id": officer_id})
     except PyMongoError as exc:
         logger.exception("Officer login lookup failed.")
         raise OfficerServiceError("Officer authentication is unavailable.") from exc
 
-    if not officer or not officer.get("password_hash"):
+    if not officer or not _is_active_officer(officer):
         raise OfficerServiceError("Invalid Officer ID or password.")
     try:
         valid_password = password_hash.verify(password, officer["password_hash"])
@@ -282,15 +399,11 @@ def get_active_officer(officer_id: str) -> dict:
     _ensure_indexes()
     officer_id = _normalize_officer_id(officer_id)
     try:
-        officer = officers_collection.find_one({
-            "officer_id": officer_id,
-            "activated": True,
-            "status": "Active",
-        })
+        officer = officers_collection.find_one({"officer_id": officer_id})
     except PyMongoError as exc:
         logger.exception("Officer session lookup failed.")
         raise OfficerServiceError("Officer authentication is unavailable.") from exc
-    if not officer:
+    if not officer or not _is_active_officer(officer):
         raise OfficerServiceError("Officer account is unavailable.")
     return public_officer(officer)
 
@@ -348,12 +461,13 @@ def update_officer_profile(officer_id: str, values: dict) -> dict:
     officer_id = _normalize_officer_id(officer_id)
     updates["updated_at"] = datetime.now(timezone.utc)
     try:
+        current = officers_collection.find_one({"officer_id": officer_id})
+        if not current or not _is_active_officer(current):
+            raise OfficerServiceError("Active officer account was not found.")
+        if "phone" in updates and "phone_number" in current and "phone" not in current:
+            updates["phone_number"] = updates.pop("phone")
         officer = officers_collection.find_one_and_update(
-            {
-                "officer_id": officer_id,
-                "activated": True,
-                "status": "Active",
-            },
+            _active_officer_update_query(current),
             {"$set": updates},
             return_document=ReturnDocument.AFTER,
         )
@@ -380,16 +494,12 @@ def change_officer_password(
     officer_id = _normalize_officer_id(officer_id)
     with _officer_session_lock(officer_id):
         try:
-            officer = officers_collection.find_one({
-                "officer_id": officer_id,
-                "activated": True,
-                "status": "Active",
-            })
+            officer = officers_collection.find_one({"officer_id": officer_id})
         except PyMongoError as exc:
             logger.exception("Unable to load officer account for password change.")
             raise OfficerServiceError("Unable to change officer password.") from exc
 
-        if not officer or not officer.get("password_hash"):
+        if not officer or not _is_active_officer(officer):
             raise OfficerServiceError("Active officer account was not found.")
         try:
             current_password_matches = password_hash.verify(
@@ -405,10 +515,7 @@ def change_officer_password(
         _revoke_officer_sessions(officer_id)
         try:
             result = officers_collection.update_one(
-                {
-                    "_id": officer["_id"],
-                    "password_hash": officer["password_hash"],
-                },
+                _active_officer_update_query(officer),
                 {
                     "$set": {
                         "password_hash": password_hash.hash(new_password),
@@ -482,15 +589,30 @@ def reset_officer_activation_code(officer_id: str, activation_code: str) -> None
 
 def public_officer(officer: dict) -> dict:
     created_at = officer.get("created_at")
+    activated = officer.get("activated") is True or (
+        "activated" not in officer and _is_active_officer(officer)
+    )
     return {
         "id": officer["officer_id"],
         "name": officer["name"],
         "email": officer["email"],
-        "phone": officer["phone"],
-        "department": officer["department"],
-        "region": officer["region"],
+        "phone": officer.get("phone") or officer.get("phone_number", ""),
+        "department": _assignment_name(
+            officer,
+            "department",
+            "department_id",
+            departments_collection,
+            "department_name",
+        ),
+        "region": _assignment_name(
+            officer,
+            "region",
+            "region_id",
+            regions_collection,
+            "region_name",
+        ),
         "status": officer["status"],
-        "activated": bool(officer.get("activated")),
-        "activation_status": "Activated" if officer.get("activated") else "Not Yet Activated",
+        "activated": activated,
+        "activation_status": "Activated" if activated else "Not Yet Activated",
         "created_at": created_at.isoformat() if created_at else None,
     }

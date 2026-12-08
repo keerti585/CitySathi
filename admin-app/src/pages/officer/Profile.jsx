@@ -15,16 +15,18 @@ function getStoredOfficer() {
 
 function normalizeDepartment(department) {
   const value = String(department || "").trim().toLowerCase();
+  const departmentNames = {
+    sanitation: "Sanitation",
+    "waste management": "Sanitation",
+    garbage: "Sanitation",
+    "garbage management": "Sanitation",
+    "roads & infrastructure": "PWD",
+    pwd: "PWD",
+    electrical: "Streetlight",
+    streetlight: "Streetlight",
+  };
 
-  if (
-    value === "sanitation" ||
-    value === "waste management" ||
-    value === "garbage management"
-  ) {
-    return "Waste Management";
-  }
-
-  return department || "Waste Management";
+  return departmentNames[value] || department || "—";
 }
 
 function Profile({
@@ -42,18 +44,20 @@ function Profile({
       currentOfficerName ||
       storedOfficer.name ||
       storedOfficer.officerName ||
-      "Officer A",
+      "Officer",
 
     officerId:
       currentOfficerId ||
       storedOfficer.officerId ||
+      storedOfficer.officer_id ||
       storedOfficer.id ||
-      "OFFICER-001",
+      "—",
 
     department: normalizeDepartment(
       currentOfficerDepartment ||
       storedOfficer.assignedDepartment ||
-      storedOfficer.department
+      storedOfficer.department ||
+      storedOfficer.department_name
     ),
 
     email:
@@ -69,7 +73,8 @@ function Profile({
       storedOfficer.assignedRegion ||
       storedOfficer.region ||
       storedOfficer.assignedArea ||
-      "Vidyagiri",
+      storedOfficer.region_name ||
+      "—",
 
     status:
       storedOfficer.status ||
@@ -144,7 +149,7 @@ function Profile({
             </div>
 
             <div className="profile-info-item">
-              <span>Assigned Area</span>
+              <span>Assigned Region</span>
               <strong>{officer.assignedArea}</strong>
             </div>
 

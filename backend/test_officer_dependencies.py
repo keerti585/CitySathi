@@ -176,7 +176,7 @@ class OfficerDependencyTests(unittest.TestCase):
         self.assertEqual(login_response.status_code, 503)
         self.assertEqual(protected_response.status_code, 503)
 
-    def test_prepared_complaint_route_schemas_validate_without_registering_routes(self):
+    def test_prepared_complaint_route_schemas_validate_and_route_is_registered(self):
         from app.main import app
 
         query = AssignedComplaintListQuery(
@@ -194,11 +194,8 @@ class OfficerDependencyTests(unittest.TestCase):
             ComplaintStatusUpdateRequest(next_status="Resolved")
         with self.assertRaises(ValueError):
             ResolutionSubmissionMetadata(remarks="  ")
-        registered_paths = {
-            getattr(route, "path", "")
-            for route in app.routes
-        }
-        self.assertNotIn("/officers/complaints", registered_paths)
+        registered_paths = app.openapi()["paths"]
+        self.assertIn("/officers/complaints", registered_paths)
 
     def test_development_application_starts_with_officer_router_without_mongo_routes(self):
         from app.main import app

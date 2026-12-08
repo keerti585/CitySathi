@@ -33,7 +33,7 @@ function OfficerPasswordSetup() {
 
     setIsSubmitting(true);
     try {
-      await apiRequest("/officers/activate", {
+      await apiRequest("/officer/setup/complete", {
         method: "POST",
         body: JSON.stringify({ setup_token: setupToken, new_password: password }),
       });

@@ -2,7 +2,10 @@ const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || "http://localhost:8000
 
 export async function apiRequest(path, { token, ...options } = {}) {
   const headers = new Headers(options.headers || {});
-  if (options.body && !headers.has("Content-Type")) {
+  const isFormData =
+    typeof FormData !== "undefined" &&
+    options.body instanceof FormData;
+  if (options.body && !isFormData && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   if (token) headers.set("Authorization", `Bearer ${token}`);
@@ -22,6 +25,7 @@ export async function apiRequest(path, { token, ...options } = {}) {
     const detail = typeof body.detail === "string" ? body.detail : "The request could not be completed.";
     const error = new Error(detail);
     error.status = response.status;
+    error.body = body;
     throw error;
   }
   return body;
