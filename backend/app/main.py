@@ -7,7 +7,10 @@ from app.db.mongodb import check_database_connection
 
 # Import existing routers
 from app.routes.otp_routes import router as otp_router
-from app.routes.auth_routes import router as auth_router
+from app.routes.auth_routes import (
+    router as auth_router,
+    users_router,
+)
 
 
 # Create the application
@@ -30,6 +33,7 @@ app.add_middleware(
 # Register API routes
 app.include_router(otp_router)
 app.include_router(auth_router)
+app.include_router(users_router)
 
 
 # Home endpoint
