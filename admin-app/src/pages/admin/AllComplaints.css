@@ -148,6 +148,12 @@
   white-space: nowrap;
 }
 
+.ac-table td.ac-location-cell {
+  max-width: 260px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
 .ac-table tbody tr {
   transition: background 0.12s ease;
 }

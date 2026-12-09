@@ -178,7 +178,8 @@ export async function getCurrentAdministrator() {
       !data ||
       typeof data.email !== "string" ||
       !data.email.trim() ||
-      data.role !== "admin"
+      data.role !== "admin" ||
+      typeof data.name !== "string"
     ) {
       throw new Error(
         "The server returned an invalid administrator response."

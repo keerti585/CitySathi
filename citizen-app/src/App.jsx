@@ -42,9 +42,9 @@ function App() {
 
         {/* Shared Citizen Layout */}
         <Route element={<CitizenLayout />}>
-          <Route
-            element={<ComplaintDraftProvider />}
-          >
+
+          {/* Complaint creation and review */}
+          <Route element={<ComplaintDraftProvider />}>
             <Route
               path="/complaint"
               element={
@@ -53,6 +53,7 @@ function App() {
                 </ProtectedRoute>
               }
             />
+
             <Route
               path="/complaint/review"
               element={
@@ -62,6 +63,8 @@ function App() {
               }
             />
           </Route>
+
+          {/* Citizen dashboard */}
           <Route
             path="/dashboard"
             element={
@@ -70,6 +73,8 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          {/* Citizen reports */}
           <Route
             path="/my-reports"
             element={
@@ -78,7 +83,27 @@ function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="/track-complaint" element={<TrackComplaint />} />
+
+          {/* Complaint tracking */}
+          <Route
+            path="/track-complaint"
+            element={
+              <ProtectedRoute>
+                <TrackComplaint />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/complaint-tracking/:complaintId"
+            element={
+              <ProtectedRoute>
+                <TrackComplaint />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Notifications */}
           <Route
             path="/notifications"
             element={
@@ -87,6 +112,8 @@ function App() {
               </ProtectedRoute>
             }
           />
+
+          {/* Citizen profile */}
           <Route
             path="/profile"
             element={
@@ -95,7 +122,12 @@ function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="/emergency" element={<Emergency />} />
+
+          {/* Emergency reporting */}
+          <Route
+            path="/emergency"
+            element={<Emergency />}
+          />
 
         </Route>
 

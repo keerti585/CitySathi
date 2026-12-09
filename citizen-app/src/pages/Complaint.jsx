@@ -27,6 +27,7 @@ function Complaint() {
 
   const [detecting, setDetecting] = useState(false);
   const [detectionError, setDetectionError] = useState("");
+  const [error, setError] = useState("");
 
   const analysisControllerRef = useRef(null);
   const detection = draft.aiDetection;
@@ -133,6 +134,9 @@ function Complaint() {
     setDraftPhoto(selectedPhoto);
     updateDraft({ aiDetection: null });
 
+    setDetectionError("");
+    setError("");
+
     void detectIssue(selectedPhoto);
 
     event.target.value = "";
@@ -144,6 +148,7 @@ function Complaint() {
 
     setDetecting(false);
     setDetectionError("");
+    setError("");
 
     setDraftPhoto(null);
     updateDraft({ aiDetection: null });
@@ -152,25 +157,27 @@ function Complaint() {
   function handleContinue(event) {
     event.preventDefault();
 
+    setError("");
+
     if (!photo) {
-      alert("Please upload or capture a photo of the issue.");
+      setError("Please upload or capture a photo of the issue.");
       return;
     }
 
     if (detecting) {
-      alert("Please wait until AI detection is complete.");
+      setError("Please wait until AI detection is complete.");
       return;
     }
 
     if (!detection) {
-      alert(
+      setError(
         "Please upload an image with a supported civic issue before continuing."
       );
       return;
     }
 
     if (!location.trim()) {
-      alert("Please select or enter the complaint location.");
+      setError("Please select or enter the complaint location.");
       return;
     }
 
@@ -180,6 +187,7 @@ function Complaint() {
   return (
     <div className="complaint-page">
       <div className="complaint-card">
+
         <div className="complaint-header">
           <button
             type="button"
@@ -198,6 +206,8 @@ function Complaint() {
         </div>
 
         <form onSubmit={handleContinue}>
+
+          {/* Location selection */}
           <section className="form-section">
             <div className="section-heading">
               <h2>Select Issue Location</h2>
@@ -205,8 +215,8 @@ function Complaint() {
             </div>
 
             <p className="section-description">
-              Use GPS, search for an address or select the exact location on
-              the map.
+              Use GPS, search for an address or select the exact location
+              on the map.
             </p>
 
             <div className="location-picker-container">
@@ -217,12 +227,14 @@ function Complaint() {
             </div>
 
             <div className="address-field">
-              <label htmlFor="locationDetails">Location Details</label>
+              <label htmlFor="locationDetails">
+                Location Details
+              </label>
 
               <input
                 id="locationDetails"
                 type="text"
-                value={location}
+                value={location || ""}
                 onChange={handleManualLocationChange}
                 placeholder="Enter street, area or landmark"
                 autoComplete="street-address"
@@ -230,12 +242,13 @@ function Complaint() {
               />
 
               <p className="location-input-hint">
-                Verify the selected address. Edit it if it does not match the
-                actual issue location.
+                Verify the selected address. Edit it if it does not match
+                the actual issue location.
               </p>
             </div>
           </section>
 
+          {/* Photo upload */}
           <section className="form-section">
             <div className="section-heading">
               <h2>Upload Issue Photo</h2>
@@ -243,21 +256,31 @@ function Complaint() {
             </div>
 
             <p className="section-description">
-              Upload an existing image or capture a new photo of the civic
-              issue.
+              Upload an existing image or capture a new photo of the
+              civic issue.
             </p>
 
             <div className="photo-upload-box">
-              <h3 className="photo-box-title">Add Issue Photo</h3>
+              <h3 className="photo-box-title">
+                Add Issue Photo
+              </h3>
 
               <p className="photo-box-subtitle">
                 Our AI model will automatically detect the issue.
               </p>
 
               <div className="photo-options">
-                <label htmlFor="uploadPhoto" className="photo-option">
+
+                <label
+                  htmlFor="uploadPhoto"
+                  className="photo-option"
+                >
                   <div className="photo-icon">📁</div>
-                  <span className="photo-option-title">Upload Image</span>
+
+                  <span className="photo-option-title">
+                    Upload Image
+                  </span>
+
                   <small>Choose from your device</small>
                 </label>
 
@@ -269,9 +292,16 @@ function Complaint() {
                   onChange={handlePhotoChange}
                 />
 
-                <label htmlFor="capturePhoto" className="photo-option">
+                <label
+                  htmlFor="capturePhoto"
+                  className="photo-option"
+                >
                   <div className="photo-icon">📷</div>
-                  <span className="photo-option-title">Capture Photo</span>
+
+                  <span className="photo-option-title">
+                    Capture Photo
+                  </span>
+
                   <small>Take a new picture</small>
                 </label>
 
@@ -283,12 +313,17 @@ function Complaint() {
                   hidden
                   onChange={handlePhotoChange}
                 />
+
               </div>
 
               {photo ? (
                 <div className="photo-preview">
+
                   {photoPreview && (
-                    <img src={photoPreview} alt="Selected complaint" />
+                    <img
+                      src={photoPreview}
+                      alt="Selected complaint"
+                    />
                   )}
 
                   <p>Selected: {photo.name}</p>
@@ -300,6 +335,7 @@ function Complaint() {
                   >
                     Remove Photo
                   </button>
+
                 </div>
               ) : (
                 <p className="photo-hint">
@@ -307,12 +343,19 @@ function Complaint() {
                 </p>
               )}
 
+              {/* AI detection status */}
               {detecting && (
-                <div className="ai-detection-status" role="status">
-                  <p>AI is analysing your image. Please wait...</p>
+                <div
+                  className="ai-detection-status"
+                  role="status"
+                >
+                  <p>
+                    AI is analysing your image. Please wait...
+                  </p>
                 </div>
               )}
 
+              {/* AI detection result */}
               {detection && (
                 <div className="ai-detection-result">
                   <h3>AI Detection Successful</h3>
@@ -333,45 +376,69 @@ function Complaint() {
                   </p>
 
                   <p>
-                    Please verify the detected issue before submitting your
-                    complaint.
+                    Please verify the detected issue before submitting
+                    your complaint.
                   </p>
                 </div>
               )}
 
               {detectionError && (
-                <div className="ai-detection-error" role="alert">
+                <div
+                  className="ai-detection-error"
+                  role="alert"
+                >
                   <p>{detectionError}</p>
-                  <p>Please try another image of the civic issue.</p>
+                  <p>
+                    Please try another image of the civic issue.
+                  </p>
                 </div>
               )}
+
             </div>
           </section>
 
+          {/* Problem description */}
           <section className="form-section">
             <div className="section-heading">
               <h2>Describe the Problem</h2>
-              <span className="optional-label">(Optional)</span>
+              <span className="optional-label">
+                (Optional)
+              </span>
             </div>
 
             <textarea
               id="description"
-              value={description}
+              value={description || ""}
               onChange={(event) =>
-                updateDraft({ description: event.target.value })
+                updateDraft({
+                  description: event.target.value,
+                })
               }
               placeholder="Describe the issue in detail..."
               rows="5"
             />
           </section>
 
+          {/* Continue to review */}
           <button
             type="submit"
             className="submit-btn"
             disabled={detecting}
           >
-            {detecting ? "Analysing Image..." : "Continue to Review"}
+            {detecting
+              ? "Analysing Image..."
+              : "Continue to Review"}
           </button>
+
+          {error && (
+            <p
+              className="complaint-feedback"
+              role="alert"
+            >
+              {error}
+            </p>
+          )}
+
         </form>
       </div>
     </div>

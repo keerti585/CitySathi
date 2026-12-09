@@ -10,13 +10,13 @@ import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
   ClipboardList,
-  ClipboardCheck,
   Users,
   Building2,
   MapPin,
   Map as MapIcon,
   TrendingUp,
   Settings,
+  Bell,
   LogOut,
   X,
 } from "lucide-react";
@@ -34,12 +34,6 @@ const NAV_ITEMS = [
     label: "All Complaints",
     icon: ClipboardList,
     path: "/admin/complaints",
-  },
-  {
-    key: "tracking",
-    label: "Assignment & Tracking",
-    icon: ClipboardCheck,
-    path: "/admin/tracking",
   },
   {
     key: "officers",
@@ -70,6 +64,12 @@ const NAV_ITEMS = [
     label: "Reports & Analytics",
     icon: TrendingUp,
     path: "/admin/reports",
+  },
+  {
+    key: "notifications",
+    label: "Notifications",
+    icon: Bell,
+    path: "/admin/notifications",
   },
   {
     key: "settings",

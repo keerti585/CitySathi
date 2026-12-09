@@ -1,10 +1,13 @@
-
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { AlertTriangle } from "lucide-react";
 import "./Dashboard.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 function normalizeStatus(status) {
   return String(status || "pending")
@@ -15,15 +18,19 @@ function normalizeStatus(status) {
 
 function getLocation(complaint) {
   if (complaint.address) return complaint.address;
+
   if (typeof complaint.location === "string") {
     return complaint.location || "Location not specified";
   }
+
   return complaint.location?.address || "Location not specified";
 }
 
 function formatDate(value) {
   if (!value) return "Date not available";
+
   const date = new Date(value);
+
   return Number.isNaN(date.getTime())
     ? "Date not available"
     : date.toLocaleDateString("en-IN", {
@@ -35,6 +42,7 @@ function formatDate(value) {
 
 function getPublicComplaintCode(complaint) {
   const code = complaint?.complaint_code;
+
   return typeof code === "string" && code.trim()
     ? code
     : "Not assigned";
@@ -42,55 +50,94 @@ function getPublicComplaintCode(complaint) {
 
 function Dashboard() {
   const navigate = useNavigate();
+
   const [complaints, setComplaints] = useState([]);
   const [complaintImages, setComplaintImages] = useState({});
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
 
-  useEffect(() => {
-    const controller = new AbortController();
+  const loadComplaints = useCallback(async (signal) => {
+    try {
+      setIsLoading(true);
+      setError("");
 
-    async function loadComplaints() {
+      const token =
+        localStorage.getItem("access_token") ||
+        localStorage.getItem("token");
+
+      if (!token) {
+        throw new Error("Please sign in to view your complaints.");
+      }
+
+      const response = await fetch(`${API_URL}/api/complaints/mine`, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+        signal,
+      });
+
+      let data;
+
       try {
-        const token =
-          localStorage.getItem("access_token") ||
-          localStorage.getItem("token");
-
-        if (!token) {
-          throw new Error("Please sign in to view your complaints.");
+        data = await response.json();
+      } catch (parseError) {
+        if (!(parseError instanceof SyntaxError)) {
+          throw parseError;
         }
 
-        const response = await fetch(`${API_URL}/api/complaints/mine`, {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-          signal: controller.signal,
-        });
+        data = null;
+      }
 
-        if (!response.ok) {
-          throw new Error(`Unable to load complaints (${response.status}).`);
-        }
+      if (!response.ok) {
+        throw new Error(
+          typeof data?.detail === "string"
+            ? data.detail
+            : `Unable to load complaints (${response.status}).`
+        );
+      }
 
-        const data = await response.json();
-        const records = Array.isArray(data) ? data : data.complaints;
-        if (!Array.isArray(records)) {
-          throw new Error("Invalid complaint data received.");
-        }
+      const records = Array.isArray(data)
+        ? data
+        : data?.complaints;
 
-        setComplaints(records);
-      } catch (error) {
-        if (!controller.signal.aborted) {
-          setError(error.message || "Unable to load your complaints.");
-        }
-      } finally {
-        if (!controller.signal.aborted) {
-          setIsLoading(false);
-        }
+      if (!Array.isArray(records)) {
+        throw new Error("Invalid complaint data received.");
+      }
+
+      setComplaints(records);
+    } catch (loadError) {
+      if (loadError.name !== "AbortError" && !signal?.aborted) {
+        setError(
+          loadError.message || "Unable to load your complaints."
+        );
+      }
+    } finally {
+      if (!signal?.aborted) {
+        setIsLoading(false);
       }
     }
-
-    loadComplaints();
   }, []);
+
+  // Load complaints initially and refresh when the user returns.
+  useEffect(() => {
+    let controller = new AbortController();
+
+    function reloadComplaints() {
+      controller.abort();
+      controller = new AbortController();
+
+      loadComplaints(controller.signal);
+    }
+
+    reloadComplaints();
+
+    window.addEventListener("focus", reloadComplaints);
+
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", reloadComplaints);
+    };
+  }, [loadComplaints]);
 
   const recentComplaints = useMemo(
     () =>
@@ -104,15 +151,23 @@ function Dashboard() {
     [complaints]
   );
 
+  // Load images for recent complaints.
   useEffect(() => {
     const withImages = recentComplaints.filter(
-      (complaint) => complaint.image_id && complaint.complaint_id
+      (complaint) =>
+        complaint.image_id &&
+        complaint.complaint_id
     );
-    if (withImages.length === 0) return undefined;
+
+    if (withImages.length === 0) {
+      setComplaintImages({});
+      return undefined;
+    }
 
     const token =
       localStorage.getItem("access_token") ||
       localStorage.getItem("token");
+
     const controller = new AbortController();
     const objectUrls = [];
 
@@ -120,7 +175,9 @@ function Dashboard() {
       const entries = await Promise.all(
         withImages.map(async (complaint) => {
           try {
-            if (!token) return [complaint.complaint_id, null];
+            if (!token) {
+              return [complaint.complaint_id, null];
+            }
 
             const response = await fetch(
               `${API_URL}/api/complaints/${encodeURIComponent(
@@ -141,17 +198,23 @@ function Dashboard() {
             }
 
             const imageBlob = await response.blob();
+
             if (controller.signal.aborted) {
               return [complaint.complaint_id, null];
             }
 
             const imageUrl = URL.createObjectURL(imageBlob);
             objectUrls.push(imageUrl);
+
             return [complaint.complaint_id, imageUrl];
           } catch (imageError) {
             if (!controller.signal.aborted) {
-              console.error("Unable to load complaint image:", imageError);
+              console.error(
+                "Unable to load complaint image:",
+                imageError
+              );
             }
+
             return [complaint.complaint_id, null];
           }
         })
@@ -171,15 +234,20 @@ function Dashboard() {
   }, [recentComplaints]);
 
   const pendingCount = complaints.filter((complaint) =>
-    ["pending", "submitted"].includes(normalizeStatus(complaint.status))
+    ["pending", "submitted"].includes(
+      normalizeStatus(complaint.status)
+    )
   ).length;
 
   const inProgressCount = complaints.filter((complaint) =>
-    ["in progress", "assigned"].includes(normalizeStatus(complaint.status))
+    ["in progress", "assigned"].includes(
+      normalizeStatus(complaint.status)
+    )
   ).length;
 
   const resolvedCount = complaints.filter(
-    (complaint) => normalizeStatus(complaint.status) === "resolved"
+    (complaint) =>
+      normalizeStatus(complaint.status) === "resolved"
   ).length;
 
   const statsUnavailable = isLoading || Boolean(error);
@@ -189,10 +257,10 @@ function Dashboard() {
 
       {/* Dashboard Header */}
       <header className="dashboard-header">
-
         <div>
           <p className="eyebrow">CITIZEN PORTAL</p>
           <h1>Welcome to CitySathi</h1>
+
           <p className="header-subtitle">
             Together, let's make our community a better place.
           </p>
@@ -207,13 +275,14 @@ function Dashboard() {
           <AlertTriangle size={21} strokeWidth={2.5} />
           <span>Emergency</span>
         </button>
-
       </header>
 
-      {/* Single Large Banner */}
+      {/* Hero Banner */}
       <section className="dashboard-hero">
         <div className="hero-overlay">
-          <p className="eyebrow">SMART CITY. BETTER TOMORROW.</p>
+          <p className="eyebrow">
+            SMART CITY. BETTER TOMORROW.
+          </p>
 
           <h2>
             Smart City.
@@ -248,36 +317,48 @@ function Dashboard() {
         <div className="stats-grid">
           <div className="stat-card">
             <div className="stat-icon total-icon">▤</div>
+
             <div>
               <p>Total Complaints</p>
-              <h3>{statsUnavailable ? "—" : complaints.length}</h3>
+              <h3>
+                {statsUnavailable ? "—" : complaints.length}
+              </h3>
               <span>Submitted by you</span>
             </div>
           </div>
 
           <div className="stat-card">
             <div className="stat-icon pending-icon">◷</div>
+
             <div>
               <p>Pending</p>
-              <h3>{statsUnavailable ? "—" : pendingCount}</h3>
+              <h3>
+                {statsUnavailable ? "—" : pendingCount}
+              </h3>
               <span>Awaiting action</span>
             </div>
           </div>
 
           <div className="stat-card">
             <div className="stat-icon progress-icon">◷</div>
+
             <div>
               <p>In Progress</p>
-              <h3>{statsUnavailable ? "—" : inProgressCount}</h3>
+              <h3>
+                {statsUnavailable ? "—" : inProgressCount}
+              </h3>
               <span>Being addressed</span>
             </div>
           </div>
 
           <div className="stat-card">
             <div className="stat-icon resolved-icon">✓</div>
+
             <div>
               <p>Resolved</p>
-              <h3>{statsUnavailable ? "—" : resolvedCount}</h3>
+              <h3>
+                {statsUnavailable ? "—" : resolvedCount}
+              </h3>
               <span>Successfully completed</span>
             </div>
           </div>
@@ -298,7 +379,9 @@ function Dashboard() {
           <div>
             <p className="eyebrow">KEEP TRACK</p>
             <h2>Recent complaints</h2>
-            <p>Follow the status of issues you have reported.</p>
+            <p>
+              Follow the status of issues you have reported.
+            </p>
           </div>
 
           <button
@@ -315,19 +398,32 @@ function Dashboard() {
             Loading your complaints...
           </div>
         ) : error ? (
-          <div className="dashboard-message dashboard-error" role="alert">
+          <div
+            className="dashboard-message dashboard-error"
+            role="alert"
+          >
             <p>{error}</p>
-            <button type="button" onClick={() => window.location.reload()}>
+
+            <button
+              type="button"
+              onClick={() => {
+                const controller = new AbortController();
+                loadComplaints(controller.signal);
+              }}
+            >
               Try again
             </button>
           </div>
         ) : recentComplaints.length === 0 ? (
           <div className="empty-complaints">
             <div className="empty-icon">▤</div>
+
             <h3>No complaints to display yet</h3>
+
             <p>
               When you report an issue, you can track it here.
             </p>
+
             <button
               type="button"
               onClick={() => navigate("/complaint")}
@@ -340,7 +436,11 @@ function Dashboard() {
             {recentComplaints.map((complaint, index) => (
               <div
                 className="recent-complaint-item"
-                key={complaint.complaint_id || index}
+                key={
+                  complaint.complaint_id ||
+                  complaint.id ||
+                  index
+                }
               >
                 <div className="recent-complaint-icon">
                   {complaintImages[complaint.complaint_id] ||
@@ -359,14 +459,33 @@ function Dashboard() {
                 </div>
 
                 <div className="recent-complaint-details">
-                  <h3>{complaint.category || "Not provided"}</h3>
+                  <h3>
+                    {complaint.category ||
+                      complaint.issueType ||
+                      "General Issue"}
+                  </h3>
+
+                  <p>
+                    {complaint.complaint_id ||
+                      complaint.id ||
+                      "Complaint"}
+                  </p>
+
                   <p>
                     Complaint ID:{" "}
                     {getPublicComplaintCode(complaint)}
                   </p>
-                  <p>{complaint.description || "No description provided."}</p>
+
+                  <p>
+                    {complaint.description ||
+                      "No description provided."}
+                  </p>
+
                   <p>{getLocation(complaint)}</p>
-                  <p>Submitted: {formatDate(complaint.created_at)}</p>
+
+                  <p>
+                    Submitted: {formatDate(complaint.created_at)}
+                  </p>
                 </div>
 
                 <span

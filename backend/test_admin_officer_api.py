@@ -85,6 +85,25 @@ class FakeCollection:
             self.documents.append(stored)
         return SimpleNamespace(inserted_id=stored["_id"])
 
+    def update_one(self, query, update):
+        with self.lock:
+            for document in self.documents:
+                if not all(
+                    document.get(key) == value
+                    for key, value in query.items()
+                ):
+                    continue
+                changes = deepcopy(update["$set"])
+                if "email" in changes and any(
+                    other is not document
+                    and other.get("email") == changes["email"]
+                    for other in self.documents
+                ):
+                    raise DuplicateKeyError("duplicate key")
+                document.update(changes)
+                return SimpleNamespace(matched_count=1, modified_count=1)
+        return SimpleNamespace(matched_count=0, modified_count=0)
+
 
 async def asgi_request(method, path, body=None):
     body_bytes = b"" if body is None else json.dumps(body).encode("utf-8")
@@ -246,6 +265,7 @@ class AdminOfficerAPITests(unittest.TestCase):
         self.assertIsNone(stored["setup_code_used_at"])
         self.assertEqual(stored["setup_code_attempts"], 0)
         self.assertEqual(stored["status"], "pending_setup")
+        self.assertTrue(stored["is_active"])
         self.assertEqual(stored["phone_number"], "9876543210")
         self.assertEqual(stored["region_id"], "REG1001")
         self.assertIsNone(stored["password_hash"])
@@ -357,6 +377,154 @@ class AdminOfficerAPITests(unittest.TestCase):
         self.assertEqual(officers[0]["region_id"], "REG1001")
         self.assertEqual(officers[0]["region_name"], "North")
 
+    def test_details_endpoint_returns_safe_complete_officer_details(self):
+        _, created = self.create_officer()
+
+        status_code, response = request(
+            "GET",
+            f"/admin/officers/{created['officer_id']}",
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(response["officer_id"], created["officer_id"])
+        self.assertEqual(response["name"], "Alex Officer")
+        self.assertEqual(response["email"], "alex.officer@example.com")
+        self.assertEqual(response["phone_number"], "9876543210")
+        self.assertEqual(response["department_name"], "Public Works")
+        self.assertEqual(response["region_name"], "North")
+        self.assertEqual(response["status"], "pending_setup")
+        self.assertTrue(response["is_active"])
+        self.assertIn("created_at", response)
+        for sensitive_field in (
+            "password_hash",
+            "setup_code_hash",
+            "setup_code",
+            "setup_code_attempts",
+        ):
+            self.assertNotIn(sensitive_field, response)
+
+    def test_update_endpoint_persists_profile_without_changing_auth_fields(self):
+        _, created = self.create_officer()
+        stored = officer_service.officers_collection.documents[0]
+        stored["password_hash"] = "existing-password-hash"
+        stored["setup_code_hash"] = "existing-setup-hash"
+        original_officer_id = stored["officer_id"]
+        body = self.payload(
+            name="Jordan Officer",
+            email="jordan@example.com",
+            phone_number="9123456789",
+        )
+
+        status_code, response = request(
+            "PUT",
+            f"/admin/officers/{created['officer_id']}",
+            body,
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(response["officer_id"], original_officer_id)
+        self.assertEqual(response["name"], "Jordan Officer")
+        self.assertEqual(response["email"], "jordan@example.com")
+        self.assertEqual(response["phone_number"], "9123456789")
+        self.assertEqual(stored["password_hash"], "existing-password-hash")
+        self.assertEqual(stored["setup_code_hash"], "existing-setup-hash")
+        self.assertEqual(stored["status"], "pending_setup")
+
+    def test_update_rejects_duplicate_email(self):
+        _, first = self.create_officer()
+        _, second = self.create_officer(email="second@example.com")
+
+        status_code, response = request(
+            "PUT",
+            f"/admin/officers/{second['officer_id']}",
+            self.payload(email=" ALEX.OFFICER@example.com "),
+        )
+
+        self.assertEqual(status_code, 409)
+        self.assertEqual(
+            response["detail"],
+            "An officer with this email already exists.",
+        )
+        self.assertEqual(first["officer_id"], "OFF1001")
+
+    def test_update_rejects_invalid_or_inactive_department_and_region(self):
+        _, created = self.create_officer()
+        cases = [
+            ({"department_id": "DEP9999"}, 404),
+            ({"department_id": "invalid"}, 400),
+            ({"region_id": "REG9999"}, 404),
+            ({"region_id": "invalid"}, 400),
+        ]
+        for changes, expected_status in cases:
+            with self.subTest(changes=changes):
+                status_code, _ = request(
+                    "PUT",
+                    f"/admin/officers/{created['officer_id']}",
+                    self.payload(**changes),
+                )
+                self.assertEqual(status_code, expected_status)
+
+        officer_service.departments_collection.documents[0]["status"] = "inactive"
+        status_code, _ = request(
+            "PUT",
+            f"/admin/officers/{created['officer_id']}",
+            self.payload(),
+        )
+        self.assertEqual(status_code, 400)
+
+        officer_service.departments_collection.documents[0]["status"] = "active"
+        officer_service.regions_collection.documents[0]["status"] = "inactive"
+        status_code, _ = request(
+            "PUT",
+            f"/admin/officers/{created['officer_id']}",
+            self.payload(),
+        )
+        self.assertEqual(status_code, 400)
+
+    def test_availability_can_be_activated_and_deactivated_without_changing_setup(self):
+        _, created = self.create_officer()
+
+        inactive_status, inactive = request(
+            "PATCH",
+            f"/admin/officers/{created['officer_id']}/status",
+            {"is_active": False},
+        )
+        active_status, active = request(
+            "PATCH",
+            f"/admin/officers/{created['officer_id']}/status",
+            {"is_active": True},
+        )
+
+        self.assertEqual(inactive_status, 200)
+        self.assertFalse(inactive["is_active"])
+        self.assertEqual(inactive["status"], "pending_setup")
+        self.assertEqual(active_status, 200)
+        self.assertTrue(active["is_active"])
+        self.assertEqual(active["status"], "pending_setup")
+
+    def test_detail_update_and_status_endpoints_return_expected_not_found_errors(self):
+        cases = [
+            ("GET", "/admin/officers/invalid", None),
+            ("GET", "/admin/officers/OFF9999", None),
+            ("PUT", "/admin/officers/OFF9999", self.payload()),
+            (
+                "PATCH",
+                "/admin/officers/OFF9999/status",
+                {"is_active": False},
+            ),
+        ]
+        expected_statuses = [400, 404, 404, 404]
+
+        for (method, path, body), expected_status in zip(
+            cases,
+            expected_statuses,
+        ):
+            with self.subTest(method=method, path=path):
+                status_code, response = request(method, path, body)
+                self.assertEqual(status_code, expected_status)
+                if expected_status == 404:
+                    self.assertEqual(response["detail"], "Officer not found.")
+
     def test_list_endpoint_requires_administrator_authentication(self):
         app.dependency_overrides.pop(get_current_admin)
 
@@ -367,6 +535,26 @@ class AdminOfficerAPITests(unittest.TestCase):
             response["detail"],
             "Invalid or expired administrator token.",
         )
+
+    def test_details_update_and_status_endpoints_require_administrator_authentication(self):
+        app.dependency_overrides.pop(get_current_admin)
+        cases = [
+            ("GET", "/admin/officers/OFF1001", None),
+            ("PUT", "/admin/officers/OFF1001", self.payload()),
+            (
+                "PATCH",
+                "/admin/officers/OFF1001/status",
+                {"is_active": False},
+            ),
+        ]
+        for method, path, body in cases:
+            with self.subTest(method=method, path=path):
+                status_code, response = request(method, path, body)
+                self.assertEqual(status_code, 401)
+                self.assertEqual(
+                    response["detail"],
+                    "Invalid or expired administrator token.",
+                )
 
     def test_list_endpoint_returns_safe_error_on_database_failure(self):
         class FailingCollection(FakeCollection):

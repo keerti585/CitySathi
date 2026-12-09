@@ -1,0 +1,651 @@
+import asyncio
+import base64
+import json
+import os
+import threading
+import unittest
+from copy import deepcopy
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+from bson import ObjectId
+
+os.environ.setdefault("JWT_SECRET", "complaint-test-secret-at-least-32-chars")
+os.environ.setdefault("OTP_HASH_SECRET", "complaint-test-hmac-secret-at-least-32")
+
+from app.main import app
+from app.routes.admin_auth_routes import get_current_admin
+from app.routes.citizen_complaint_routes import get_current_citizen
+from app.services import admin_portal_service, complaint_service
+
+
+def _matches(document, query):
+    for key, expected in query.items():
+        if key == "$and":
+            if not all(_matches(document, clause) for clause in expected):
+                return False
+            continue
+        if key == "$or":
+            if not any(_matches(document, clause) for clause in expected):
+                return False
+            continue
+        actual = document.get(key)
+        if isinstance(expected, dict):
+            if "$regex" in expected:
+                import re
+
+                flags = re.IGNORECASE if expected.get("$options") == "i" else 0
+                if not isinstance(actual, str) or not re.search(expected["$regex"], actual, flags):
+                    return False
+            if "$exists" in expected and (key in document) != expected["$exists"]:
+                return False
+            if "$in" in expected and actual not in expected["$in"]:
+                return False
+            if "$nin" in expected and actual in expected["$nin"]:
+                return False
+            if "$ne" in expected and actual == expected["$ne"]:
+                return False
+            if "$gte" in expected and (actual is None or actual < expected["$gte"]):
+                return False
+            if "$lt" in expected and (actual is None or actual >= expected["$lt"]):
+                return False
+        elif actual != expected:
+            return False
+    return True
+
+
+class FakeCursor:
+    def __init__(self, documents):
+        self.documents = documents
+
+    def sort(self, key, direction):
+        self.documents.sort(
+            key=lambda item: item.get(key) or datetime.min.replace(tzinfo=timezone.utc),
+            reverse=direction < 0,
+        )
+        return self
+
+    def skip(self, count):
+        self.documents = self.documents[count:]
+        return self
+
+    def limit(self, count):
+        self.documents = self.documents[:count]
+        return self
+
+    def __iter__(self):
+        return iter(self.documents)
+
+
+class FakeCollection:
+    def __init__(self, documents=None):
+        self.documents = deepcopy(documents or [])
+        self.indexes = []
+        self.aggregate_result = []
+        self.aggregate_calls = []
+        self.lock = threading.Lock()
+
+    def create_index(self, keys, **options):
+        self.indexes.append((keys, options))
+
+    def find_one(self, query, projection=None):
+        with self.lock:
+            for document in self.documents:
+                if _matches(document, query):
+                    return self._project(deepcopy(document), projection)
+        return None
+
+    def find(self, query, projection=None):
+        with self.lock:
+            matches = [
+                self._project(deepcopy(document), projection)
+                for document in self.documents
+                if _matches(document, query)
+            ]
+        return FakeCursor(matches)
+
+    @staticmethod
+    def _project(document, projection):
+        if not projection:
+            return document
+        included = {key for key, value in projection.items() if value and key != "_id"}
+        if included:
+            result = {key: value for key, value in document.items() if key in included}
+            if projection.get("_id", 1) and "_id" in document:
+                result["_id"] = document["_id"]
+            return result
+        return {key: value for key, value in document.items() if not projection.get(key) == 0}
+
+    def count_documents(self, query):
+        return sum(1 for document in self.documents if _matches(document, query))
+
+    def update_one(self, query, update, upsert=False):
+        with self.lock:
+            for document in self.documents:
+                if not _matches(document, query):
+                    continue
+                document.update(deepcopy(update.get("$set", {})))
+                if "$setOnInsert" in update:
+                    document.update(deepcopy(update["$setOnInsert"]))
+                for key, value in update.get("$push", {}).items():
+                    document.setdefault(key, []).append(deepcopy(value))
+                return SimpleNamespace(matched_count=1, modified_count=1)
+            if upsert:
+                document = deepcopy(query)
+                document.update(deepcopy(update.get("$setOnInsert", {})))
+                document["_id"] = ObjectId()
+                self.documents.append(document)
+                return SimpleNamespace(matched_count=0, modified_count=1)
+        return SimpleNamespace(matched_count=0, modified_count=0)
+
+    def insert_one(self, document):
+        stored = deepcopy(document)
+        stored["_id"] = ObjectId()
+        self.documents.append(stored)
+        return SimpleNamespace(inserted_id=stored["_id"])
+
+    def aggregate(self, pipeline):
+        self.aggregate_calls.append(deepcopy(pipeline))
+        return deepcopy(self.aggregate_result)
+
+
+async def asgi_request(method, path, body=None):
+    parsed = urlsplit(path)
+    body_bytes = b"" if body is None else json.dumps(body).encode("utf-8")
+    headers = [(b"content-type", b"application/json")] if body is not None else []
+    messages = []
+    request_sent = False
+
+    async def receive():
+        nonlocal request_sent
+        if not request_sent:
+            request_sent = True
+            return {"type": "http.request", "body": body_bytes, "more_body": False}
+        return {"type": "http.disconnect"}
+
+    async def send(message):
+        messages.append(message)
+
+    scope = {
+        "type": "http",
+        "asgi": {"version": "3.0", "spec_version": "2.3"},
+        "http_version": "1.1",
+        "method": method,
+        "scheme": "http",
+        "path": parsed.path,
+        "raw_path": parsed.path.encode("ascii"),
+        "query_string": parsed.query.encode("ascii"),
+        "headers": headers,
+        "client": ("testclient", 12345),
+        "server": ("testserver", 80),
+        "root_path": "",
+    }
+    await app(scope, receive, send)
+    start = next(message for message in messages if message["type"] == "http.response.start")
+    response_body = b"".join(
+        message.get("body", b"")
+        for message in messages
+        if message["type"] == "http.response.body"
+    )
+    return start["status"], json.loads(response_body) if response_body else None
+
+
+def request(method, path, body=None):
+    return asyncio.run(asgi_request(method, path, body))
+
+
+class AdminComplaintAPITests(unittest.TestCase):
+    def setUp(self):
+        self.original_complaints = complaint_service.complaints_collection
+        self.original_departments = complaint_service.departments_collection
+        self.original_officers = complaint_service.officers_collection
+        self.original_indexes_ready = complaint_service._indexes_ready
+        self.original_notifications = admin_portal_service.notifications_collection
+        self.original_notification_indexes = admin_portal_service._notification_indexes_ready
+        now = datetime.now(timezone.utc)
+        self.complaint_id = "CMP-TEST-1001"
+        self.complaints = FakeCollection(
+            [
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": self.complaint_id,
+                    "citizen_id": "citizen-1",
+                    "citizen_name": "Citizen One",
+                    "citizen_email": "citizen@example.test",
+                    "category": "Pothole",
+                    "description": "Road surface damaged",
+                    "location": "North Road",
+                    "latitude": 19.1,
+                    "longitude": 72.8,
+                    "status": "Pending",
+                    "priority": "High",
+                    "created_at": now,
+                    "assignment_history": [],
+                    "status_history": [],
+                    "password_hash": "must-not-be-returned",
+                    "setup_code_hash": "must-not-be-returned",
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1002",
+                    "category": "Garbage",
+                    "location": "South Road",
+                    "status": "Resolved",
+                    "priority": "Low",
+                    "created_at": now - timedelta(days=1),
+                    "assignment_history": [],
+                    "status_history": [],
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1003",
+                    "category": "Pothole",
+                    "location": "West Road",
+                    "status": "In Progress",
+                    "priority": "Medium",
+                    "created_at": now - timedelta(days=2),
+                    "assignment_history": [],
+                    "status_history": [],
+                    "assigned_officer_id": "OFF1002",
+                    "assigned_department_id": "DEP1001",
+                },
+            ]
+        )
+        self.departments = FakeCollection(
+            [
+                {"department_id": "DEP1001", "department_name": "Public Works", "status": "active"},
+                {"department_id": "DEP1002", "department_name": "Sanitation", "status": "inactive"},
+            ]
+        )
+        self.officers = FakeCollection(
+            [
+                {
+                    "officer_id": "OFF1001",
+                    "name": "Officer One",
+                    "department_id": "DEP1001",
+                    "region_id": "REG1001",
+                    "is_active": True,
+                    "status": "pending_setup",
+                },
+                {
+                    "officer_id": "OFF1002",
+                    "name": "Officer Two",
+                    "department_id": "DEP1001",
+                    "region_id": "REG1001",
+                    "is_active": True,
+                    "status": "active",
+                },
+                {
+                    "officer_id": "OFF1003",
+                    "name": "Inactive Officer",
+                    "department_id": "DEP1001",
+                    "region_id": "REG1001",
+                    "is_active": False,
+                    "status": "active",
+                },
+            ]
+        )
+        self.original_complaints_documents = self.complaints.documents
+        complaint_service.complaints_collection = self.complaints
+        complaint_service.departments_collection = self.departments
+        complaint_service.officers_collection = self.officers
+        complaint_service._indexes_ready = False
+        admin_portal_service.notifications_collection = FakeCollection()
+        admin_portal_service._notification_indexes_ready = False
+        self.admin = {"id": "admin-1", "email": "admin@example.test", "role": "admin"}
+        app.dependency_overrides[get_current_admin] = lambda: self.admin
+
+    def tearDown(self):
+        complaint_service.complaints_collection = self.original_complaints
+        complaint_service.departments_collection = self.original_departments
+        complaint_service.officers_collection = self.original_officers
+        complaint_service._indexes_ready = self.original_indexes_ready
+        admin_portal_service.notifications_collection = self.original_notifications
+        admin_portal_service._notification_indexes_ready = self.original_notification_indexes
+        app.dependency_overrides.clear()
+
+    def test_dashboard_summary_uses_complaint_aggregation_and_status_counts(self):
+        self.complaints.aggregate_result = [
+            {
+                "statuses": [
+                    {"_id": "pending", "count": 2},
+                    {"_id": "in progress", "count": 1},
+                    {"_id": "resolved", "count": 1},
+                ],
+                "categories": [{"_id": "Pothole", "count": 2}],
+                "departments": [{"_id": "DEP1001", "count": 2}],
+                "regions": [{"_id": "REG1001", "count": 1}],
+                "assignments": [{"_id": "assigned", "count": 1}, {"_id": "unassigned", "count": 3}],
+                "recent": [self.complaints.documents[0]],
+            }
+        ]
+        status_code, result = request("GET", "/admin/dashboard/summary")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(result["total"], 4)
+        self.assertEqual(result["statuses"]["pending"], 2)
+        self.assertEqual(result["statuses"]["in_progress"], 1)
+        self.assertEqual(result["statuses"]["resolved"], 1)
+        self.assertEqual(result["departments"][0]["department"], "Public Works")
+        self.assertIn("$facet", self.complaints.aggregate_calls[0][0])
+        id_index = next(
+            options
+            for keys, options in self.complaints.indexes
+            if keys == [("complaint_id", 1)]
+        )
+        self.assertTrue(id_index["unique"])
+        self.assertEqual(
+            id_index["partialFilterExpression"],
+            {"complaint_id": {"$type": "string", "$gt": ""}},
+        )
+
+    def test_dashboard_summary_handles_zero_complaints(self):
+        self.complaints.aggregate_result = [{}]
+        status_code, result = request("GET", "/admin/dashboard/summary")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(result["total"], 0)
+        self.assertEqual(
+            result["statuses"],
+            {"pending": 0, "in_progress": 0, "resolved": 0, "other": 0},
+        )
+
+    def test_admin_uses_complaint_code_for_dashboard_list_and_details(self):
+        document = {
+            "_id": ObjectId(),
+            "complaint_code": "CI000123",
+            "category": "Pothole",
+            "location": "North Road",
+            "status": "Pending",
+            "priority": "Medium",
+            "created_at": datetime.now(timezone.utc),
+        }
+        self.complaints.documents.append(document)
+
+        status_code, listing = request(
+            "GET", "/admin/complaints?page=1&page_size=10&search=CI000123"
+        )
+        self.assertEqual(status_code, 200)
+        self.assertEqual(listing["items"][0]["id"], "CI000123")
+        self.assertEqual(listing["items"][0]["complaint_id"], "CI000123")
+        self.assertEqual(listing["items"][0]["complaint_code"], "CI000123")
+        self.assertNotEqual(listing["items"][0]["id"], str(document["_id"]))
+
+        status_code, details = request("GET", "/admin/complaints/CI000123")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(details["id"], "CI000123")
+        self.assertEqual(details["location"], "North Road")
+
+        self.complaints.aggregate_result = [{"recent": [document]}]
+        status_code, summary = request("GET", "/admin/dashboard/summary")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(summary["recent"][0]["id"], "CI000123")
+
+    def test_complaint_listing_filters_and_paginates(self):
+        status_code, result = request(
+            "GET",
+            "/admin/complaints?page=1&page_size=1&status=Pending&search=North",
+        )
+        self.assertEqual(status_code, 200)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["page"], 1)
+        self.assertEqual(len(result["items"]), 1)
+        self.assertEqual(result["items"][0]["complaint_id"], self.complaint_id)
+
+    def test_view_details_excludes_authentication_fields(self):
+        status_code, result = request("GET", f"/admin/complaints/{self.complaint_id}")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(result["citizen_name"], "Citizen One")
+        self.assertEqual(result["latitude"], 19.1)
+        self.assertNotIn("password_hash", result)
+        self.assertNotIn("setup_code_hash", result)
+
+    def test_admin_serialization_reads_nested_coordinates_and_department_name(self):
+        complaint = complaint_service.serialize_admin_complaint(
+            {
+                "complaint_id": "CMP-NESTED-1",
+                "category": "Water Leakage",
+                "location": {
+                    "address": "Central Road",
+                    "latitude": 16.25,
+                    "longitude": 75.72,
+                },
+                "department_id": "DEP1001",
+            }
+        )
+        self.assertEqual(complaint["latitude"], 16.25)
+        self.assertEqual(complaint["longitude"], 75.72)
+        self.assertEqual(complaint["department_name"], "Public Works")
+        self.assertEqual(complaint["assigned_department"], "Public Works")
+
+    def test_missing_complaint_returns_not_found_and_invalid_id_returns_bad_request(self):
+        self.assertEqual(request("GET", "/admin/complaints/CMP-MISSING")[0], 404)
+        self.assertEqual(request("GET", "/admin/complaints/INVALID_ID")[0], 400)
+
+    def test_assignment_and_reassignment_are_persisted_with_history(self):
+        first_status, first = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1001", "officer_id": "OFF1001"},
+        )
+        self.assertEqual(first_status, 200)
+        self.assertEqual(first["assigned_officer_id"], "OFF1001")
+        self.assertEqual(len(first["assignment_history"]), 1)
+
+        second_status, second = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1001", "officer_id": "OFF1002"},
+        )
+        self.assertEqual(second_status, 200)
+        self.assertEqual(second["assigned_officer_id"], "OFF1002")
+        self.assertEqual(len(second["assignment_history"]), 2)
+        self.assertEqual(
+            second["assignment_history"][-1]["previous_assignment"]["officer_id"],
+            "OFF1001",
+        )
+        history_status, history = request(
+            "GET",
+            f"/admin/complaints/{self.complaint_id}/history",
+        )
+        self.assertEqual(history_status, 200)
+        self.assertEqual(len(history["assignment_history"]), 2)
+
+    def test_invalid_assignments_reject_inactive_department_and_officer(self):
+        inactive_department = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1002", "officer_id": "OFF1001"},
+        )
+        inactive_officer = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1001", "officer_id": "OFF1003"},
+        )
+        wrong_department = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1001", "officer_id": "OFF-MISSING"},
+        )
+        self.assertEqual(inactive_department[0], 400)
+        self.assertEqual(inactive_officer[0], 400)
+        self.assertEqual(wrong_department[0], 400)
+
+    def test_status_changes_require_assignment_and_save_status_history(self):
+        status_code, error = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "In Progress"},
+        )
+        self.assertEqual(status_code, 400)
+        self.assertIn("Assign an officer", error["detail"])
+
+        request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1001", "officer_id": "OFF1001"},
+        )
+        status_code, updated = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "In Progress"},
+        )
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["status"], "In Progress")
+        self.assertEqual(updated["status_history"][-1]["changed_by_role"], "admin")
+        invalid_transition = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "Resolved"},
+        )
+        self.assertEqual(invalid_transition[0], 200)
+        invalid_transition = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "In Progress"},
+        )
+        self.assertEqual(invalid_transition[0], 400)
+
+    def test_hotspots_use_grouped_coordinates_and_ignore_missing_coordinates(self):
+        self.complaints.aggregate_result = [
+            {
+                "_id": {"lat_cell": 1910, "lng_cell": 7280},
+                "count": 2,
+                "latitude_total": 38.2,
+                "longitude_total": 145.6,
+                "complaints": [
+                    {
+                        "id": "CMP-A",
+                        "category": "Pothole",
+                        "location": "North Road",
+                        "status": "Pending",
+                        "priority": "High",
+                        "latitude": 19.1,
+                        "longitude": 72.8,
+                    },
+                    {
+                        "id": "CMP-B",
+                        "category": "Pothole",
+                        "location": "North Road",
+                        "status": "In Progress",
+                        "priority": "Medium",
+                        "latitude": 19.101,
+                        "longitude": 72.801,
+                    },
+                ],
+            }
+        ]
+        status_code, hotspots = request("GET", "/admin/complaints/hotspots")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(len(hotspots), 1)
+        self.assertEqual(hotspots[0]["count"], 2)
+        self.assertEqual(hotspots[0]["complaint_ids"], ["CMP-A", "CMP-B"])
+        self.assertEqual(hotspots[0]["complaints"][0]["id"], "CMP-A")
+        self.assertEqual(hotspots[0]["complaints"][0]["priority"], "High")
+        self.assertEqual(hotspots[0]["complaints"][0]["latitude"], 19.1)
+        pipeline = self.complaints.aggregate_calls[0]
+        self.assertIn("$convert", pipeline[1]["$addFields"]["__lat"])
+        self.assertIn("$location.latitude", str(pipeline[1]["$addFields"]["__lat"]))
+        self.assertIn("$gte", pipeline[2]["$match"]["$expr"]["$and"][2])
+        project = next(stage["$project"] for stage in pipeline if "$project" in stage)
+        self.assertIn("$complaint_code", str(project["complaint_id"]))
+        self.assertNotIn("$toString", str(project["complaint_id"]))
+
+    def test_hotspots_return_empty_when_no_valid_coordinate_groups_exist(self):
+        status_code, hotspots = request("GET", "/admin/complaints/hotspots")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(hotspots, [])
+
+    def test_hotspots_return_single_and_separate_location_markers(self):
+        first_group = {
+            "_id": {"lat_cell": 1618, "lng_cell": 7569},
+            "count": 1,
+            "latitude_total": 16.18,
+            "longitude_total": 75.69,
+            "complaints": [
+                {
+                    "id": "CMP-SINGLE",
+                    "category": "Garbage",
+                    "location": "Bagalkot",
+                    "status": "Pending",
+                    "priority": "Medium",
+                    "latitude": 16.18,
+                    "longitude": 75.69,
+                }
+            ],
+        }
+        self.complaints.aggregate_result = [first_group]
+        status_code, hotspots = request("GET", "/admin/complaints/hotspots")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(len(hotspots[0]["complaints"]), 1)
+        self.assertEqual(hotspots[0]["complaints"][0]["id"], "CMP-SINGLE")
+
+        self.complaints.aggregate_result = [
+            first_group,
+            {
+                "_id": {"lat_cell": 1619, "lng_cell": 7570},
+                "count": 1,
+                "latitude_total": 16.19,
+                "longitude_total": 75.70,
+                "complaints": [
+                    {
+                        "id": "CMP-OTHER",
+                        "category": "Pothole",
+                        "location": "Other Road",
+                        "status": "In Progress",
+                        "priority": "High",
+                        "latitude": 16.19,
+                        "longitude": 75.70,
+                    }
+                ],
+            },
+        ]
+        status_code, hotspots = request("GET", "/admin/complaints/hotspots")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(len(hotspots), 2)
+        self.assertEqual(
+            {item["complaints"][0]["id"] for item in hotspots},
+            {"CMP-SINGLE", "CMP-OTHER"},
+        )
+
+    def test_admin_endpoints_require_administrator_authentication(self):
+        app.dependency_overrides.pop(get_current_admin, None)
+        status_code, _ = request("GET", "/admin/complaints")
+        self.assertEqual(status_code, 401)
+
+    def test_citizen_submission_persists_complaint_and_inline_image(self):
+        app.dependency_overrides[get_current_citizen] = lambda: {
+            "id": "citizen-2",
+            "name": "Citizen Two",
+            "email": "citizen2@example.test",
+        }
+        image = base64.b64encode(b"\xff\xd8\xff\xd9").decode("ascii")
+        status_code, response = request(
+            "POST",
+            "/api/complaints",
+            {
+                "category": "Street Light",
+                "location": "Central Avenue",
+                "description": "Light is out",
+                "latitude": 19.2,
+                "longitude": 72.9,
+                "image_data": f"data:image/jpeg;base64,{image}",
+            },
+        )
+        self.assertEqual(status_code, 201)
+        self.assertEqual(response["priority"], "Medium")
+        self.assertEqual(response["status"], "Pending")
+        self.assertTrue(response["image_data_uri"].startswith("data:image/jpeg;base64,"))
+        stored = next(
+            document
+            for document in self.complaints.documents
+            if document.get("complaint_id") == response["complaint_id"]
+        )
+        self.assertEqual(stored["citizen_id"], "citizen-2")
+        self.assertEqual(stored["latitude"], 19.2)
+        self.assertEqual(stored["longitude"], 72.9)
+        self.assertIn("photo", stored)
+        self.assertNotIn("password_hash", response)
+
+
+if __name__ == "__main__":
+    unittest.main()

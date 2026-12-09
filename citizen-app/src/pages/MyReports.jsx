@@ -1,14 +1,17 @@
-
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import "./MyReports.css";
 
-const API_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
 
 function getDisplayComplaintCode(complaint) {
-  const complaintId = complaint.complaint_id ?? complaint.id ?? "";
+  const complaintId = complaint?.complaint_id ?? complaint?.id ?? "";
+
   return (
-    complaint.complaint_code ||
+    complaint?.complaint_code ||
     (complaintId ? `Legacy: ${complaintId}` : "—")
   );
 }
@@ -16,6 +19,7 @@ function getDisplayComplaintCode(complaint) {
 function MyReports() {
   const navigate = useNavigate();
   const location = useLocation();
+
   const notificationNavigation = useRef({
     complaintId: location.state?.complaintId,
     pathname: location.pathname,
@@ -27,13 +31,14 @@ function MyReports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
+
   const [loadedImage, setLoadedImage] = useState({
     complaintId: null,
     url: null,
     error: "",
   });
 
-  // Fetch complaints belonging to the logged-in citizen
+  // Fetch complaints belonging to the logged-in citizen.
   const loadReports = useCallback(async (signal) => {
     try {
       setLoading(true);
@@ -57,33 +62,50 @@ function MyReports() {
         }
       );
 
+      let data;
+
+      try {
+        data = await response.json();
+      } catch (parseError) {
+        if (!(parseError instanceof SyntaxError)) {
+          throw parseError;
+        }
+
+        data = null;
+      }
+
       if (!response.ok) {
         throw new Error(
-          `Unable to load reports (${response.status}).`
+          typeof data?.detail === "string"
+            ? data.detail
+            : `Unable to load reports (${response.status}).`
         );
       }
 
-      const data = await response.json();
-
       const records = Array.isArray(data)
         ? data
-        : data.complaints;
+        : data?.complaints;
 
       if (!Array.isArray(records)) {
         throw new Error("Invalid complaint data received.");
       }
 
+      // Open a complaint when navigating from a notification.
       const requestedComplaintId =
         notificationNavigation.current.complaintId;
+
       if (requestedComplaintId) {
         const selected = records.find(
           (complaint) =>
             String(complaint.complaint_id ?? complaint.id ?? "") ===
             String(requestedComplaintId)
         );
+
         if (selected) {
           notificationNavigation.current.complaintId = null;
+
           setSelectedComplaint(selected);
+
           navigate(notificationNavigation.current.pathname, {
             replace: true,
             state: null,
@@ -93,43 +115,67 @@ function MyReports() {
 
       setComplaints(records);
     } catch (err) {
-      if (err.name !== "AbortError") {
+      if (err.name !== "AbortError" && !signal?.aborted) {
         setError(err.message || "Something went wrong.");
       }
     } finally {
-      if (!signal.aborted) {
+      if (!signal?.aborted) {
         setLoading(false);
       }
     }
   }, [navigate]);
 
+  // Load reports when the page opens.
   useEffect(() => {
     const controller = new AbortController();
 
     loadReports(controller.signal);
 
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+    };
   }, [loadReports]);
 
+  // Load the selected complaint image.
   useEffect(() => {
-    if (!selectedComplaint?.image_id) return undefined;
+    if (!selectedComplaint?.image_id) {
+      setLoadedImage({
+        complaintId: null,
+        url: null,
+        error: "",
+      });
+
+      return undefined;
+    }
 
     const complaintId =
       selectedComplaint.complaint_id ?? selectedComplaint.id;
+
     const token =
       localStorage.getItem("access_token") ||
       localStorage.getItem("token");
+
     const controller = new AbortController();
     let objectUrl;
+
+    setLoadedImage({
+      complaintId,
+      url: null,
+      error: "",
+    });
 
     async function loadImage() {
       try {
         if (!token) {
-          throw new Error("Your session has expired. Please log in again.");
+          throw new Error(
+            "Your session has expired. Please log in again."
+          );
         }
 
         const response = await fetch(
-          `${API_URL}/api/complaints/${encodeURIComponent(String(complaintId))}/image`,
+          `${API_URL}/api/complaints/${encodeURIComponent(
+            String(complaintId)
+          )}/image`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -139,12 +185,16 @@ function MyReports() {
         );
 
         if (!response.ok) {
-          throw new Error(`Unable to load complaint image (${response.status}).`);
+          throw new Error(
+            `Unable to load complaint image (${response.status}).`
+          );
         }
 
         const imageBlob = await response.blob();
+
         if (!controller.signal.aborted) {
           objectUrl = URL.createObjectURL(imageBlob);
+
           setLoadedImage({
             complaintId,
             url: objectUrl,
@@ -156,7 +206,9 @@ function MyReports() {
           setLoadedImage({
             complaintId,
             url: null,
-            error: imageError.message || "Unable to load complaint image.",
+            error:
+              imageError.message ||
+              "Unable to load complaint image.",
           });
         }
       }
@@ -166,54 +218,57 @@ function MyReports() {
 
     return () => {
       controller.abort();
+
       if (objectUrl) {
         URL.revokeObjectURL(objectUrl);
       }
     };
   }, [selectedComplaint]);
 
-  // Get complaint status
+  // Get complaint status.
   function getStatus(complaint) {
-    return String(complaint.status || "Pending")
+    return String(complaint?.status || "Pending")
       .trim()
-      .toLowerCase();
+      .toLowerCase()
+      .replace(/[_-]+/g, " ");
   }
 
-  // Get complaint ID
+  // Get complaint ID.
   function getId(complaint) {
-    return complaint.complaint_id ?? complaint.id ?? "";
+    return complaint?.complaint_id ?? complaint?.id ?? "";
   }
 
+  // Get complaint location.
   function getLocation(complaint) {
-    if (complaint.address) return complaint.address;
+    if (complaint?.address) return complaint.address;
 
-    if (typeof complaint.location === "string") {
+    if (typeof complaint?.location === "string") {
       return complaint.location || "Not provided";
     }
 
-    return complaint.location?.address ?? "Not provided";
+    return complaint?.location?.address ?? "Not provided";
   }
 
-  // Get issue category
+  // Get issue category.
   function getIssue(complaint) {
     return (
-      complaint.category ??
-      complaint.issue_type ??
-      complaint.issueType ??
+      complaint?.category ??
+      complaint?.issue_type ??
+      complaint?.issueType ??
       "General Issue"
     );
   }
 
-  // Get complaint date
+  // Get complaint date.
   function getDate(complaint) {
     return (
-      complaint.created_at ??
-      complaint.createdAt ??
-      complaint.timestamp
+      complaint?.created_at ??
+      complaint?.createdAt ??
+      complaint?.timestamp
     );
   }
 
-  // Format date
+  // Format date.
   function formatDate(value) {
     if (!value) return "—";
 
@@ -228,52 +283,52 @@ function MyReports() {
         });
   }
 
-  // Complaint statistics
-  const pendingCount = complaints.filter((c) =>
-    ["pending", "submitted"].includes(getStatus(c))
+  // Complaint statistics.
+  const pendingCount = complaints.filter((complaint) =>
+    ["pending", "submitted"].includes(getStatus(complaint))
   ).length;
 
-  const progressCount = complaints.filter((c) =>
-    ["in progress", "in-progress", "assigned"].includes(
-      getStatus(c)
-    )
+  const progressCount = complaints.filter((complaint) =>
+    ["in progress", "assigned"].includes(getStatus(complaint))
   ).length;
 
   const resolvedCount = complaints.filter(
-    (c) => getStatus(c) === "resolved"
+    (complaint) => getStatus(complaint) === "resolved"
   ).length;
 
-  // Search and filter complaints
+  // Search and filter complaints.
   const filteredComplaints = useMemo(() => {
     const query = search.trim().toLowerCase();
 
-    return complaints.filter((c) => {
+    return complaints.filter((complaint) => {
       const matchesSearch = [
-        getDisplayComplaintCode(c),
-        getId(c),
-        getIssue(c),
-        c.description,
-        getLocation(c),
+        getDisplayComplaintCode(complaint),
+        getId(complaint),
+        getIssue(complaint),
+        complaint.description,
+        getLocation(complaint),
       ].some((value) =>
         String(value ?? "").toLowerCase().includes(query)
       );
 
       const matchesStatus =
         status === "All" ||
-        getStatus(c) === status.toLowerCase();
+        getStatus(complaint) === status.toLowerCase();
 
       return matchesSearch && matchesStatus;
     });
   }, [complaints, search, status]);
 
-  // Open complaint details inside My Reports.
+  // Open or close complaint details.
   function toggleComplaintDetails(complaint) {
     setSelectedComplaint((selected) =>
-      getId(selected || {}) === getId(complaint) ? null : complaint
+      getId(selected || {}) === getId(complaint)
+        ? null
+        : complaint
     );
   }
 
-  // Retry loading reports
+  // Retry loading reports.
   function retryLoading() {
     const controller = new AbortController();
     loadReports(controller.signal);
@@ -286,6 +341,7 @@ function MyReports() {
       <header className="citizen-topbar">
         <div className="citizen-page-heading">
           <h1>My Reports</h1>
+
           <p>
             Track your complaints and stay updated on their progress.
           </p>
@@ -293,6 +349,7 @@ function MyReports() {
 
         <div className="citizen-profile">
           <div className="citizen-avatar">C</div>
+
           <div>
             <strong>Citizen Portal</strong>
             <span>My Account</span>
@@ -384,6 +441,7 @@ function MyReports() {
           <div className="citizen-panel-heading">
             <div>
               <h2>Complaint History</h2>
+
               <p>
                 Review and track the issues you reported.
               </p>
@@ -410,7 +468,7 @@ function MyReports() {
                 type="search"
                 placeholder="Search ID, issue or location..."
                 value={search}
-                onChange={(e) => setSearch(e.target.value)}
+                onChange={(event) => setSearch(event.target.value)}
               />
             </label>
 
@@ -419,7 +477,7 @@ function MyReports() {
 
               <select
                 value={status}
-                onChange={(e) => setStatus(e.target.value)}
+                onChange={(event) => setStatus(event.target.value)}
               >
                 <option value="All">All statuses</option>
                 <option value="Pending">Pending</option>
@@ -441,14 +499,14 @@ function MyReports() {
 
           {/* Loading */}
           {loading ? (
-            <div className="citizen-message">
+            <div className="citizen-message" role="status">
               Loading your complaints...
             </div>
 
           ) : error ? (
 
             /* Error */
-            <div className="citizen-message citizen-error">
+            <div className="citizen-message citizen-error" role="alert">
               <p>{error}</p>
 
               <button onClick={retryLoading}>
@@ -502,47 +560,53 @@ function MyReports() {
                 </thead>
 
                 <tbody>
-                  {filteredComplaints.map((c, index) => (
+                  {filteredComplaints.map((complaint, index) => (
 
-                    <tr key={getId(c) || index}>
+                    <tr key={getId(complaint) || index}>
 
                       <td>
                         <strong className="citizen-complaint-id">
-                          {getDisplayComplaintCode(c)}
+                          {getDisplayComplaintCode(complaint)}
                         </strong>
                       </td>
 
                       <td>
-                        <strong>{getIssue(c)}</strong>
+                        <strong>{getIssue(complaint)}</strong>
 
                         <span className="citizen-table-subtitle">
-                          {getLocation(c) ||
-                            c.description ||
+                          {getLocation(complaint) ||
+                            complaint.description ||
                             "No additional details"}
                         </span>
                       </td>
 
                       <td>
-                        {formatDate(getDate(c))}
+                        {formatDate(getDate(complaint))}
                       </td>
 
                       <td>
                         <span
-                          className={`citizen-status-badge status-${getStatus(c).replace(/\s+/g, "-")}`}
+                          className={`citizen-status-badge status-${getStatus(
+                            complaint
+                          ).replace(/\s+/g, "-")}`}
                         >
-                          {c.status || "Pending"}
+                          {complaint.status || "Pending"}
                         </span>
                       </td>
 
                       <td>
                         <button
                           className="citizen-view-btn"
-                          onClick={() => toggleComplaintDetails(c)}
+                          onClick={() =>
+                            toggleComplaintDetails(complaint)
+                          }
                           aria-expanded={
-                            getId(selectedComplaint || {}) === getId(c)
+                            getId(selectedComplaint || {}) ===
+                            getId(complaint)
                           }
                         >
-                          {getId(selectedComplaint || {}) === getId(c)
+                          {getId(selectedComplaint || {}) ===
+                          getId(complaint)
                             ? "Hide Details ↑"
                             : "View Details →"}
                         </button>
@@ -559,6 +623,7 @@ function MyReports() {
 
           )}
 
+          {/* Selected Complaint Details */}
           {selectedComplaint && (
             <section
               className="citizen-complaint-details"
@@ -567,11 +632,15 @@ function MyReports() {
             >
               <div className="citizen-complaint-details-heading">
                 <div>
-                  <span className="citizen-eyebrow">COMPLAINT DETAILS</span>
+                  <span className="citizen-eyebrow">
+                    COMPLAINT DETAILS
+                  </span>
+
                   <h3 id="complaint-details-heading">
                     {getDisplayComplaintCode(selectedComplaint)}
                   </h3>
                 </div>
+
                 <span
                   className={`citizen-status-badge status-${getStatus(
                     selectedComplaint
@@ -584,12 +653,18 @@ function MyReports() {
               <div className="citizen-complaint-details-grid">
                 <div>
                   <span>Description</span>
-                  <p>{selectedComplaint.description || "No description provided."}</p>
+
+                  <p>
+                    {selectedComplaint.description ||
+                      "No description provided."}
+                  </p>
                 </div>
+
                 <div>
                   <span>Location</span>
                   <p>{getLocation(selectedComplaint)}</p>
                 </div>
+
                 <div>
                   <span>Date submitted</span>
                   <p>{formatDate(getDate(selectedComplaint))}</p>
@@ -598,19 +673,25 @@ function MyReports() {
 
               <div className="citizen-complaint-details-photo">
                 <h4>Complaint photo</h4>
+
                 {selectedComplaint.image_id &&
                 loadedImage.complaintId === getId(selectedComplaint) &&
                 loadedImage.url ? (
                   <img
                     src={loadedImage.url}
-                    alt={`Photo for ${getDisplayComplaintCode(selectedComplaint)}`}
+                    alt={`Photo for ${getDisplayComplaintCode(
+                      selectedComplaint
+                    )}`}
                   />
                 ) : selectedComplaint.image_url ? (
                   <img
                     src={selectedComplaint.image_url}
-                    alt={`Photo for ${getDisplayComplaintCode(selectedComplaint)}`}
+                    alt={`Photo for ${getDisplayComplaintCode(
+                      selectedComplaint
+                    )}`}
                   />
-                ) : loadedImage.complaintId === getId(selectedComplaint) &&
+                ) : loadedImage.complaintId ===
+                    getId(selectedComplaint) &&
                   loadedImage.error ? (
                   <p className="citizen-error" role="alert">
                     {loadedImage.error}
@@ -620,6 +701,7 @@ function MyReports() {
                 ) : (
                   <p>No complaint photo available.</p>
                 )}
+
               </div>
             </section>
           )}
