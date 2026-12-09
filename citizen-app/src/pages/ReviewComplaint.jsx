@@ -35,12 +35,7 @@ function ReviewComplaint() {
   async function confirmAndSubmit() {
     if (submittingRef.current) return;
 
-    if (!aiDetection) {
-      setError("AI analysis is missing. Return to the form and analyze the image before submitting.");
-      return;
-    }
-
-    if (!draft.location?.trim()) {
+    if (!draft.location?.trim() && !hasCoordinates) {
       setError("Please return to the form and enter the complaint address.");
       return;
     }
@@ -64,15 +59,15 @@ function ReviewComplaint() {
     try {
       const result = await submitCitizenComplaint({
         category: draft.category,
-        location: draft.location.trim(),
+        location: draft.location?.trim() || "",
         latitude: selectedLocation?.latitude ?? null,
         longitude: selectedLocation?.longitude ?? null,
         gpsAccuracy: selectedLocation?.accuracy ?? null,
         locationSource: selectedLocation?.source ?? "manual",
         description: (draft.description || "").trim(),
         photo: draft.photo,
-        detectedIssue: aiDetection.detected_issue,
-        confidence: aiDetection.confidence,
+        detectedIssue: aiDetection?.detected_issue,
+        confidence: aiDetection?.confidence,
       });
 
       alert(
@@ -178,7 +173,7 @@ function ReviewComplaint() {
           {aiDetection ? (
             <p>Review the image analysis before confirming your complaint.</p>
           ) : (
-            <p>AI analysis is unavailable. Return to the form and analyze an image before submitting.</p>
+            <p>AI analysis is unavailable. You can still submit; the server will analyze the image when possible.</p>
           )}
           <dl className="review-ai-fields">
             <div>

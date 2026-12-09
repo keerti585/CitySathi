@@ -118,3 +118,10 @@ export function updateDepartmentStatus(departmentId, status) {
     body: { status },
   });
 }
+
+export function updateDepartmentAICategories(departmentId, aiCategories) {
+  return requestDepartments(`/${encodeURIComponent(departmentId)}/categories`, {
+    method: "PUT",
+    body: { ai_categories: aiCategories },
+  });
+}

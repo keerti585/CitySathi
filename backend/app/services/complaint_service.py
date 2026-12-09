@@ -1,15 +1,17 @@
 import base64
 import binascii
 import logging
+import os
 import re
 import threading
 from collections import Counter, defaultdict
+from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from math import floor
+from math import cos, floor, isfinite, radians, sin, sqrt
 
 from bson import Binary, ObjectId
 from pymongo import ASCENDING, DESCENDING
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, OperationFailure
 
 from app.db.mongodb import database
 
@@ -19,10 +21,32 @@ complaints_collection = database["complaints"]
 departments_collection = database["departments"]
 officers_collection = database["officers"]
 regions_collection = database["regions"]
+counters_collection = database["counters"]
 
 HOTSPOT_CELL_SIZE = 0.01
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+SUPPORTED_AI_CATEGORIES = {"pothole", "garbage", "streetlight", "water_issue"}
+TERMINAL_COMPLAINT_STATUSES = {
+    "resolved",
+    "completed",
+    "closed",
+    "cancelled",
+    "canceled",
+}
+OPEN_COMPLAINT_STATUS_FILTER = {
+    "$not": re.compile(
+        r"^(resolved|completed|closed|cancelled|canceled)$",
+        re.IGNORECASE,
+    )
+}
+try:
+    DUPLICATE_COMPLAINT_DISTANCE_METERS = float(
+        os.getenv("DUPLICATE_COMPLAINT_DISTANCE_METERS", "50")
+    )
+except ValueError:
+    DUPLICATE_COMPLAINT_DISTANCE_METERS = 0
+    logger.error("DUPLICATE_COMPLAINT_DISTANCE_METERS must be a number.")
 _indexes_ready = False
 _indexes_lock = threading.Lock()
 
@@ -48,6 +72,10 @@ class InvalidComplaintStatusError(ValueError):
 
 
 class DuplicateComplaintError(ValueError):
+    pass
+
+
+class OfficerComplaintAccessError(PermissionError):
     pass
 
 
@@ -79,6 +107,43 @@ def ensure_complaint_indexes():
             [("assigned_department_id", ASCENDING)],
             name="complaints_assigned_department_id",
         )
+        complaints_collection.create_index(
+            [
+                ("ai_category", ASCENDING),
+                ("status", ASCENDING),
+                ("latitude", ASCENDING),
+                ("longitude", ASCENDING),
+            ],
+            name="complaints_duplicate_candidates",
+        )
+        departments_collection.create_index(
+            [("ai_categories", ASCENDING)],
+            name="departments_ai_categories",
+        )
+        regions_collection.create_index(
+            [("location_name_keys", ASCENDING)],
+            name="regions_location_name_keys",
+        )
+        officers_collection.create_index(
+            [
+                ("department_id", ASCENDING),
+                ("region_id", ASCENDING),
+                ("status", ASCENDING),
+                ("is_active", ASCENDING),
+            ],
+            name="officers_auto_assignment_eligibility",
+        )
+        for category in SUPPORTED_AI_CATEGORIES:
+            lock_id = f"complaint_duplicate_lock:{category}"
+            try:
+                counters_collection.update_one(
+                    {"_id": lock_id},
+                    {"$setOnInsert": {"sequence": 0}},
+                    upsert=True,
+                )
+            except DuplicateKeyError:
+                if counters_collection.find_one({"_id": lock_id}) is None:
+                    raise
         _indexes_ready = True
 
 
@@ -205,7 +270,12 @@ def _department_names_for_documents(documents):
     }
 
 
-def serialize_complaint(document, include_image=False, department_names=None):
+def serialize_complaint(
+    document,
+    include_image=False,
+    department_names=None,
+    session=None,
+):
     complaint_id = _string(
         document.get("complaint_id") or document.get("id") or document.get("_id")
     )
@@ -252,6 +322,7 @@ def serialize_complaint(document, include_image=False, department_names=None):
         "complaint_id": complaint_id,
         "category": _string(category, "Uncategorized"),
         "type": _string(category, "Uncategorized"),
+        "ai_category": _string(document.get("ai_category")) or None,
         "detected_issue": _string(document.get("detected_issue")) or None,
         "confidence": document.get("confidence"),
         "title": _string(document.get("title")),
@@ -261,6 +332,7 @@ def serialize_complaint(document, include_image=False, department_names=None):
         "longitude": longitude,
         "region_id": document.get("region_id"),
         "region": document.get("region"),
+        "region_name": document.get("region_name"),
         "gps_accuracy": document.get("gps_accuracy", document.get("gpsAccuracy")),
         "location_source": document.get("location_source", document.get("locationSource")),
         "priority": _string(document.get("priority"), "Medium"),
@@ -269,9 +341,17 @@ def serialize_complaint(document, include_image=False, department_names=None):
         "department_id": department_id,
         "department_name": department_name if isinstance(department_name, str) else None,
         "assigned_department_id": department_id,
+        "assigned_department_name": department_name if isinstance(department_name, str) else None,
         "assigned_department": department_name if isinstance(department_name, str) else None,
         "assigned_officer_id": document.get("assigned_officer_id"),
         "assigned_officer_name": document.get("assigned_officer_name"),
+        "assignment_source": document.get("assignment_source"),
+        "auto_assignment_status": document.get("auto_assignment_status"),
+        "auto_assignment_reason": document.get("auto_assignment_reason"),
+        "auto_assignment_message": document.get("auto_assignment_message"),
+        "is_duplicate": document.get("is_duplicate", False),
+        "duplicate_of": document.get("duplicate_of"),
+        "report_count": document.get("report_count", 1),
         "citizen_name": _string(document.get("citizen_name") or citizen.get("name")),
         "citizen_email": _string(document.get("citizen_email") or citizen.get("email")),
         "assignment_history": _safe_history(document.get("assignment_history")),
@@ -280,6 +360,13 @@ def serialize_complaint(document, include_image=False, department_names=None):
     if include_image:
         result["image_data_uri"] = _photo_data_uri(document)
         result["photo_name"] = _string(document.get("photo_name")) or None
+    if document.get("is_duplicate") is True and document.get("duplicate_of"):
+        primary = complaints_collection.find_one(
+            {"complaint_id": document["duplicate_of"]},
+            {"_id": 0, "status": 1},
+            session=session,
+        )
+        result["grouped_status"] = primary.get("status") if primary else None
     return result
 
 
@@ -315,6 +402,427 @@ def decode_image_data(image_data):
     return content_type, Binary(image)
 
 
+def _normalized_place_text(value):
+    if not isinstance(value, str):
+        return ""
+    words = re.sub(r"[^\w]+", " ", value.casefold(), flags=re.UNICODE)
+    return " ".join(words.split())
+
+
+def normalize_location_text(value):
+    return _normalized_place_text(value)
+
+
+def _resolve_complaint_region(location, session):
+    address = _normalized_place_text(location)
+    if not address:
+        return None, "location_not_resolved"
+
+    padded_address = f" {address} "
+    matches = {}
+    inactive_match = False
+    for region in regions_collection.find(
+        {},
+        {"_id": 0, "region_id": 1, "region_name": 1, "location_names": 1, "status": 1},
+        session=session,
+    ):
+        names = [region.get("region_name")]
+        names.extend(region.get("location_names") or [])
+        matching_lengths = [
+            len(normalized_name)
+            for name in names
+            if (normalized_name := _normalized_place_text(name))
+            and f" {normalized_name} " in padded_address
+        ]
+        if matching_lengths:
+            if region.get("status") != "active":
+                inactive_match = True
+                continue
+            matches[region.get("region_id")] = (
+                region,
+                max(matching_lengths),
+            )
+
+    if not matches:
+        if inactive_match:
+            return None, "region_inactive"
+        return None, "region_mapping_missing"
+    longest_match = max(length for _, length in matches.values())
+    longest_regions = [
+        region
+        for region, length in matches.values()
+        if length == longest_match
+    ]
+    if len(longest_regions) != 1:
+        return None, "region_mapping_ambiguous"
+
+    region = longest_regions[0]
+    return region, None
+
+
+def _resolve_category_department(category, session):
+    departments = list(
+        departments_collection.find(
+            {"ai_categories": category},
+            {"_id": 0, "department_id": 1, "department_name": 1, "status": 1},
+            session=session,
+        )
+    )
+    if not departments:
+        return None, "department_mapping_missing"
+    if len(departments) != 1:
+        return None, "department_mapping_ambiguous"
+    department = departments[0]
+    if department.get("status") != "active":
+        return None, "department_inactive"
+    return department, None
+
+
+def _assignment_reason_message(reason):
+    messages = {
+        "ai_detection_unavailable": "AI classification was unavailable or unsupported.",
+        "gps_location_required": "Valid GPS coordinates are required for automatic assignment.",
+        "location_address_missing": "A reverse-geocoded address is required for automatic assignment.",
+        "location_address_mismatch": "The submitted address does not match the GPS location.",
+        "location_verification_unavailable": "The GPS address could not be verified; Admin review is required.",
+        "duplicate_aggregation_requires_replica_set": "Automatic assignment requires MongoDB transaction support.",
+        "duplicate_distance_configuration_invalid": "The duplicate distance threshold is invalid.",
+        "department_mapping_missing": "No department is configured for this AI category.",
+        "department_mapping_ambiguous": "More than one department is configured for this AI category.",
+        "department_inactive": "The configured department is inactive.",
+        "location_not_resolved": "The complaint location could not be resolved.",
+        "region_mapping_missing": "No active region mapping matches the resolved address.",
+        "region_mapping_ambiguous": "The resolved address matches multiple regions.",
+        "region_inactive": "The matched region is inactive.",
+        "no_eligible_officer": "No active, fully set-up officer is available for this department and region.",
+    }
+    return messages.get(reason, "Automatic assignment requires Admin review.")
+
+
+def _eligible_officer(department_id, region_id, session):
+    officers = list(
+        officers_collection.find(
+            {
+                "department_id": department_id,
+                "region_id": region_id,
+                "status": "active",
+                "is_active": True,
+                "password_set_at": {"$exists": True, "$ne": None},
+            },
+            {
+                "_id": 0,
+                "officer_id": 1,
+                "name": 1,
+                "department_id": 1,
+                "region_id": 1,
+            },
+            session=session,
+        )
+    )
+    if not officers:
+        return None
+
+    workload_query_base = {
+        "is_duplicate": {"$ne": True},
+        "status": OPEN_COMPLAINT_STATUS_FILTER,
+    }
+    workload = []
+    for officer in officers:
+        officer_id = officer.get("officer_id")
+        if not isinstance(officer_id, str) or not officer_id:
+            continue
+        query = dict(workload_query_base)
+        query["assigned_officer_id"] = officer_id
+        workload.append(
+            (
+                complaints_collection.count_documents(query, session=session),
+                officer_id,
+                officer,
+            )
+        )
+    if not workload:
+        return None
+    return min(workload, key=lambda item: (item[0], item[1]))[2]
+
+
+def _set_automatic_assignment(document, session):
+    category = document.get("ai_category")
+    if (
+        document.get("latitude") is None
+        or document.get("longitude") is None
+    ):
+        reason = "gps_location_required"
+    elif category not in SUPPORTED_AI_CATEGORIES:
+        reason = "ai_detection_unavailable"
+    elif (
+        not isfinite(DUPLICATE_COMPLAINT_DISTANCE_METERS)
+        or DUPLICATE_COMPLAINT_DISTANCE_METERS <= 0
+    ):
+        reason = "duplicate_distance_configuration_invalid"
+    elif document.get("location_verified") is not True:
+        reason = (
+            document.get("location_verification_reason")
+            or "location_verification_unavailable"
+        )
+    else:
+        region, region_reason = _resolve_complaint_region(
+            document.get("verified_location"),
+            session,
+        )
+        if region is not None:
+            document["region_id"] = region["region_id"]
+            document["region_name"] = region["region_name"]
+        if region_reason is not None:
+            reason = region_reason
+        else:
+            department, reason = _resolve_category_department(
+                category,
+                session,
+            )
+        if reason is None:
+            officer = _eligible_officer(
+                department["department_id"],
+                region["region_id"],
+                session,
+            )
+            if officer is None:
+                reason = "no_eligible_officer"
+            else:
+                now = datetime.now(timezone.utc)
+                previous_assignment = {
+                    "department_id": None,
+                    "department_name": None,
+                    "officer_id": None,
+                    "officer_name": None,
+                }
+                document.update(
+                    {
+                        "region_id": region["region_id"],
+                        "region_name": region["region_name"],
+                        "department_id": department["department_id"],
+                        "assigned_department_id": department["department_id"],
+                        "assigned_department_name": department["department_name"],
+                        "assigned_officer_id": officer["officer_id"],
+                        "assigned_officer_name": officer["name"],
+                        "assignment_source": "automatic",
+                        "assignment_history": [
+                            {
+                                "department_id": department["department_id"],
+                                "department_name": department["department_name"],
+                                "officer_id": officer["officer_id"],
+                                "officer_name": officer["name"],
+                                "assigned_at": now,
+                                "assigned_by_role": "system",
+                                "assignment_source": "automatic",
+                                "previous_assignment": previous_assignment,
+                            }
+                        ],
+                        "auto_assignment_status": "assigned",
+                        "auto_assignment_reason": None,
+                        "auto_assignment_message": "Automatically assigned.",
+                        "updated_at": now,
+                    }
+                )
+                return
+
+    document["auto_assignment_status"] = "needs_review"
+    document["auto_assignment_reason"] = reason
+    document["auto_assignment_message"] = _assignment_reason_message(reason)
+
+
+def _haversine_distance_meters(latitude_a, longitude_a, latitude_b, longitude_b):
+    earth_radius_meters = 6_371_000
+    latitude_delta = radians(latitude_b - latitude_a)
+    longitude_delta = radians(longitude_b - longitude_a)
+    distance = (
+        sin(latitude_delta / 2) ** 2
+        + cos(radians(latitude_a))
+        * cos(radians(latitude_b))
+        * sin(longitude_delta / 2) ** 2
+    )
+    return earth_radius_meters * 2 * sqrt(distance)
+
+
+_DESCRIPTION_STOP_WORDS = {
+    "a",
+    "an",
+    "and",
+    "are",
+    "at",
+    "by",
+    "for",
+    "from",
+    "in",
+    "is",
+    "near",
+    "of",
+    "on",
+    "the",
+    "there",
+    "this",
+    "to",
+    "was",
+    "were",
+    "with",
+}
+
+
+def _description_fingerprint(description):
+    normalized = _normalized_place_text(description)
+    informative_words = [
+        word
+        for word in normalized.split()
+        if len(word) >= 3 and word not in _DESCRIPTION_STOP_WORDS
+    ]
+    if len(informative_words) < 3:
+        return None
+    return normalized
+
+
+def _descriptions_are_compatible(description_a, description_b):
+    fingerprint_a = _description_fingerprint(description_a)
+    fingerprint_b = _description_fingerprint(description_b)
+    return fingerprint_a is not None and fingerprint_a == fingerprint_b
+
+
+def _find_nearby_primary(document, session):
+    latitude = document["latitude"]
+    longitude = document["longitude"]
+    distance = DUPLICATE_COMPLAINT_DISTANCE_METERS
+    latitude_delta = distance / 111_320
+    longitude_cosine = abs(cos(radians(latitude)))
+    longitude_delta = (
+        180
+        if longitude_cosine < 0.000001
+        else min(180, distance / (111_320 * longitude_cosine))
+    )
+    candidates = complaints_collection.find(
+        {
+            "ai_category": document["ai_category"],
+            "is_duplicate": {"$ne": True},
+            "status": OPEN_COMPLAINT_STATUS_FILTER,
+            "latitude": {
+                "$gte": max(-90, latitude - latitude_delta),
+                "$lte": min(90, latitude + latitude_delta),
+            },
+            "longitude": {
+                "$gte": max(-180, longitude - longitude_delta),
+                "$lte": min(180, longitude + longitude_delta),
+            },
+        },
+        session=session,
+    )
+    for candidate in candidates:
+        candidate_status = str(candidate.get("status", "Pending")).casefold()
+        if candidate_status in TERMINAL_COMPLAINT_STATUSES:
+            continue
+        candidate_latitude = candidate.get("latitude")
+        candidate_longitude = candidate.get("longitude")
+        if (
+            isinstance(candidate_latitude, bool)
+            or isinstance(candidate_longitude, bool)
+            or not isinstance(candidate_latitude, (int, float))
+            or not isinstance(candidate_longitude, (int, float))
+            or not isfinite(candidate_latitude)
+            or not isfinite(candidate_longitude)
+        ):
+            continue
+        if _haversine_distance_meters(
+            latitude,
+            longitude,
+            candidate_latitude,
+            candidate_longitude,
+        ) <= distance:
+            primary = _resolve_canonical_complaint(candidate, session)
+            if primary is not None and _descriptions_are_compatible(
+                document.get("description"),
+                primary.get("description"),
+            ):
+                return primary
+    return None
+
+
+def _resolve_canonical_complaint(document, session):
+    visited = set()
+    current = document
+    while current.get("duplicate_of"):
+        complaint_id = current["duplicate_of"]
+        if complaint_id in visited:
+            return None
+        visited.add(complaint_id)
+        current = complaints_collection.find_one(
+            {"complaint_id": complaint_id},
+            session=session,
+        )
+        if current is None:
+            return None
+    return current
+
+
+def _create_or_aggregate_complaint(document, session):
+    if (
+        document.get("ai_category") in SUPPORTED_AI_CATEGORIES
+        and document.get("latitude") is not None
+        and document.get("longitude") is not None
+        and isfinite(DUPLICATE_COMPLAINT_DISTANCE_METERS)
+        and DUPLICATE_COMPLAINT_DISTANCE_METERS > 0
+    ):
+        lock_result = counters_collection.update_one(
+            {"_id": f"complaint_duplicate_lock:{document['ai_category']}"},
+            {"$inc": {"sequence": 1}},
+            upsert=False,
+            session=session,
+        )
+        if lock_result.matched_count != 1:
+            raise RuntimeError("Complaint duplicate lock document is missing.")
+        primary = _find_nearby_primary(document, session)
+        if primary is not None:
+            now = datetime.now(timezone.utc)
+            report_count = primary.get("report_count", 1)
+            if not isinstance(report_count, int) or isinstance(report_count, bool):
+                report_count = 1
+            updated = complaints_collection.update_one(
+                {
+                    "_id": primary["_id"],
+                    "is_duplicate": {"$ne": True},
+                    "status": OPEN_COMPLAINT_STATUS_FILTER,
+                },
+                {
+                    "$set": {
+                        "report_count": report_count + 1,
+                        "updated_at": now,
+                    }
+                },
+                session=session,
+            )
+            if updated.matched_count == 1:
+                document.update(
+                    {
+                        "is_duplicate": True,
+                        "duplicate_of": primary["complaint_id"],
+                        "report_count": 1,
+                        "auto_assignment_status": "grouped",
+                        "auto_assignment_reason": None,
+                        "auto_assignment_message": "This report was grouped with an existing complaint.",
+                    }
+                )
+                result = complaints_collection.insert_one(
+                    document,
+                    session=session,
+                )
+                document["_id"] = result.inserted_id
+                return serialize_complaint(
+                    document,
+                    include_image=True,
+                    session=session,
+                )
+
+    _set_automatic_assignment(document, session)
+    result = complaints_collection.insert_one(document, session=session)
+    document["_id"] = result.inserted_id
+    return serialize_complaint(document, include_image=True)
+
+
 def create_complaint(
     *,
     citizen_id,
@@ -328,8 +836,11 @@ def create_complaint(
     gps_accuracy,
     location_source,
     image_data,
+    ai_category=None,
     detected_issue=None,
     confidence=None,
+    verified_location=None,
+    location_verification_reason=None,
 ):
     ensure_complaint_indexes()
     now = datetime.now(timezone.utc)
@@ -340,10 +851,15 @@ def create_complaint(
         "citizen_name": citizen_name,
         "citizen_email": citizen_email,
         "category": category,
+        "ai_category": ai_category,
         "detected_issue": detected_issue,
         "confidence": confidence,
         "description": description,
         "location": location,
+        "verified_location": verified_location,
+        "location_verified": isinstance(verified_location, str)
+        and bool(verified_location.strip()),
+        "location_verification_reason": location_verification_reason,
         "latitude": latitude,
         "longitude": longitude,
         "gps_accuracy": gps_accuracy,
@@ -357,7 +873,18 @@ def create_complaint(
         "assigned_department_name": None,
         "assigned_officer_id": None,
         "assigned_officer_name": None,
+        "assignment_source": None,
         "assignment_history": [],
+        "region_id": None,
+        "region_name": None,
+        "is_duplicate": False,
+        "duplicate_of": None,
+        "report_count": 1,
+        "auto_assignment_status": "needs_review",
+        "auto_assignment_reason": "ai_detection_unavailable",
+        "auto_assignment_message": _assignment_reason_message(
+            "ai_detection_unavailable"
+        ),
         "status_history": [
             {
                 "status": "Pending",
@@ -370,12 +897,44 @@ def create_complaint(
     photo = decode_image_data(image_data)
     if photo:
         document["photo_content_type"], document["photo"] = photo
+
+    if (
+        ai_category in SUPPORTED_AI_CATEGORIES
+        and latitude is not None
+        and longitude is not None
+        and isfinite(DUPLICATE_COMPLAINT_DISTANCE_METERS)
+        and DUPLICATE_COMPLAINT_DISTANCE_METERS > 0
+    ):
+        try:
+            with complaints_collection.database.client.start_session() as session:
+                return session.with_transaction(
+                    lambda transaction_session: _create_or_aggregate_complaint(
+                        deepcopy(document),
+                        transaction_session,
+                    )
+                )
+        except OperationFailure as exc:
+            if exc.code not in {20, 303}:
+                raise
+            logger.warning(
+                "MongoDB transactions are unavailable; saved complaint for Admin review without assignment."
+            )
+            document["auto_assignment_status"] = "needs_review"
+            document["auto_assignment_reason"] = (
+                "duplicate_aggregation_requires_replica_set"
+            )
+            document["auto_assignment_message"] = _assignment_reason_message(
+                "duplicate_aggregation_requires_replica_set"
+            )
+            result = complaints_collection.insert_one(document)
+            document["_id"] = result.inserted_id
+            return serialize_complaint(document, include_image=True)
+
     try:
-        complaints_collection.insert_one(document)
+        return _create_or_aggregate_complaint(document, session=None)
     except DuplicateKeyError as exc:
         logger.exception("Complaint identifier uniqueness constraint was violated.")
         raise DuplicateComplaintError("Unable to create a unique complaint ID.") from exc
-    return serialize_complaint(document, include_image=True)
 
 
 def _valid_complaint_id(value):
@@ -487,7 +1046,7 @@ def build_complaint_query(
     assignment=None,
     hotspot=None,
 ):
-    clauses = []
+    clauses = [{"is_duplicate": {"$ne": True}}]
     if search:
         escaped = re.escape(search.strip())
         clauses.append(
@@ -657,6 +1216,10 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
     document = _find_admin_complaint(complaint_id)
     if document is None:
         raise ComplaintNotFoundError("Complaint not found.")
+    if document.get("is_duplicate") is True:
+        raise InvalidComplaintAssignmentError(
+            "Assign the canonical complaint instead of a grouped report."
+        )
     if document.get("status") == "Resolved":
         raise InvalidComplaintAssignmentError(
             "Resolved complaints cannot be assigned. Reopen the complaint first."
@@ -713,6 +1276,7 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
         "officer_name": officer.get("name"),
         "assigned_at": now,
         "assigned_by_admin_id": str(admin_id),
+        "assignment_source": "manual",
         "previous_assignment": previous_assignment,
     }
     complaints_collection.update_one(
@@ -724,6 +1288,10 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
                 "assigned_department_name": department.get("department_name"),
                 "assigned_officer_id": officer_id,
                 "assigned_officer_name": officer.get("name"),
+                "assignment_source": "manual",
+                "auto_assignment_status": "assigned",
+                "auto_assignment_reason": None,
+                "auto_assignment_message": "Manually assigned by Admin.",
                 "updated_at": now,
             },
             "$push": {"assignment_history": event},
@@ -786,6 +1354,7 @@ def _dashboard_pipeline():
     }
     region = {"$ifNull": ["$region_id", {"$ifNull": ["$region", ""]}]}
     return [
+        {"$match": {"is_duplicate": {"$ne": True}}},
         {
             "$facet": {
                 "statuses": [
@@ -907,7 +1476,7 @@ def _hotspot_pipeline(
     date_to=None,
 ):
     match = {}
-    clauses = []
+    clauses = [{"is_duplicate": {"$ne": True}}]
     if category:
         clauses.append(
             {
@@ -1110,3 +1679,147 @@ def eligible_officers(department_id, region_id=None):
         for officer in officers_collection.find(query, {"_id": 0})
         if _officer_is_active(officer)
     ]
+
+
+def _operational_officer_for_user(user):
+    if user.get("is_active") is False or str(user.get("status", "")).casefold() == "inactive":
+        raise OfficerComplaintAccessError("Officer account is inactive.")
+
+    officer_id = user.get("officer_id")
+    email = user.get("email")
+    query = {"officer_id": officer_id} if isinstance(officer_id, str) else {
+        "email": str(email or "").strip().lower()
+    }
+    officer = officers_collection.find_one(query)
+    if (
+        officer is None
+        or str(officer.get("email", "")).strip().lower()
+        != str(email or "").strip().lower()
+        or officer.get("status") != "active"
+        or officer.get("is_active") is not True
+        or officer.get("password_set_at") is None
+        or not officer.get("officer_id")
+    ):
+        raise OfficerComplaintAccessError(
+            "Officer setup must be complete and the account active."
+        )
+    return officer
+
+
+def _serialize_officer_complaint(document):
+    result = serialize_complaint(document, include_image=False)
+    result.pop("citizen_name", None)
+    result.pop("citizen_email", None)
+    result.pop("assignment_history", None)
+    result.pop("status_history", None)
+    return result
+
+
+def list_officer_complaints(user):
+    ensure_complaint_indexes()
+    officer = _operational_officer_for_user(user)
+    department = departments_collection.find_one(
+        {"department_id": officer.get("department_id")},
+        {"_id": 0, "department_name": 1},
+    )
+    region = regions_collection.find_one(
+        {"region_id": officer.get("region_id")},
+        {"_id": 0, "region_name": 1},
+    )
+    documents = complaints_collection.find(
+        {
+            "assigned_officer_id": officer["officer_id"],
+            "is_duplicate": {"$ne": True},
+        },
+        {"photo": 0},
+    ).sort("created_at", DESCENDING)
+    return {
+        "officer": {
+            "officer_id": officer["officer_id"],
+            "name": officer.get("name"),
+            "department_id": officer.get("department_id"),
+            "department": department.get("department_name") if department else None,
+            "region_id": officer.get("region_id"),
+            "region": region.get("region_name") if region else None,
+        },
+        "complaints": [
+            _serialize_officer_complaint(document)
+            for document in documents
+        ],
+    }
+
+
+def update_officer_complaint_status(
+    complaint_id,
+    next_status,
+    user,
+    resolution_remarks=None,
+    resolution_photo_data=None,
+):
+    officer = _operational_officer_for_user(user)
+    document = _find_admin_complaint(complaint_id)
+    if (
+        document is None
+        or document.get("assigned_officer_id") != officer["officer_id"]
+        or document.get("is_duplicate") is True
+    ):
+        raise ComplaintNotFoundError("Assigned complaint not found.")
+
+    current_status = document.get("status", "Pending")
+    allowed = {
+        "Pending": "In Progress",
+        "In Progress": "Resolved",
+    }
+    if allowed.get(current_status) != next_status:
+        raise InvalidComplaintStatusError(
+            f"A {current_status} complaint cannot be changed to {next_status} by an officer."
+        )
+    if next_status == "Resolved" and (
+        not isinstance(resolution_remarks, str)
+        or not resolution_remarks.strip()
+        or not resolution_photo_data
+    ):
+        raise InvalidComplaintStatusError(
+            "Resolution remarks and a resolution photo are required."
+        )
+
+    now = datetime.now(timezone.utc)
+    updates = {
+        "status": next_status,
+        "updated_at": now,
+    }
+    if next_status == "Resolved":
+        photo = decode_image_data(resolution_photo_data)
+        if photo is None:
+            raise InvalidComplaintStatusError(
+                "A resolution photo is required."
+            )
+        updates["resolution_remarks"] = resolution_remarks.strip()
+        updates["resolution_photo_content_type"] = photo[0]
+        updates["resolution_photo"] = photo[1]
+    updated = complaints_collection.update_one(
+        {
+            "_id": document["_id"],
+            "assigned_officer_id": officer["officer_id"],
+            "is_duplicate": {"$ne": True},
+            "status": current_status,
+        },
+        {
+            "$set": updates,
+            "$push": {
+                "status_history": {
+                    "status": next_status,
+                    "previous_status": current_status,
+                    "changed_at": now,
+                    "changed_by_id": officer["officer_id"],
+                    "changed_by_role": "officer",
+                }
+            },
+        },
+    )
+    if updated.matched_count != 1:
+        raise InvalidComplaintStatusError(
+            "Complaint status changed before the update could be saved. Refresh and try again."
+        )
+    refreshed = complaints_collection.find_one({"_id": document["_id"]})
+    return _serialize_officer_complaint(refreshed)

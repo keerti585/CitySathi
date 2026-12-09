@@ -46,7 +46,7 @@ class FakeCollection:
     def create_index(self, keys, **options):
         self.indexes.append((keys, options))
 
-    def find_one(self, query, **options):
+    def find_one(self, query, projection=None, **options):
         case_insensitive = "collation" in options
         barrier = self.name_query_barrier
         is_name_query = "department_name_key" in query or (
@@ -149,6 +149,9 @@ class FakeCollection:
                             return False
             elif case_insensitive and key == "department_name":
                 if actual is None or actual.casefold() != expected.casefold():
+                    return False
+            elif isinstance(actual, list):
+                if expected not in actual:
                     return False
             elif actual != expected:
                 return False
@@ -432,6 +435,27 @@ class AdminDepartmentAPITests(unittest.TestCase):
         self.assertEqual(inactive["status"], "inactive")
         self.assertEqual(active_status, 200)
         self.assertEqual(active["status"], "active")
+
+    def test_category_mapping_uses_existing_departments_and_rejects_conflicts(self):
+        _, first = self.create_department("Public Works")
+        _, second = self.create_department("Road Services")
+
+        status_code, updated = request(
+            "PUT",
+            f"/admin/departments/{first['department_id']}/categories",
+            {"ai_categories": ["pothole"]},
+        )
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["department_id"], first["department_id"])
+        self.assertEqual(updated["ai_categories"], ["pothole"])
+
+        conflict_status, conflict = request(
+            "PUT",
+            f"/admin/departments/{second['department_id']}/categories",
+            {"ai_categories": ["pothole"]},
+        )
+        self.assertEqual(conflict_status, 409)
+        self.assertIn("already mapped", conflict["detail"])
 
     def test_department_endpoints_require_administrator_authentication(self):
         app.dependency_overrides.clear()

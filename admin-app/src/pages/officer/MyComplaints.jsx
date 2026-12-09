@@ -306,6 +306,7 @@ function MyComplaints({
                 <th>Complaint ID</th>
                 <th>Status</th>
                 <th>Priority</th>
+                <th>Reports</th>
                 <th>Date</th>
                 <th>Actions</th>
               </tr>
@@ -346,6 +347,10 @@ function MyComplaints({
                     </td>
 
                     <td>
+                      {complaint.report_count || 1}
+                    </td>
+
+                    <td>
                       {formatComplaintDate(complaint)}
                     </td>
 
@@ -366,7 +371,7 @@ function MyComplaints({
               ) : (
                 <tr>
                   <td
-                    colSpan="5"
+                    colSpan="6"
                     className="no-results"
                   >
                     <div>

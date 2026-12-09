@@ -488,6 +488,11 @@ function ComplaintDetails({
               </div>
 
               <div className="info-item">
+                <span>Citizen reports for this issue</span>
+                <strong>{complaintData.report_count || 1}</strong>
+              </div>
+
+              <div className="info-item">
                 <span>Assigned Officer</span>
                 <strong>{complaintData.assignedOfficer}</strong>
               </div>

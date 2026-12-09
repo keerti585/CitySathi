@@ -1,4 +1,4 @@
-from ultralytics import YOLO
+import threading
 from PIL import Image
 from pathlib import Path
 
@@ -9,9 +9,6 @@ MODEL_PATH = (
     / "citysathi_yolo11n_v2.pt"
 )
 
-# Load the trained model
-model = YOLO(str(MODEL_PATH))
-
 # Map AI detection labels to backend categories
 CATEGORY_MAPPING = {
     "potholes": "pothole",
@@ -21,14 +18,38 @@ CATEGORY_MAPPING = {
     "illegal dumping": "garbage"
 }
 
+_model = None
+_model_lock = threading.Lock()
+_inference_lock = threading.Lock()
+
+
+def _load_model():
+    from ultralytics import YOLO
+
+    return YOLO(str(MODEL_PATH))
+
+
+def _get_model():
+    global _model
+
+    if _model is not None:
+        return _model
+
+    with _model_lock:
+        if _model is None:
+            _model = _load_model()
+
+    return _model
+
 
 def detect_issue(image: Image.Image):
-
-    results = model.predict(
-        source=image,
-        conf=0.25,
-        verbose=False
-    )
+    model = _get_model()
+    with _inference_lock:
+        results = model.predict(
+            source=image,
+            conf=0.25,
+            verbose=False
+        )
 
     detections = results[0].boxes
 
@@ -47,7 +68,9 @@ def detect_issue(image: Image.Image):
     detected_issue = model.names[class_id]
 
     # Convert AI label into backend category
-    category = CATEGORY_MAPPING.get(detected_issue)
+    category = CATEGORY_MAPPING.get(
+        str(detected_issue).strip().casefold()
+    )
 
     if category is None:
         return {

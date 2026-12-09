@@ -131,6 +131,26 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             <dt>Assigned officer ID</dt>
             <dd>{officerId || "—"}</dd>
           </div>
+          <div>
+            <dt>Related citizen reports</dt>
+            <dd>{live.report_count || 1}</dd>
+          </div>
+          {live.auto_assignment_status === "needs_review" && (
+            <div className="ad-details-wide">
+              <dt>Automatic assignment review</dt>
+              <dd>
+                {live.auto_assignment_message ||
+                  live.auto_assignment_reason ||
+                  "Admin review is required."}
+              </dd>
+            </div>
+          )}
+          {live.is_duplicate && (
+            <div className="ad-details-wide">
+              <dt>Grouped with complaint</dt>
+              <dd>{live.duplicate_of || "Canonical complaint unavailable"}</dd>
+            </div>
+          )}
           {live.citizen_name && (
             <div>
               <dt>Citizen</dt>

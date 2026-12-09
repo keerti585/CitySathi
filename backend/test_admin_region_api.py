@@ -254,6 +254,42 @@ class AdminRegionAPITests(unittest.TestCase):
             "A region with this name already exists.",
         )
 
+    def test_region_location_names_are_created_updated_and_preserved_when_omitted(self):
+        create_status, created = request(
+            "POST",
+            "/admin/regions",
+            {
+                "region_name": "North Ward",
+                "description": None,
+                "location_names": ["  VIDYAGIRI ", "Vidyagiri", "Ward 4"],
+            },
+        )
+        self.assertEqual(create_status, 201)
+        self.assertEqual(created["location_names"], ["VIDYAGIRI", "Ward 4"])
+
+        updated_status, updated = request(
+            "PUT",
+            f"/admin/regions/{created['region_id']}",
+            {
+                "region_name": "North Ward",
+                "description": None,
+                "location_names": ["Basaveshwar Main Road"],
+            },
+        )
+        self.assertEqual(updated_status, 200)
+        self.assertEqual(updated["location_names"], ["Basaveshwar Main Road"])
+
+        preserved_status, preserved = request(
+            "PUT",
+            f"/admin/regions/{created['region_id']}",
+            {"region_name": "North Ward", "description": None},
+        )
+        self.assertEqual(preserved_status, 200)
+        self.assertEqual(
+            preserved["location_names"],
+            ["Basaveshwar Main Road"],
+        )
+
     def test_region_can_be_activated_and_deactivated(self):
         _, created = self.create_region()
         inactive_status, inactive = request(

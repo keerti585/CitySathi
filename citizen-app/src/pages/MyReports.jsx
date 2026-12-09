@@ -167,7 +167,10 @@ function MyReports() {
 
   // Get complaint status
   function getStatus(complaint) {
-    return String(complaint.status || "Pending")
+    const statusValue = complaint.is_duplicate
+      ? complaint.grouped_status || complaint.status
+      : complaint.status;
+    return String(statusValue || "Pending")
       .trim()
       .toLowerCase();
   }
@@ -523,7 +526,9 @@ function MyReports() {
                         <span
                           className={`citizen-status-badge status-${getStatus(c).replace(/\s+/g, "-")}`}
                         >
-                          {c.status || "Pending"}
+                          {c.is_duplicate
+                            ? `Grouped · ${c.grouped_status || c.status || "Pending"}`
+                            : c.status || "Pending"}
                         </span>
                       </td>
 
@@ -570,7 +575,9 @@ function MyReports() {
                     selectedComplaint
                   ).replace(/\s+/g, "-")}`}
                 >
-                  {selectedComplaint.status || "Pending"}
+                  {selectedComplaint.is_duplicate
+                    ? `Grouped · ${selectedComplaint.grouped_status || selectedComplaint.status || "Pending"}`
+                    : selectedComplaint.status || "Pending"}
                 </span>
               </div>
 
@@ -587,6 +594,23 @@ function MyReports() {
                   <span>Date submitted</span>
                   <p>{formatDate(getDate(selectedComplaint))}</p>
                 </div>
+                {selectedComplaint.is_duplicate && (
+                  <div>
+                    <span>Report grouping</span>
+                    <p>
+                      Your report is grouped with an existing issue. It remains
+                      visible here as your individual report.
+                    </p>
+                  </div>
+                )}
+                {!selectedComplaint.is_duplicate &&
+                  Number.isInteger(selectedComplaint.report_count) &&
+                  selectedComplaint.report_count > 1 && (
+                    <div>
+                      <span>Reports for this issue</span>
+                      <p>{selectedComplaint.report_count}</p>
+                    </div>
+                  )}
               </div>
 
               <div className="citizen-complaint-details-photo">

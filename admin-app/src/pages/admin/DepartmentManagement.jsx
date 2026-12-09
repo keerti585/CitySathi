@@ -23,11 +23,18 @@ import {
   createDepartment,
   getDepartment,
   getDepartments,
+  updateDepartmentAICategories,
   updateDepartment,
   updateDepartmentStatus,
 } from "../../services/adminDepartmentService";
 
 const DETAIL_LIST_LIMIT = 5;
+const AI_CATEGORIES = [
+  { value: "pothole", label: "Pothole" },
+  { value: "garbage", label: "Garbage" },
+  { value: "streetlight", label: "Street light" },
+  { value: "water_issue", label: "Water issue" },
+];
 
 function normalizeText(value) {
   return value.trim().replace(/\s+/g, " ");
@@ -40,6 +47,9 @@ function toDepartmentViewModel(department, existingDepartment) {
     dataKey: existingDepartment?.dataKey ?? department.department_name,
     description: department.description ?? "",
     status: department.status,
+    aiCategories: Array.isArray(department.ai_categories)
+      ? department.ai_categories
+      : existingDepartment?.aiCategories ?? [],
   };
 }
 
@@ -221,7 +231,13 @@ function officerBadgeClass(status) {
   return status === "Active" ? "ad-badge ad-badge-resolved" : "ad-badge dm-badge-inactive";
 }
 
-function DepartmentDetailsModal({ department, metrics, onClose, onEdit }) {
+function DepartmentDetailsModal({
+  department,
+  metrics,
+  onClose,
+  onEdit,
+  onEditCategories,
+}) {
   const { officers, activeOfficers, openComplaints, pending, inProgress } = metrics;
 
   return (
@@ -266,6 +282,18 @@ function DepartmentDetailsModal({ department, metrics, onClose, onEdit }) {
         <div className="dm-dd-wide">
           <dt>Description</dt>
           <dd className="dm-wrap">{department.description || "No description provided."}</dd>
+        </div>
+        <div className="dm-dd-wide">
+          <dt>AI complaint categories</dt>
+          <dd className="dm-wrap">
+            {department.aiCategories.length
+              ? department.aiCategories
+                  .map((category) =>
+                    AI_CATEGORIES.find((item) => item.value === category)?.label || category
+                  )
+                  .join(", ")
+              : "No AI categories mapped."}
+          </dd>
         </div>
       </dl>
 
@@ -318,11 +346,95 @@ function DepartmentDetailsModal({ department, metrics, onClose, onEdit }) {
       </section>
 
       <div className="ad-modal-actions dm-details-actions">
+        <button type="button" className="ad-secondary-btn" onClick={onEditCategories}>
+          Configure AI categories
+        </button>
         <button type="button" className="ad-secondary-btn" onClick={onEdit}>
           Edit details
         </button>
         <button type="button" className="ad-primary-btn" onClick={onClose}>
           Close
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+function DepartmentAICategoriesModal({
+  department,
+  onSubmit,
+  onClose,
+  isSaving,
+  errorMessage,
+}) {
+  const [selected, setSelected] = useState(() => new Set(department.aiCategories));
+
+  function toggleCategory(category) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (next.has(category)) next.delete(category);
+      else next.add(category);
+      return next;
+    });
+  }
+
+  return (
+    <ModalShell
+      labelledBy="dm-categories-title"
+      onClose={onClose}
+      className="dm-modal-wide"
+      closeOnBackdrop={false}
+    >
+      <div className="ad-modal-head">
+        <div>
+          <h2 id="dm-categories-title">AI categories for {department.name}</h2>
+          <p className="dm-details-sub">{department.id}</p>
+        </div>
+        <button
+          type="button"
+          className="ad-icon-btn"
+          onClick={onClose}
+          disabled={isSaving}
+          aria-label="Close category mapping"
+        >
+          <X size={18} />
+        </button>
+      </div>
+      {errorMessage && <p className="dm-form-alert" role="alert">{errorMessage}</p>}
+      <p className="dm-hint">
+        Each supported AI category can map to one active department. Existing
+        department records are used; no department is selected automatically
+        unless Admin configures it here.
+      </p>
+      <div className="dm-category-options">
+        {AI_CATEGORIES.map((category) => (
+          <label key={category.value}>
+            <input
+              type="checkbox"
+              checked={selected.has(category.value)}
+              onChange={() => toggleCategory(category.value)}
+              disabled={isSaving}
+            />
+            <span>{category.label}</span>
+          </label>
+        ))}
+      </div>
+      {department.status !== "active" && (
+        <p className="dm-form-alert" role="alert">
+          This department is inactive, so its categories will not be used for automatic assignment.
+        </p>
+      )}
+      <div className="ad-modal-actions dm-details-actions">
+        <button type="button" className="ad-secondary-btn" onClick={onClose} disabled={isSaving}>
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="ad-primary-btn"
+          onClick={() => void onSubmit([...selected])}
+          disabled={isSaving}
+        >
+          {isSaving ? "Saving..." : "Save category mapping"}
         </button>
       </div>
     </ModalShell>
@@ -520,6 +632,37 @@ function DepartmentManagement() {
       setApiError(getErrorMessage(error));
     } finally {
       setUpdatingDepartmentId(null);
+    }
+  }
+
+  async function handleSaveAICategories(aiCategories) {
+    if (!activeDepartment) return;
+    setApiError("");
+    setIsSaving(true);
+    try {
+      const updated = await updateDepartmentAICategories(
+        activeDepartment.id,
+        aiCategories
+      );
+      applyDepartmentRecords(
+        departments.map((department) =>
+          department.id === activeDepartment.id
+            ? updated
+            : {
+                department_id: department.id,
+                department_name: department.name,
+                description: department.description,
+                status: department.status,
+                ai_categories: department.aiCategories,
+              }
+        )
+      );
+      setModal({ type: "details", departmentId: activeDepartment.id });
+      setNotice(`AI categories updated for ${updated.department_name}.`);
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setIsSaving(false);
     }
   }
 
@@ -770,6 +913,18 @@ function DepartmentManagement() {
           metrics={metricsById.get(activeDepartment.id)}
           onClose={() => setModal(null)}
           onEdit={() => setModal({ type: "edit", departmentId: activeDepartment.id })}
+          onEditCategories={() =>
+            setModal({ type: "categories", departmentId: activeDepartment.id })
+          }
+        />
+      )}
+      {modal?.type === "categories" && activeDepartment && (
+        <DepartmentAICategoriesModal
+          department={activeDepartment}
+          onSubmit={handleSaveAICategories}
+          onClose={() => setModal({ type: "details", departmentId: activeDepartment.id })}
+          isSaving={isSaving}
+          errorMessage={apiError}
         />
       )}
       {selectedComplaint && (

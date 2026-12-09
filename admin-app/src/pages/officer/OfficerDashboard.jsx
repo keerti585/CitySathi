@@ -26,6 +26,27 @@ import ComplaintDetails from "./ComplaintDetails";
 import Profile from "./Profile";
 import { clearAuthoritySession } from "../../services/auth";
 
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+function readResolutionPhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result !== "string") {
+        reject(new Error("Unable to read the resolution photo."));
+        return;
+      }
+      resolve(reader.result);
+    };
+    reader.onerror = () => reject(new Error("Unable to read the resolution photo."));
+    reader.readAsDataURL(file);
+  });
+}
+
 // ====================================================
 // LEAFLET MARKER ICON
 // ====================================================
@@ -65,46 +86,8 @@ const normalizeText = (value) =>
     .replace(/[_-]/g, " ")
     .replace(/\s+/g, " ");
 
-const getDepartment = (value) => {
-  const department = normalizeText(value);
-
-  const departmentAliases = {
-    "waste management": "sanitation",
-    garbage: "sanitation",
-    sanitation: "sanitation",
-
-    "roads infrastructure": "pwd",
-    "roads and infrastructure": "pwd",
-    pwd: "pwd",
-
-    "electrical street lighting": "streetlight",
-    electrical: "streetlight",
-    "street lighting": "streetlight",
-    "street light": "streetlight",
-    streetlight: "streetlight",
-
-    "water supply": "water supply",
-    water: "water supply",
-  };
-
-  return departmentAliases[department] || department;
-};
-
-const getRegion = (value) => normalizeText(value);
-
 const isCompleted = (status) =>
   ["completed", "resolved"].includes(normalizeText(status));
-
-const getComplaintOfficerId = (complaint) =>
-  complaint.assignedOfficerId ||
-  complaint.officerId ||
-  complaint.assignedToId ||
-  "";
-
-const getComplaintDepartment = (complaint) =>
-  complaint.department ||
-  complaint.assignedDepartment ||
-  "";
 
 const getComplaintRegion = (complaint) =>
   complaint.region ||
@@ -430,30 +413,31 @@ function OfficerDashboard() {
   }, []);
 
   const currentOfficerId =
+    officerData.officer_id ||
     officerData.officerId ||
     officerData.id ||
     officerData._id ||
     localStorage.getItem("officerId") ||
     sessionStorage.getItem("officerId") ||
-    "OFFICER-001";
+    "";
 
   const currentOfficerName =
     officerData.name ||
     officerData.fullName ||
     officerData.officerName ||
-    "Officer A";
+    "Officer";
 
   const currentOfficerDepartment =
     officerData.department ||
     officerData.assignedDepartment ||
-    "Waste Management";
+    "";
 
   const currentOfficerRegion =
     officerData.region ||
     officerData.assignedRegion ||
     officerData.area ||
     officerData.ward ||
-    "Vidyagiri";
+    "";
 
   // ==================================================
   // LOGOUT
@@ -484,134 +468,88 @@ function OfficerDashboard() {
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
 
-  // ==================================================
-  // SAMPLE COMPLAINT DATA
-  // ==================================================
+  const [complaints, setComplaints] = useState([]);
+  const [complaintLoadError, setComplaintLoadError] = useState("");
+  const [isLoadingComplaints, setIsLoadingComplaints] = useState(true);
 
-  const [complaints, setComplaints] = useState([
-    {
-      id: "CC-10248",
-      type: "Garbage",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Pending",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1778,
-      lng: 75.6961,
-    },
-    {
-      id: "CC-10251",
-      type: "Waste Collection",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "Medium",
-      status: "In Progress",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1785,
-      lng: 75.6971,
-    },
-    {
-      id: "CC-10253",
-      type: "Garbage",
-      location: "Vidyagiri, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Completed",
-      department: "Sanitation",
-      assignedOfficerId: "OFFICER-001",
-      assignedOfficer: "Officer A",
-      lat: 16.1769,
-      lng: 75.6955,
-    },
-    {
-      id: "CC-10247",
-      type: "Pothole",
-      location: "Basaveshwar Main Road, Bagalkot",
-      region: "Bagalkote",
-      priority: "Medium",
-      status: "In Progress",
-      department: "PWD",
-      assignedOfficerId: "OFFICER-002",
-      assignedOfficer: "Officer B",
-      lat: 16.1815,
-      lng: 75.6952,
-    },
-    {
-      id: "CC-10246",
-      type: "Street Light",
-      location: "College Road, Bagalkot",
-      region: "Vidyagiri",
-      priority: "High",
-      status: "Pending",
-      department: "Streetlight",
-      assignedOfficerId: "OFFICER-003",
-      assignedOfficer: "Officer C",
-      lat: 16.1752,
-      lng: 75.6915,
-    },
-    {
-      id: "CC-10245",
-      type: "Water Leakage",
-      location: "Sector 4, Bagalkot",
-      region: "Navanagar",
-      priority: "Medium",
-      status: "Resolved",
-      department: "Water Supply",
-      assignedOfficerId: "OFFICER-004",
-      assignedOfficer: "Officer D",
-      lat: 16.184,
-      lng: 75.7005,
-    },
-    {
-      id: "CC-10244",
-      type: "Road Damage",
-      location: "Ring Road, Bagalkot",
-      region: "Gaddankeri",
-      priority: "High",
-      status: "Pending",
-      department: "PWD",
-      assignedOfficerId: "OFFICER-005",
-      assignedOfficer: "Officer E",
-      lat: 16.1805,
-      lng: 75.6985,
-    },
-  ]);
+  useEffect(() => {
+    const controller = new AbortController();
+    const token =
+      localStorage.getItem("access_token") ||
+      sessionStorage.getItem("access_token");
+
+    async function loadAssignedComplaints() {
+      try {
+        if (!token) {
+          throw new Error("Please sign in again to view assigned complaints.");
+        }
+        const response = await fetch(`${API_URL}/officer/complaints`, {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.detail || "Unable to load assigned complaints.");
+        }
+        if (!data || !Array.isArray(data.complaints) || !data.officer) {
+          throw new Error("The officer complaint service returned invalid data.");
+        }
+
+        setOfficerData((current) => ({
+          ...current,
+          ...data.officer,
+          officerId: data.officer.officer_id,
+          department: data.officer.department || data.officer.department_id,
+          region: data.officer.region || data.officer.region_id,
+        }));
+        setComplaints(
+          data.complaints.map((complaint) => ({
+            ...complaint,
+            id: complaint.complaint_id || complaint.id,
+            type: complaint.ai_category || complaint.category,
+            location: complaint.location || "",
+            region: complaint.region_name || complaint.region || "",
+            department:
+              complaint.assigned_department_name ||
+              complaint.department_name ||
+              complaint.assigned_department ||
+              "",
+            assignedOfficerId: complaint.assigned_officer_id,
+            assignedOfficer: complaint.assigned_officer_name,
+            lat: complaint.latitude,
+            lng: complaint.longitude,
+            report_count: complaint.report_count || 1,
+          }))
+        );
+        setComplaintLoadError("");
+      } catch (error) {
+        if (!controller.signal.aborted) {
+          setComplaintLoadError(
+            error instanceof Error
+              ? error.message
+              : "Unable to load assigned complaints."
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) setIsLoadingComplaints(false);
+      }
+    }
+
+    void loadAssignedComplaints();
+    return () => controller.abort();
+  }, []);
 
   // ==================================================
   // OFFICER ACCESS FILTER
   // ==================================================
 
   const officerComplaints = useMemo(() => {
-    return complaints.filter((complaint) => {
-      const matchesOfficer =
-        String(getComplaintOfficerId(complaint)) ===
-        String(currentOfficerId);
-
-      const matchesDepartment =
-        getDepartment(getComplaintDepartment(complaint)) ===
-        getDepartment(currentOfficerDepartment);
-
-      const matchesRegion =
-        getRegion(getComplaintRegion(complaint)) ===
-        getRegion(currentOfficerRegion);
-
-      return (
-        matchesOfficer &&
-        matchesDepartment &&
-        matchesRegion
-      );
-    });
-  }, [
-    complaints,
-    currentOfficerId,
-    currentOfficerDepartment,
-    currentOfficerRegion,
-  ]);
+    return complaints.filter(
+      (complaint) =>
+        String(complaint.assignedOfficerId || "") ===
+        String(currentOfficerId)
+    );
+  }, [complaints, currentOfficerId]);
 
   // ==================================================
   // NOTIFICATION MANAGEMENT
@@ -754,7 +692,7 @@ function OfficerDashboard() {
   // STATUS UPDATE
   // ==================================================
 
-  const handleStatusUpdate = (
+  const handleStatusUpdate = async (
     complaintId,
     newStatus,
     updateData = {}
@@ -777,28 +715,58 @@ function OfficerDashboard() {
       return;
     }
 
-    setComplaints((previousComplaints) =>
-      previousComplaints.map((complaint) =>
-        complaint.id === complaintId
-          ? {
-              ...complaint,
-              ...updateData,
-              status: newStatus,
-            }
-          : complaint
-      )
-    );
-
-    setSelectedComplaint((previousComplaint) =>
-      previousComplaint &&
-      previousComplaint.id === complaintId
-        ? {
-            ...previousComplaint,
-            ...updateData,
+    try {
+      const token =
+        localStorage.getItem("access_token") ||
+        sessionStorage.getItem("access_token");
+      const resolutionPhotoData =
+        typeof File !== "undefined" &&
+        updateData.resolutionPhoto instanceof File
+          ? await readResolutionPhoto(updateData.resolutionPhoto)
+          : null;
+      const response = await fetch(
+        `${API_URL}/officer/complaints/${encodeURIComponent(complaintId)}/status`,
+        {
+          method: "PATCH",
+          headers: {
+            Authorization: `Bearer ${token}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
             status: newStatus,
-          }
-        : previousComplaint
-    );
+            resolution_remarks: updateData.resolutionRemarks || null,
+            resolution_photo_data: resolutionPhotoData,
+          }),
+        }
+      );
+      const data = await response.json();
+      if (!response.ok) {
+        throw new Error(data.detail || "Unable to update complaint status.");
+      }
+
+      const nextComplaint = {
+        ...targetComplaint,
+        ...updateData,
+        status: data.status,
+      };
+      setComplaints((previousComplaints) =>
+        previousComplaints.map((complaint) =>
+          complaint.id === complaintId ? nextComplaint : complaint
+        )
+      );
+      setSelectedComplaint((previousComplaint) =>
+        previousComplaint?.id === complaintId
+          ? { ...previousComplaint, ...nextComplaint }
+          : previousComplaint
+      );
+      setComplaintLoadError("");
+    } catch (error) {
+      setComplaintLoadError(
+        error instanceof Error
+          ? error.message
+          : "Unable to update complaint status."
+      );
+    }
   };
 
   // ==================================================
@@ -896,6 +864,14 @@ function OfficerDashboard() {
       />
 
       <main className="main-content">
+        {isLoadingComplaints && (
+          <p role="status">Loading assigned complaints...</p>
+        )}
+        {complaintLoadError && (
+          <p className="complaint-error" role="alert">
+            {complaintLoadError}
+          </p>
+        )}
         {content}
       </main>
     </div>

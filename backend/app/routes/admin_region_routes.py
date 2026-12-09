@@ -16,6 +16,7 @@ from app.services.admin_region_service import (
     get_region as find_region,
     list_regions as find_regions,
     normalize_region_name,
+    normalize_location_names,
     update_region as save_region_details,
     update_region_status as save_region_status,
 )
@@ -29,6 +30,7 @@ class RegionDetails(BaseModel):
 
     region_name: str = Field(min_length=1, max_length=100)
     description: str | None = Field(default=None, max_length=500)
+    location_names: list[str] | None = Field(default=None, max_length=50)
 
     @field_validator("region_name")
     @classmethod
@@ -43,6 +45,13 @@ class RegionDetails(BaseModel):
         normalized = value.strip()
         return normalized or None
 
+    @field_validator("location_names")
+    @classmethod
+    def normalize_locations(cls, value: list[str] | None) -> list[str] | None:
+        if value is None:
+            return None
+        return normalize_location_names(value)
+
 
 class RegionStatusUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -54,6 +63,7 @@ class RegionResponse(BaseModel):
     region_id: str
     region_name: str
     description: str | None
+    location_names: list[str] = Field(default_factory=list)
     status: Literal["active", "inactive"]
     created_at: datetime
     updated_at: datetime
@@ -101,7 +111,11 @@ def create_region(
     admin: dict = Depends(get_current_admin),
 ):
     try:
-        return save_region(body.region_name, body.description)
+        return save_region(
+            body.region_name,
+            body.description,
+            body.location_names,
+        )
     except (
         InvalidRegionIdError,
         InvalidRegionNameError,
@@ -150,6 +164,7 @@ def update_region(
             region_id,
             body.region_name,
             body.description,
+            body.location_names,
         )
     except (
         InvalidRegionIdError,

@@ -89,14 +89,14 @@ class FakeCollection:
     def create_index(self, keys, **options):
         self.indexes.append((keys, options))
 
-    def find_one(self, query, projection=None):
+    def find_one(self, query, projection=None, **options):
         with self.lock:
             for document in self.documents:
                 if _matches(document, query):
                     return self._project(deepcopy(document), projection)
         return None
 
-    def find(self, query, projection=None):
+    def find(self, query, projection=None, **options):
         with self.lock:
             matches = [
                 self._project(deepcopy(document), projection)
@@ -120,7 +120,7 @@ class FakeCollection:
     def count_documents(self, query):
         return sum(1 for document in self.documents if _matches(document, query))
 
-    def update_one(self, query, update, upsert=False):
+    def update_one(self, query, update, upsert=False, **options):
         with self.lock:
             for document in self.documents:
                 if not _matches(document, query):
@@ -139,7 +139,7 @@ class FakeCollection:
                 return SimpleNamespace(matched_count=0, modified_count=1)
         return SimpleNamespace(matched_count=0, modified_count=0)
 
-    def insert_one(self, document):
+    def insert_one(self, document, **options):
         stored = deepcopy(document)
         stored["_id"] = ObjectId()
         self.documents.append(stored)
@@ -200,6 +200,8 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.original_complaints = complaint_service.complaints_collection
         self.original_departments = complaint_service.departments_collection
         self.original_officers = complaint_service.officers_collection
+        self.original_regions = complaint_service.regions_collection
+        self.original_counters = complaint_service.counters_collection
         self.original_indexes_ready = complaint_service._indexes_ready
         self.original_notifications = admin_portal_service.notifications_collection
         self.original_notification_indexes = admin_portal_service._notification_indexes_ready
@@ -287,9 +289,13 @@ class AdminComplaintAPITests(unittest.TestCase):
             ]
         )
         self.original_complaints_documents = self.complaints.documents
+        self.regions = FakeCollection()
+        self.counters = FakeCollection()
         complaint_service.complaints_collection = self.complaints
         complaint_service.departments_collection = self.departments
         complaint_service.officers_collection = self.officers
+        complaint_service.regions_collection = self.regions
+        complaint_service.counters_collection = self.counters
         complaint_service._indexes_ready = False
         admin_portal_service.notifications_collection = FakeCollection()
         admin_portal_service._notification_indexes_ready = False
@@ -300,6 +306,8 @@ class AdminComplaintAPITests(unittest.TestCase):
         complaint_service.complaints_collection = self.original_complaints
         complaint_service.departments_collection = self.original_departments
         complaint_service.officers_collection = self.original_officers
+        complaint_service.regions_collection = self.original_regions
+        complaint_service.counters_collection = self.original_counters
         complaint_service._indexes_ready = self.original_indexes_ready
         admin_portal_service.notifications_collection = self.original_notifications
         admin_portal_service._notification_indexes_ready = self.original_notification_indexes
@@ -327,7 +335,12 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(result["statuses"]["in_progress"], 1)
         self.assertEqual(result["statuses"]["resolved"], 1)
         self.assertEqual(result["departments"][0]["department"], "Public Works")
-        self.assertIn("$facet", self.complaints.aggregate_calls[0][0])
+        pipeline = self.complaints.aggregate_calls[0]
+        self.assertEqual(
+            pipeline[0],
+            {"$match": {"is_duplicate": {"$ne": True}}},
+        )
+        self.assertTrue(any("$facet" in stage for stage in pipeline))
         id_index = next(
             options
             for keys, options in self.complaints.indexes

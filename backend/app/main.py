@@ -25,6 +25,7 @@ from app.routes.citizen_complaint_routes import router as citizen_complaint_rout
 from app.routes.department_routes import router as department_router
 from app.routes.notification_routes import router as notification_router
 from app.routes.officer_setup_routes import router as officer_setup_router
+from app.routes.officer_complaint_routes import router as officer_complaint_router
 from app.ai.ai_routes import router as ai_router
 
 
@@ -61,6 +62,7 @@ app.include_router(citizen_complaint_router)
 app.include_router(department_router)
 app.include_router(notification_router)
 app.include_router(officer_setup_router)
+app.include_router(officer_complaint_router)
 app.include_router(ai_router)
 
 

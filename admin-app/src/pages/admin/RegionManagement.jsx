@@ -29,6 +29,10 @@ function normalizeText(value) {
 function validateRegion(values) {
   const errors = {};
   const name = normalizeText(values.name);
+  const locationNames = values.locationNames
+    .split(/\r?\n/)
+    .map(normalizeText)
+    .filter(Boolean);
 
   if (!name) errors.name = "Enter the region name.";
   else if (name.length > 100) errors.name = "Name must be 100 characters or fewer.";
@@ -36,6 +40,11 @@ function validateRegion(values) {
   const description = normalizeText(values.description);
   if (description.length > 500) {
     errors.description = "Description must be 500 characters or fewer.";
+  }
+  if (locationNames.length > 50) {
+    errors.locationNames = "Enter no more than 50 recognized location names.";
+  } else if (locationNames.some((locationName) => locationName.length > 100)) {
+    errors.locationNames = "Each location name must be 100 characters or fewer.";
   }
 
   return errors;
@@ -52,8 +61,12 @@ function RegionFormModal({
   const isEdit = mode === "edit";
   const [values, setValues] = useState(() =>
     isEdit
-      ? { name: region.region_name, description: region.description || "" }
-      : { name: "", description: "" }
+      ? {
+          name: region.region_name,
+          description: region.description || "",
+          locationNames: (region.location_names || []).join("\n"),
+        }
+      : { name: "", description: "", locationNames: "" }
   );
   const [touched, setTouched] = useState({});
   const [submitted, setSubmitted] = useState(false);
@@ -80,14 +93,23 @@ function RegionFormModal({
     setSubmitted(true);
 
     if (hasErrors) {
-      const firstInvalid = ["name", "description"].find((field) => errors[field]);
-      document.getElementById(`rm-field-${firstInvalid}`)?.focus();
+      const firstInvalid = ["name", "description", "locationNames"].find(
+        (field) => errors[field]
+      );
+      const fieldId = firstInvalid === "locationNames"
+        ? "rm-field-location-names"
+        : `rm-field-${firstInvalid}`;
+      document.getElementById(fieldId)?.focus();
       return;
     }
 
     await onSubmit({
       region_name: normalizeText(values.name),
       description: normalizeText(values.description) || null,
+      location_names: values.locationNames
+        .split(/\r?\n/)
+        .map(normalizeText)
+        .filter(Boolean),
     });
   }
 
@@ -175,6 +197,37 @@ function RegionFormModal({
               </p>
             )}
             <p className="rm-hint">Optional, up to 500 characters</p>
+          </div>
+          <div className="rm-field rm-field-wide">
+            <label htmlFor="rm-field-location-names">
+              Recognized location names
+            </label>
+            <textarea
+              id="rm-field-location-names"
+              className="rm-input rm-textarea"
+              rows={4}
+              value={values.locationNames}
+              onChange={handleChange("locationNames")}
+              onBlur={handleBlur("locationNames")}
+              maxLength={5200}
+              aria-invalid={showError("locationNames") ? "true" : undefined}
+              aria-describedby={
+                showError("locationNames")
+                  ? "rm-field-location-names-error"
+                  : "rm-field-location-names-hint"
+              }
+            />
+            {showError("locationNames") ? (
+              <p className="rm-error" id="rm-field-location-names-error">
+                {showError("locationNames")}
+              </p>
+            ) : (
+              <p className="rm-hint" id="rm-field-location-names-hint">
+                One alias per line. A complete phrase in the reverse-geocoded
+                complaint address is required; overlaps across regions are sent
+                for Admin review.
+              </p>
+            )}
           </div>
         </div>
 
@@ -318,7 +371,10 @@ function RegionManagement() {
       regions.filter(
         (region) =>
           region.region_id.toLowerCase().includes(query) ||
-          region.region_name.toLowerCase().includes(query)
+          region.region_name.toLowerCase().includes(query) ||
+          (region.location_names || []).some((name) =>
+            name.toLowerCase().includes(query)
+          )
       ),
     [regions, query]
   );
@@ -551,6 +607,7 @@ function RegionManagement() {
                     <tr>
                       <th scope="col">Region ID</th>
                       <th scope="col">Region name</th>
+                      <th scope="col">Recognized locations</th>
                       <th scope="col">Description</th>
                       <th scope="col">Status</th>
                       <th scope="col">Actions</th>
@@ -561,6 +618,7 @@ function RegionManagement() {
                       <tr key={region.region_id}>
                         <td className="rm-id">{region.region_id}</td>
                         <td className="rm-name">{region.region_name}</td>
+                        <td>{(region.location_names || []).join(", ") || "—"}</td>
                         <td className="rm-description">
                           {region.description || "—"}
                         </td>

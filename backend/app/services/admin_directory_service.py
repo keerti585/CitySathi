@@ -17,6 +17,12 @@ counters_collection = database["counters"]
 DEPARTMENT_ID_PATTERN = re.compile(r"^DEP\d{4,}$")
 DEPARTMENT_ID_OFFSET = 1000
 DEPARTMENT_NAME_COLLATION = Collation(locale="en", strength=2)
+SUPPORTED_AI_CATEGORIES = {
+    "pothole",
+    "garbage",
+    "streetlight",
+    "water_issue",
+}
 
 _indexes_ready = False
 _indexes_lock = threading.Lock()
@@ -31,6 +37,10 @@ class DepartmentNotFoundError(LookupError):
 
 
 class DuplicateDepartmentNameError(ValueError):
+    pass
+
+
+class DepartmentCategoryConflictError(ValueError):
     pass
 
 
@@ -167,6 +177,7 @@ def _serialize_department(department: dict) -> dict:
         "department_name": department["department_name"],
         "description": department.get("description"),
         "status": department["status"],
+        "ai_categories": department.get("ai_categories", []),
         "created_at": department["created_at"],
         "updated_at": department["updated_at"],
     }
@@ -187,6 +198,7 @@ def create_department(department_name: str, description: str | None) -> dict:
         "department_name": name,
         "department_name_key": _department_name_key(name),
         "description": description,
+        "ai_categories": [],
         "status": "active",
         "created_at": now,
         "updated_at": now,
@@ -282,3 +294,50 @@ def update_department_status(department_id: str, status: str) -> dict:
     if department is None:
         raise DepartmentNotFoundError("Department not found.")
     return _serialize_department(department)
+
+
+def update_department_ai_categories(
+    department_id: str,
+    ai_categories: list[str],
+) -> dict:
+    ensure_department_indexes()
+    normalized_id = _validate_department_id(department_id)
+    if len(ai_categories) != len(set(ai_categories)) or any(
+        category not in SUPPORTED_AI_CATEGORIES for category in ai_categories
+    ):
+        raise ValueError("AI categories contain an unsupported or duplicate value.")
+
+    department = departments_collection.find_one(
+        {"department_id": normalized_id}
+    )
+    if department is None:
+        raise DepartmentNotFoundError("Department not found.")
+
+    for category in ai_categories:
+        conflict = departments_collection.find_one(
+            {
+                "department_id": {"$ne": normalized_id},
+                "ai_categories": category,
+            },
+            {"_id": 0, "department_name": 1},
+        )
+        if conflict is not None:
+            raise DepartmentCategoryConflictError(
+                f"The {category} category is already mapped to another active department."
+            )
+
+    departments_collection.update_one(
+        {"department_id": normalized_id},
+        {
+            "$set": {
+                "ai_categories": ai_categories,
+                "updated_at": datetime.now(timezone.utc),
+            }
+        },
+    )
+    updated = departments_collection.find_one(
+        {"department_id": normalized_id}
+    )
+    if updated is None:
+        raise DepartmentNotFoundError("Department not found.")
+    return _serialize_department(updated)

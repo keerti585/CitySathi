@@ -7,6 +7,7 @@ from pymongo.errors import PyMongoError
 
 from app.routes.admin_auth_routes import get_current_admin
 from app.services.admin_directory_service import (
+    DepartmentCategoryConflictError,
     DepartmentNotFoundError,
     DuplicateDepartmentNameError,
     InvalidDepartmentIdError,
@@ -14,6 +15,7 @@ from app.services.admin_directory_service import (
     get_department as find_department,
     list_departments as find_departments,
     normalize_department_name,
+    update_department_ai_categories as save_department_ai_categories,
     update_department as save_department_details,
     update_department_status as save_department_status,
 )
@@ -48,6 +50,14 @@ class DepartmentStatusUpdate(BaseModel):
     status: Literal["active", "inactive"]
 
 
+class DepartmentAICategoriesUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ai_categories: list[
+        Literal["pothole", "garbage", "streetlight", "water_issue"]
+    ] = Field(max_length=4)
+
+
 def _database_unavailable(exc: PyMongoError):
     logger.exception("Administrator department database operation failed.")
     raise HTTPException(
@@ -63,6 +73,10 @@ def _raise_department_error(exc: Exception):
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     if isinstance(exc, DuplicateDepartmentNameError):
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    if isinstance(exc, DepartmentCategoryConflictError):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    if isinstance(exc, ValueError):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     raise exc
 
 
@@ -127,6 +141,28 @@ def update_department_status(
     try:
         return save_department_status(department_id, body.status)
     except (InvalidDepartmentIdError, DepartmentNotFoundError) as exc:
+        _raise_department_error(exc)
+    except PyMongoError as exc:
+        _database_unavailable(exc)
+
+
+@router.put("/{department_id}/categories")
+def update_department_ai_categories(
+    department_id: str,
+    body: DepartmentAICategoriesUpdate,
+    admin: dict = Depends(get_current_admin),
+):
+    try:
+        return save_department_ai_categories(
+            department_id,
+            body.ai_categories,
+        )
+    except (
+        InvalidDepartmentIdError,
+        DepartmentNotFoundError,
+        DepartmentCategoryConflictError,
+        ValueError,
+    ) as exc:
         _raise_department_error(exc)
     except PyMongoError as exc:
         _database_unavailable(exc)
