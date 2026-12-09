@@ -20,7 +20,7 @@ function AuthLayout({ mode, children }) {
             </header>
 
             <main className="auth-layout">
-                <section className="hero-section">
+                <section className="auth-hero-section">
                     <div className="hero-copy">
                         <h1>
                             {isRegister
@@ -39,7 +39,7 @@ function AuthLayout({ mode, children }) {
                         <img
                             src={heroImage}
                             alt="Green city skyline, trees and lake"
-                            className="hero-image"
+                            className="auth-hero-image"
                         />
 
                         <div className="feature-list">

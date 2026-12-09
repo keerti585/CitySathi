@@ -22,6 +22,7 @@ import LandingGate from "./components/LandingGate";
 import ProtectedRoute from "./components/ProtectedRoute";
 import OfficerAuthGate from "./components/OfficerAuthGate";
 
+
 function App() {
   return (
     <BrowserRouter>
@@ -29,9 +30,10 @@ function App() {
         {/* Portal Selection */}
         <Route path="/" element={<PortalSelection />} />
 
-        {/* Administrator */}
+        {/* Administrator Login */}
         <Route path="/admin/login" element={<AdministratorLogin />} />
 
+        {/* Protected Administrator Routes */}
         <Route path="/admin" element={<ProtectedRoute />}>
           <Route
             path="dashboard"
@@ -51,10 +53,15 @@ function App() {
           <Route path="map" element={<ComplaintMap />} />
         </Route>
 
-        {/* Officer */}
+        {/* Officer Routes */}
         <Route path="/officer/login" element={<OfficerLogin />} />
         <Route path="/officer/register" element={<OfficerRegister />} />
-        <Route path="/officer/set-password" element={<OfficerPasswordSetup />} />
+        <Route
+          path="/officer/set-password"
+          element={<OfficerPasswordSetup />}
+        />
+
+        {/* Protected Officer Dashboard */}
         <Route
           path="/officer/dashboard"
           element={

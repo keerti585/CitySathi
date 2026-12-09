@@ -1,21 +1,42 @@
-import { useState } from "react";
+﻿import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
 import "./Complaint.css";
 
-const API_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_BASE_URL ||
+  import.meta.env.VITE_API_URL ||
+  "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
 function Complaint() {
   const navigate = useNavigate();
   const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
-  const { description, location, selectedLocation, photo, photoPreview } = draft;
+
+  const {
+    description,
+    location,
+    selectedLocation,
+    photo,
+    photoPreview,
+  } = draft;
+
   const [detecting, setDetecting] = useState(false);
-  const [detection, setDetection] = useState(draft.detection || null);
   const [detectionError, setDetectionError] = useState("");
+
+  const analysisControllerRef = useRef(null);
+  const detection = draft.aiDetection;
+
+  useEffect(() => {
+    return () => {
+      analysisControllerRef.current?.abort();
+      analysisControllerRef.current = null;
+    };
+  }, []);
 
   function handleLocationSelect(locationData) {
     updateDraft({
@@ -32,41 +53,69 @@ function Complaint() {
   }
 
   async function detectIssue(selectedPhoto) {
+    analysisControllerRef.current?.abort();
+
+    const controller = new AbortController();
+    analysisControllerRef.current = controller;
+
     setDetecting(true);
-    setDetection(null);
     setDetectionError("");
-    updateDraft({ detection: null });
+    updateDraft({ aiDetection: null });
 
     try {
       const formData = new FormData();
       formData.append("file", selectedPhoto);
+
       const response = await fetch(`${API_URL}/api/ai/detect`, {
         method: "POST",
         body: formData,
+        signal: controller.signal,
       });
-      const result = await response.json();
+
+      let result;
+
+      try {
+        result = await response.json();
+      } catch (error) {
+        if (error instanceof SyntaxError) {
+          throw new Error("The AI service returned an invalid response.", {
+            cause: error,
+          });
+        }
+
+        throw error;
+      }
 
       if (!response.ok) {
-        throw new Error(result.detail || "AI detection failed.");
-      }
-      if (!result.success) {
-        throw new Error(result.message || "No civic issue detected.");
+        throw new Error(result?.detail || "AI detection failed.");
       }
 
-      setDetection(result);
-      updateDraft({ detection: result });
+      if (!result?.success) {
+        throw new Error(result?.message || "No civic issue detected.");
+      }
+
+      updateDraft({ aiDetection: result });
     } catch (error) {
+      if (controller.signal.aborted) return;
+
       console.error("AI detection error:", error);
+
       setDetectionError(
-        error.message || "Unable to connect to the AI detection service."
+        error instanceof Error
+          ? error.message
+          : "Unable to connect to the AI detection service."
       );
     } finally {
-      setDetecting(false);
+      if (analysisControllerRef.current === controller) {
+        analysisControllerRef.current = null;
+        setDetecting(false);
+      }
     }
   }
 
   function handlePhotoChange(event) {
     const selectedPhoto = event.target.files?.[0];
+
     if (!selectedPhoto) return;
 
     if (!ALLOWED_IMAGE_TYPES.includes(selectedPhoto.type)) {
@@ -74,6 +123,7 @@ function Complaint() {
       event.target.value = "";
       return;
     }
+
     if (selectedPhoto.size > MAX_IMAGE_SIZE) {
       alert("Please select an image smaller than 5 MB.");
       event.target.value = "";
@@ -81,15 +131,22 @@ function Complaint() {
     }
 
     setDraftPhoto(selectedPhoto);
+    updateDraft({ aiDetection: null });
+
     void detectIssue(selectedPhoto);
+
     event.target.value = "";
   }
 
   function handleRemovePhoto() {
-    setDraftPhoto(null);
-    setDetection(null);
+    analysisControllerRef.current?.abort();
+    analysisControllerRef.current = null;
+
+    setDetecting(false);
     setDetectionError("");
-    updateDraft({ detection: null });
+
+    setDraftPhoto(null);
+    updateDraft({ aiDetection: null });
   }
 
   function handleContinue(event) {
@@ -99,16 +156,19 @@ function Complaint() {
       alert("Please upload or capture a photo of the issue.");
       return;
     }
+
     if (detecting) {
       alert("Please wait until AI detection is complete.");
       return;
     }
+
     if (!detection) {
       alert(
         "Please upload an image with a supported civic issue before continuing."
       );
       return;
     }
+
     if (!location.trim()) {
       alert("Please select or enter the complaint location.");
       return;
@@ -128,7 +188,9 @@ function Complaint() {
           >
             ← Back to Dashboard
           </button>
+
           <h1>Report a Civic Issue</h1>
+
           <p className="form-subtitle">
             Upload a photo of the issue. Our AI system will automatically
             identify the civic problem.
@@ -141,18 +203,22 @@ function Complaint() {
               <h2>Select Issue Location</h2>
               <span className="required-label">Required</span>
             </div>
+
             <p className="section-description">
               Use GPS, search for an address or select the exact location on
               the map.
             </p>
+
             <div className="location-picker-container">
               <LocationPicker
                 onLocationSelect={handleLocationSelect}
                 initialLocation={selectedLocation}
               />
             </div>
+
             <div className="address-field">
               <label htmlFor="locationDetails">Location Details</label>
+
               <input
                 id="locationDetails"
                 type="text"
@@ -162,6 +228,7 @@ function Complaint() {
                 autoComplete="street-address"
                 required
               />
+
               <p className="location-input-hint">
                 Verify the selected address. Edit it if it does not match the
                 actual issue location.
@@ -174,21 +241,26 @@ function Complaint() {
               <h2>Upload Issue Photo</h2>
               <span className="required-label">Required</span>
             </div>
+
             <p className="section-description">
               Upload an existing image or capture a new photo of the civic
               issue.
             </p>
+
             <div className="photo-upload-box">
               <h3 className="photo-box-title">Add Issue Photo</h3>
+
               <p className="photo-box-subtitle">
                 Our AI model will automatically detect the issue.
               </p>
+
               <div className="photo-options">
                 <label htmlFor="uploadPhoto" className="photo-option">
                   <div className="photo-icon">📁</div>
                   <span className="photo-option-title">Upload Image</span>
                   <small>Choose from your device</small>
                 </label>
+
                 <input
                   id="uploadPhoto"
                   type="file"
@@ -196,11 +268,13 @@ function Complaint() {
                   hidden
                   onChange={handlePhotoChange}
                 />
+
                 <label htmlFor="capturePhoto" className="photo-option">
                   <div className="photo-icon">📷</div>
                   <span className="photo-option-title">Capture Photo</span>
                   <small>Take a new picture</small>
                 </label>
+
                 <input
                   id="capturePhoto"
                   type="file"
@@ -216,12 +290,13 @@ function Complaint() {
                   {photoPreview && (
                     <img src={photoPreview} alt="Selected complaint" />
                   )}
+
                   <p>Selected: {photo.name}</p>
+
                   <button
                     type="button"
                     className="remove-photo-btn"
                     onClick={handleRemovePhoto}
-                    disabled={detecting}
                   >
                     Remove Photo
                   </button>
@@ -237,26 +312,33 @@ function Complaint() {
                   <p>AI is analysing your image. Please wait...</p>
                 </div>
               )}
+
               {detection && (
                 <div className="ai-detection-result">
                   <h3>AI Detection Successful</h3>
+
                   <p>
                     <strong>Detected Issue:</strong>{" "}
                     {detection.detected_issue}
                   </p>
+
                   <p>
-                    <strong>Complaint Category:</strong> {detection.category}
+                    <strong>Complaint Category:</strong>{" "}
+                    {detection.category}
                   </p>
+
                   <p>
                     <strong>Confidence:</strong>{" "}
                     {(detection.confidence * 100).toFixed(2)}%
                   </p>
+
                   <p>
                     Please verify the detected issue before submitting your
                     complaint.
                   </p>
                 </div>
               )}
+
               {detectionError && (
                 <div className="ai-detection-error" role="alert">
                   <p>{detectionError}</p>
@@ -271,6 +353,7 @@ function Complaint() {
               <h2>Describe the Problem</h2>
               <span className="optional-label">(Optional)</span>
             </div>
+
             <textarea
               id="description"
               value={description}

@@ -6,28 +6,33 @@ from fastapi.encoders import jsonable_encoder
 
 from app.db.mongodb import check_database_connection
 
-# Common authentication and OTP
+# Common authentication and OTP routes
 from app.routes.otp_routes import router as otp_router
-from app.routes.auth_routes import router as auth_router
-from app.routes.auth_routes import users_router
-
-# Administrator routes
-from app.routes.admin_auth_routes import router as admin_auth_router
-from app.routes.admin_department_routes import router as admin_department_router
-from app.routes.admin_region_routes import router as admin_region_router
-from app.routes.admin_officer_routes import router as admin_officer_router
-from app.routes.officer_setup_routes import router as officer_setup_router
-
-# Officer routes
-from app.routes.officer_routes import router as officer_router
-from app.services.image_storage import ImageStorageUnavailable
+from app.routes.auth_routes import (
+    router as auth_router,
+    users_router,
+)
 
 # Citizen routes
 from app.routes.complaint_routes import router as complaint_router
 from app.routes.notification_routes import router as notification_router
-from app.routes.department_routes import router as department_router
 
+# Administrator routes
+from app.routes.admin_auth_routes import router as admin_auth_router
+from app.routes.admin_department_routes import router as admin_department_router
+from app.routes.admin_officer_routes import router as admin_officer_router
+from app.routes.admin_region_routes import router as admin_region_router
+
+# Officer routes
+from app.routes.officer_setup_routes import router as officer_setup_router
+from app.routes.officer_routes import router as officer_router
+from app.services.image_storage import ImageStorageUnavailable
+
+# Shared department and AI routes
+from app.routes.department_routes import router as department_router
 from app.ai.ai_routes import router as ai_router
+
+
 # Create the application
 app = FastAPI(title="CitySathi API")
 
@@ -61,22 +66,27 @@ app.include_router(admin_auth_router)
 app.include_router(admin_department_router)
 app.include_router(admin_region_router)
 app.include_router(admin_officer_router)
-app.include_router(officer_setup_router)
 
 # Officer routes
+app.include_router(officer_setup_router)
 app.include_router(officer_router)
 
 # Shared department and AI routes
 app.include_router(department_router)
 app.include_router(ai_router)
 
+
 # Handle request validation errors
 @app.exception_handler(RequestValidationError)
-async def validation_error_handler(_request: Request, exc: RequestValidationError):
+async def validation_error_handler(
+    _request: Request,
+    exc: RequestValidationError,
+):
     errors = [
         {key: value for key, value in error.items() if key != "input"}
         for error in exc.errors()
     ]
+
     return JSONResponse(
         status_code=422,
         content={"detail": jsonable_encoder(errors)},

@@ -2,7 +2,10 @@
 import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { endAdminSession, markAdminSessionStarted } from "../data/settingsStore";
+import {
+  endAdminSession,
+  markAdminSessionStarted,
+} from "../data/settingsStore";
 import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
@@ -114,7 +117,7 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
       storage.removeItem("adminTokenType");
     }
 
-    // End the existing administrator session.
+    // Clear both administrator and authority sessions.
     clearAuthoritySession();
     endAdminSession();
 
@@ -173,8 +176,9 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
               <button
                 key={item.key}
                 type="button"
-                className={`ad-nav-item ${isActive ? "ad-nav-active" : ""
-                  }`}
+                className={`ad-nav-item ${
+                  isActive ? "ad-nav-active" : ""
+                }`}
                 onClick={() => handleNavClick(item)}
                 aria-current={isActive ? "page" : undefined}
                 title={
@@ -185,6 +189,7 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
               >
                 <Icon size={17} />
                 <span className="ad-nav-label">{item.label}</span>
+
                 {!item.path && (
                   <span className="ad-soon">Soon</span>
                 )}

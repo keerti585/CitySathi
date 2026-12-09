@@ -21,6 +21,7 @@ const ADMIN_TOKEN_TYPE_KEY = "adminTokenType";
 
 function AdministratorLogin() {
   const navigate = useNavigate();
+
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -47,10 +48,18 @@ function AdministratorLogin() {
         email: email.trim(),
         password,
       });
-      window.localStorage.setItem(ADMIN_ACCESS_TOKEN_KEY, access_token);
-      window.localStorage.setItem(ADMIN_TOKEN_TYPE_KEY, token_type);
 
-      navigate("/admin/dashboard");
+      window.localStorage.setItem(
+        ADMIN_ACCESS_TOKEN_KEY,
+        access_token
+      );
+
+      window.localStorage.setItem(
+        ADMIN_TOKEN_TYPE_KEY,
+        token_type
+      );
+
+      navigate("/admin/dashboard", { replace: true });
     } catch (loginError) {
       setError(
         loginError instanceof Error
@@ -64,7 +73,6 @@ function AdministratorLogin() {
 
   return (
     <div className="admin-login-page">
-      {/* LOGO: top-left corner */}
       <header className="admin-login-brand-header">
         <a href="/" className="admin-login-brand">
           <img
@@ -76,7 +84,6 @@ function AdministratorLogin() {
       </header>
 
       <main className="admin-login-layout">
-        {/* LEFT: BRANDING AND CITY ILLUSTRATION */}
         <section className="admin-login-hero">
           <div className="admin-login-hero-copy">
             <h1>
@@ -137,7 +144,6 @@ function AdministratorLogin() {
           </div>
         </section>
 
-        {/* RIGHT: ADMINISTRATOR LOGIN */}
         <section className="admin-login-card">
           <div className="admin-login-card-icon">
             <ShieldCheck strokeWidth={1.6} aria-hidden="true" />
@@ -152,12 +158,14 @@ function AdministratorLogin() {
           <form className="admin-login-form" onSubmit={handleLogin}>
             <div className="admin-login-field">
               <label htmlFor="admin-email">Email Address</label>
+
               <div className="admin-login-input-wrap">
                 <Mail
                   className="admin-login-input-icon"
                   size={21}
                   aria-hidden="true"
                 />
+
                 <input
                   id="admin-email"
                   type="email"
@@ -173,12 +181,14 @@ function AdministratorLogin() {
 
             <div className="admin-login-field">
               <label htmlFor="admin-password">Password</label>
+
               <div className="admin-login-input-wrap">
                 <LockKeyhole
                   className="admin-login-input-icon"
                   size={21}
                   aria-hidden="true"
                 />
+
                 <input
                   id="admin-password"
                   type={showPassword ? "text" : "password"}
@@ -221,6 +231,7 @@ function AdministratorLogin() {
             <div className="admin-login-notice-icon">
               <ShieldCheck aria-hidden="true" />
             </div>
+
             <div>
               <h3>Authorized Administrator Only</h3>
               <p>Secure access to the CivicConnect administration portal.</p>

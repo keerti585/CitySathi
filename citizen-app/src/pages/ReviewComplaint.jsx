@@ -19,6 +19,7 @@ function ReviewComplaint() {
   }
 
   const selectedLocation = draft.selectedLocation;
+  const aiDetection = draft.aiDetection;
   const hasCoordinates =
     selectedLocation?.latitude !== null &&
     selectedLocation?.latitude !== undefined &&
@@ -33,6 +34,11 @@ function ReviewComplaint() {
 
   async function confirmAndSubmit() {
     if (submittingRef.current) return;
+
+    if (!aiDetection) {
+      setError("AI analysis is missing. Return to the form and analyze the image before submitting.");
+      return;
+    }
 
     if (!draft.location?.trim()) {
       setError("Please return to the form and enter the complaint address.");
@@ -60,6 +66,9 @@ function ReviewComplaint() {
     formData.append("description", (draft.description || "").trim());
     formData.append("address", draft.location.trim());
     formData.append("image", draft.photo);
+    formData.append("category", aiDetection.category);
+    formData.append("detected_issue", aiDetection.detected_issue);
+    formData.append("confidence", String(aiDetection.confidence));
 
     const latitude = selectedLocation?.latitude;
     const longitude = selectedLocation?.longitude;
@@ -148,8 +157,10 @@ function ReviewComplaint() {
               <div>
                 <dt>Issue category</dt>
                 <dd>
-                  Not provided
-                  <small>The current complaint form does not collect a category.</small>
+                  {aiDetection?.category || "Not available"}
+                  {aiDetection?.detected_issue && (
+                    <small>AI detected: {aiDetection.detected_issue}</small>
+                  )}
                 </dd>
               </div>
               <div>
@@ -194,25 +205,27 @@ function ReviewComplaint() {
 
         <section className="review-ai-section" aria-labelledby="review-ai-title">
           <h2 id="review-ai-title">AI analysis</h2>
-          <p>
-            AI analysis is not available yet. No predictions have been generated.
-          </p>
+          {aiDetection ? (
+            <p>Review the image analysis before confirming your complaint.</p>
+          ) : (
+            <p>AI analysis is unavailable. Return to the form and analyze an image before submitting.</p>
+          )}
           <dl className="review-ai-fields">
             <div>
               <dt>AI-detected category</dt>
-              <dd>Not available yet</dd>
+              <dd>{aiDetection?.category || "Not available"}</dd>
             </div>
             <div>
-              <dt>Suggested description</dt>
-              <dd>Not available yet</dd>
+              <dt>Detected issue</dt>
+              <dd>{aiDetection?.detected_issue || "Not available"}</dd>
             </div>
             <div>
-              <dt>Urgency</dt>
-              <dd>Not available yet</dd>
-            </div>
-            <div>
-              <dt>Recommended department</dt>
-              <dd>Not available yet</dd>
+              <dt>Confidence</dt>
+              <dd>
+                {Number.isFinite(aiDetection?.confidence)
+                  ? `${(aiDetection.confidence * 100).toFixed(2)}%`
+                  : "Not available"}
+              </dd>
             </div>
           </dl>
         </section>

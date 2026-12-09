@@ -1,9 +1,13 @@
-import "../pages/admin/AdministratorDashboard.css";
+﻿import "../pages/admin/AdministratorDashboard.css";
 import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Menu } from "lucide-react";
 import { useActivity } from "../data/complaintStore";
-import { ADMIN_ROLE, endAdminSession, useSettings } from "../data/settingsStore";
+import {
+  ADMIN_ROLE,
+  endAdminSession,
+  useSettings,
+} from "../data/settingsStore";
 import { clearAuthoritySession } from "../services/auth";
 
 function AdminHeader({
@@ -17,53 +21,69 @@ function AdminHeader({
   const navigate = useNavigate();
   const settings = useSettings();
   const activity = useActivity();
+
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+
   const notifRef = useRef(null);
   const profileRef = useRef(null);
 
   useEffect(() => {
     function handleClickOutside(event) {
-      if (notifRef.current && !notifRef.current.contains(event.target)) setNotifOpen(false);
-      if (profileRef.current && !profileRef.current.contains(event.target)) setProfileOpen(false);
+      if (notifRef.current && !notifRef.current.contains(event.target)) {
+        setNotifOpen(false);
+      }
+
+      if (profileRef.current && !profileRef.current.contains(event.target)) {
+        setProfileOpen(false);
+      }
     }
+
     function handleKey(event) {
       if (event.key === "Escape") {
         setNotifOpen(false);
         setProfileOpen(false);
       }
     }
+
     document.addEventListener("mousedown", handleClickOutside);
     document.addEventListener("keydown", handleKey);
+
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleKey);
     };
   }, []);
 
-  /* Bell content follows the notification preferences saved in Settings. */
-  const { highPriorityAlerts, assignmentUpdates, statusUpdates } = settings.notifications;
+  /* Bell content follows notification preferences saved in Settings. */
+  const {
+    highPriorityAlerts,
+    assignmentUpdates,
+    statusUpdates,
+  } = settings.notifications;
+
   const alerts = highPriorityAlerts ? urgentAlerts : [];
+
   const updates = activity
-    .filter((item) => (item.kind === "assignment" ? assignmentUpdates : statusUpdates))
+    .filter((item) =>
+      item.kind === "assignment" ? assignmentUpdates : statusUpdates
+    )
     .slice(0, 5);
+
   const adminName = settings.profile.name;
   const initial = (adminName.trim().charAt(0) || "A").toUpperCase();
 
   function handleLogout() {
     setProfileOpen(false);
 
-    // Clear administrator authentication credentials
     for (const storage of [window.localStorage, window.sessionStorage]) {
       storage.removeItem("adminAccessToken");
       storage.removeItem("adminTokenType");
     }
 
-    // End the existing administrator session
     clearAuthoritySession();
     endAdminSession();
 
-    // Redirect to administrator login
     navigate("/admin/login", { replace: true });
   }
 
@@ -82,6 +102,7 @@ function AdminHeader({
             <Menu size={20} />
           </button>
         )}
+
         <div>
           <h1 className="ad-welcome">{title}</h1>
           <p className="ad-subtitle">{subtitle}</p>
@@ -97,13 +118,24 @@ function AdminHeader({
               setNotifOpen((open) => !open);
               setProfileOpen(false);
             }}
-            aria-label={`Notifications, ${alerts.length} urgent${updates.length ? `, ${updates.length} recent updates` : ""}`}
+            aria-label={
+              "Notifications, " +
+              alerts.length +
+              " urgent" +
+              (updates.length
+                ? ", " + updates.length + " recent updates"
+                : "")
+            }
             aria-expanded={notifOpen}
             aria-haspopup="true"
           >
             <Bell size={18} />
-            {alerts.length + updates.length > 0 && <span className="ad-bell-dot" />}
+
+            {alerts.length + updates.length > 0 && (
+              <span className="ad-bell-dot" />
+            )}
           </button>
+
           {notifOpen && (
             <div className="ad-dropdown ad-notif-menu" role="menu">
               {highPriorityAlerts && (
@@ -111,6 +143,7 @@ function AdminHeader({
                   <div className="ad-dropdown-title">
                     Urgent complaints
                   </div>
+
                   {alerts.slice(0, 4).map((item) => (
                     <button
                       key={item.id}
@@ -123,35 +156,51 @@ function AdminHeader({
                       }}
                     >
                       <strong>{item.id}</strong>
+
                       <span>
                         {item.type} · {item.location}
                       </span>
                     </button>
                   ))}
+
                   <div className="ad-dropdown-footer">
                     {alerts.length} high-priority pending complaints
                   </div>
                 </>
               )}
+
               {(assignmentUpdates || statusUpdates) && (
                 <>
-                  <div className="ad-dropdown-title">Recent updates (this session)</div>
+                  <div className="ad-dropdown-title">
+                    Recent updates (this session)
+                  </div>
+
                   {updates.length === 0 ? (
-                    <div className="ad-dropdown-footer">No assignment or status changes yet.</div>
+                    <div className="ad-dropdown-footer">
+                      No assignment or status changes yet.
+                    </div>
                   ) : (
                     updates.map((item) => (
-                      <div key={item.id} className="ad-dropdown-item" role="menuitem" tabIndex={-1}>
+                      <div
+                        key={item.id}
+                        className="ad-dropdown-item"
+                        role="menuitem"
+                        tabIndex={-1}
+                      >
                         <span>{item.text}</span>
                       </div>
                     ))
                   )}
                 </>
               )}
-              {!highPriorityAlerts && !assignmentUpdates && !statusUpdates && (
-                <div className="ad-dropdown-footer">
-                  All notifications are turned off. Change this in Settings.
-                </div>
-              )}
+
+              {!highPriorityAlerts &&
+                !assignmentUpdates &&
+                !statusUpdates && (
+                  <div className="ad-dropdown-footer">
+                    All notifications are turned off. Change this in Settings.
+                  </div>
+                )}
             </div>
           )}
         </div>
@@ -171,12 +220,15 @@ function AdminHeader({
             <span className="ad-avatar" aria-hidden="true">
               {initial}
             </span>
+
             <span className="ad-profile-text">
               <strong>{adminName}</strong>
               <small>{ADMIN_ROLE}</small>
             </span>
+
             <ChevronDown size={14} />
           </button>
+
           {profileOpen && (
             <div className="ad-dropdown ad-profile-menu" role="menu">
               <button
@@ -191,6 +243,7 @@ function AdminHeader({
                 <strong>Profile settings</strong>
                 <span>Profile, notifications and preferences</span>
               </button>
+
               <button
                 type="button"
                 role="menuitem"

@@ -1,4 +1,4 @@
-
+@'
 fastapi
 uvicorn[standard]
 pymongo
@@ -13,3 +13,5 @@ python-multipart
 ultralytics
 torch
 torchvision
+Pillow
+'@ | Set-Content backend/requirements.txt
