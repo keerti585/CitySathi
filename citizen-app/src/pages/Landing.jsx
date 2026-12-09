@@ -16,7 +16,7 @@ import {
     UserRound,
     X,
 } from "lucide-react";
-import cityscape from "../assets/citysathi-cityscape.jpg";
+import cityscape from "../assets/citysathi-cityscape.jpeg";
 import citySathiLogo from "../assets/civicconnect-logo.jpeg";
 import "./Landing.css";
 
@@ -118,7 +118,11 @@ function Landing() {
                     role="group"
                     aria-label="Sustainable city illustration and citizen features"
                 >
-                    <img className="landing-city-image" src={cityscape} alt="" />
+                    <img
+                        className="landing-city-image"
+                        src={cityscape}
+                        alt="Green city with buildings, streetlights, a road, and the Smart City – Greener Tomorrow board"
+                    />
                     <article className="landing-art-card landing-art-card--progress">
                         <MapPin aria-hidden="true" />
                         <span>Track<br />Progress</span>
@@ -182,7 +186,7 @@ function Landing() {
                     <p className="landing-eyebrow">
                         <span>Smart City <i>•</i> Smart Solutions</span>
                         <span className="eyebrow-rule" aria-hidden="true" />
-                        <span className="eyebrow-rays" aria-hidden="true">╱ ╱ ╱</span>
+                        <span className="eyebrow-rays" aria-hidden="true"></span>
                     </p>
 
                     <h1>
@@ -190,10 +194,12 @@ function Landing() {
                         <span>Our <em>Responsibility</em></span>
                     </h1>
 
-                    <p className="landing-description">
-                        Join CitySathi and be a part of a cleaner,
-                        <br className="desktop-break" /> greener and safer city.
-                    </p>
+                    <p className="landing-description"><br/>
+    Join CitySathi and be a part of a cleaner,
+    <br className="desktop-break" /> greener and safer city.
+
+    <br className="desktop-break" /> <br/>Together, let's make our city a better place for everyone.
+</p>
 
                     <Link className="landing-cta" to="/register">
                         <span>Join CitySathi</span>
@@ -287,8 +293,8 @@ function Landing() {
                     <h2>Together for a smarter tomorrow.</h2>
                 </div>
                 <div className="landing-contact-details">
-                    <p><span>Email</span><strong>Official support email to be added</strong></p>
-                    <p><span>Phone</span><strong>Official contact number to be added</strong></p>
+                    <p><span>Email</span><strong>sudha@gmail.com</strong></p>
+                    <p><span>Phone</span><strong>+91 9036523437</strong></p>
                 </div>
                 <Link to="/register" className="landing-footer-link">
                     Join CitySathi <ArrowRight size={20} />
