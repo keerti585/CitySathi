@@ -1,120 +1,152 @@
-import { useRef, useState } from "react";
-import { Navigate, useNavigate } from "react-router-dom";
+import { useState } from "react";
+import { useNavigate } from "react-router-dom";
 import { useComplaintDraft } from "../components/complaintDraftContext";
 import "./ReviewComplaint.css";
 
-const API_BASE_URL = "http://127.0.0.1:8000";
+const API_URL = (
+  import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
+).replace(/\/+$/, "");
+
+const CATEGORY_LABELS = {
+  pothole: "Pothole",
+  garbage: "Garbage",
+  water_issue: "Water Issue",
+  water_leakage: "Water Issue",
+  streetlight: "Broken / Damaged Streetlight",
+  streetlight_fault: "Broken / Damaged Streetlight",
+};
+const SUPPORTED_CATEGORIES = new Set(Object.keys(CATEGORY_LABELS));
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 function ReviewComplaint() {
   const navigate = useNavigate();
-  const { draft } = useComplaintDraft();
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [error, setError] = useState("");
-  const submittingRef = useRef(false);
 
-  const prediction = draft?.aiPrediction;
+  const { draft, clearDraft } = useComplaintDraft();
+
+  const {
+    description,
+    location,
+    selectedLocation,
+    photo,
+    photoPreview,
+  } = draft;
+
+  const aiDetection = draft.aiDetection;
+
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+
   const category =
-    prediction?.success === true && typeof prediction.category === "string"
-      ? prediction.category.trim()
+    typeof aiDetection?.category === "string"
+      ? aiDetection.category.trim()
       : "";
+
   const detectedIssue =
-    prediction?.success === true && typeof prediction.detected_issue === "string"
-      ? prediction.detected_issue.trim()
+    typeof aiDetection?.detected_issue === "string"
+      ? aiDetection.detected_issue.trim()
       : "";
+
   const confidence =
-    prediction?.success === true &&
-    typeof prediction.confidence === "number" &&
-    Number.isFinite(prediction.confidence) &&
-    prediction.confidence >= 0 &&
-    prediction.confidence <= 1
-      ? prediction.confidence
+    typeof aiDetection?.confidence === "number"
+      ? aiDetection.confidence
       : null;
-  const hasPrediction = Boolean(category && detectedIssue && confidence !== null);
-  const analysisMessage =
-    typeof prediction?.message === "string" && prediction.message.trim()
-      ? prediction.message
-      : "Prediction completed successfully.";
 
-  if (!draft?.photo) {
-    return <Navigate to="/complaint" replace />;
-  }
+  const hasPrediction =
+    aiDetection?.success === true &&
+    SUPPORTED_CATEGORIES.has(category.toLowerCase()) &&
+    category.length > 0 &&
+    detectedIssue.length > 0 &&
+    confidence !== null &&
+    Number.isFinite(confidence) &&
+    confidence >= 0 &&
+    confidence <= 1;
 
-  const selectedLocation = draft.selectedLocation;
-  const hasCoordinates =
-    selectedLocation?.latitude !== null &&
-    selectedLocation?.latitude !== undefined &&
-    selectedLocation?.longitude !== null &&
-    selectedLocation?.longitude !== undefined &&
-    Number.isFinite(Number(selectedLocation.latitude)) &&
-    Number.isFinite(Number(selectedLocation.longitude));
+  const displayCategory =
+    CATEGORY_LABELS[category.toLowerCase()] || category;
 
-  function editDetails() {
+  // Extract coordinates from the selected location.
+  const latitude =
+    selectedLocation?.latitude ?? selectedLocation?.lat ?? null;
+
+  const longitude =
+    selectedLocation?.longitude ?? selectedLocation?.lng ?? null;
+
+  // Return to the complaint form for editing.
+  function handleEdit() {
     navigate("/complaint");
   }
 
-  async function confirmAndSubmit() {
-    if (submittingRef.current) return;
+  // Submit the complaint to the backend.
+  async function handleConfirmComplaint() {
+    setErrorMessage("");
 
-    if (!draft.location?.trim()) {
-      setError("Please return to the form and enter the complaint address.");
+    if (!photo) {
+      setErrorMessage("Please upload a complaint photo.");
       return;
     }
 
     if (
-      !ALLOWED_IMAGE_TYPES.includes(draft.photo.type) ||
-      draft.photo.size > MAX_IMAGE_SIZE
+      !ALLOWED_IMAGE_TYPES.includes(photo.type) ||
+      photo.size > MAX_IMAGE_SIZE
     ) {
-      setError("The selected image is invalid. Please edit the details and choose another image.");
+      setErrorMessage(
+        "The selected image is invalid. Please return to the form and choose a JPG, PNG or WEBP image under 5 MB."
+      );
       return;
     }
+
+    if (!hasPrediction) {
+      setErrorMessage(
+        "AI detection is missing or invalid. Please upload the photo again."
+      );
+      return;
+    }
+
+    if (!location || !location.trim()) {
+      setErrorMessage("Please select or enter the complaint location.");
+      return;
+    }
+
+    if (submitting) return;
 
     const token =
       localStorage.getItem("access_token") ||
       localStorage.getItem("token");
 
     if (!token) {
-      setError("Your session has expired. Sign in again before submitting.");
+      setErrorMessage("Your session has expired. Please log in again.");
       return;
     }
 
-    const formData = new FormData();
-    formData.append("description", (draft.description || "").trim());
-    formData.append("address", draft.location.trim());
-    formData.append("image", draft.photo);
-    if (hasPrediction) {
+    setSubmitting(true);
+
+    try {
+      const formData = new FormData();
+
+      // Complaint information
+      formData.append("description", description || "");
+      formData.append("address", location.trim());
+
+      // AI detection information
       formData.append("category", category);
       formData.append("detected_issue", detectedIssue);
       formData.append("confidence", String(confidence));
-      formData.append("ai_analysis", JSON.stringify(prediction));
-    }
+      formData.append("ai_analysis", JSON.stringify(aiDetection));
 
-    const latitude = selectedLocation?.latitude;
-    const longitude = selectedLocation?.longitude;
+      // Actual uploaded image
+      formData.append("image", photo);
 
-    if (
-      latitude !== null &&
-      latitude !== undefined &&
-      Number.isFinite(Number(latitude))
-    ) {
-      formData.append("latitude", String(latitude));
-    }
+      // GPS coordinates, when available
+      if (latitude !== null && latitude !== undefined) {
+        formData.append("latitude", String(latitude));
+      }
 
-    if (
-      longitude !== null &&
-      longitude !== undefined &&
-      Number.isFinite(Number(longitude))
-    ) {
-      formData.append("longitude", String(longitude));
-    }
+      if (longitude !== null && longitude !== undefined) {
+        formData.append("longitude", String(longitude));
+      }
 
-    submittingRef.current = true;
-    setIsSubmitting(true);
-    setError("");
-
-    try {
-      const response = await fetch(`${API_BASE_URL}/api/complaints/`, {
+      const response = await fetch(`${API_URL}/api/complaints/`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -122,171 +154,215 @@ function ReviewComplaint() {
         body: formData,
       });
 
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.detail || "Unable to submit complaint.");
+      let result;
+
+      try {
+        result = await response.json();
+      } catch {
+        throw new Error("The server returned an invalid response.");
       }
 
-      alert(
-        result.notification_saved === false
-          ? "Complaint submitted successfully, but its in-app notification could not be saved."
-          : "Complaint submitted successfully!"
-      );
-      navigate("/my-reports");
-    } catch (submitError) {
-      setError(
-        submitError.message === "Failed to fetch"
-          ? "Unable to connect to the server. Your details are still here; please try again."
-          : submitError.message || "Unable to submit complaint. Your details are still here."
+      if (!response.ok) {
+        throw new Error(
+          result?.detail ||
+            result?.message ||
+            "Unable to submit your complaint."
+        );
+      }
+
+      // Clear the complaint draft after successful submission.
+      if (typeof clearDraft === "function") {
+        clearDraft();
+      }
+
+      // Navigate to the citizen's submitted complaints.
+      navigate("/my-reports", {
+        replace: true,
+        state: {
+          successMessage:
+            result?.message || "Your complaint was submitted successfully.",
+          complaint: result,
+        },
+      });
+    } catch (error) {
+      console.error("Complaint submission error:", error);
+
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Something went wrong while submitting your complaint."
       );
     } finally {
-      submittingRef.current = false;
-      setIsSubmitting(false);
+      setSubmitting(false);
     }
   }
 
-  return (
-    <div className="complaint-page">
-      <main className="complaint-review-card">
-        <header className="complaint-review-header">
+  // Prevent accessing the review page without a photo or AI result.
+  if (!photo || !hasPrediction) {
+    return (
+      <div className="review-page">
+        <div className="review-card">
+          <h2>Complaint Details Unavailable</h2>
+
+          <p>
+            Please upload a complaint photo and complete AI detection
+            before reviewing your complaint.
+          </p>
+
           <button
             type="button"
-            className="review-back-btn"
-            onClick={editDetails}
-            disabled={isSubmitting}
+            className="edit-btn"
+            onClick={() => navigate("/complaint")}
           >
-            ← Edit details
+            Go Back to Complaint
           </button>
-          <h1>Review &amp; Confirm</h1>
-          <p>Check your complaint details before submitting.</p>
-        </header>
+        </div>
+      </div>
+    );
+  }
 
-        <section className="review-summary" aria-labelledby="review-details-title">
-          <div className="review-section-heading">
-            <h2 id="review-details-title">Complaint details</h2>
-            <p>Please confirm the information is accurate.</p>
-          </div>
+  return (
+    <div className="review-page">
+      <div className="review-card">
 
-          <div className="review-content-grid">
-            <div className="review-photo">
-              {draft.photoPreview ? (
-                <img src={draft.photoPreview} alt="Selected complaint" />
-              ) : (
-                <p>Photo preview is unavailable.</p>
-              )}
-              <p>{draft.photo.name}</p>
-            </div>
+        {/* Page Header */}
+        <div className="review-header">
+          <button
+            type="button"
+            className="back-btn"
+            onClick={handleEdit}
+            disabled={submitting}
+          >
+            ← Back
+          </button>
 
-            <dl className="review-fields">
-              <div>
-                <dt>Issue category</dt>
-                <dd>
-                  {category || "Not provided"}
-                  <small>
-                    {hasPrediction
-                      ? "Category predicted from the uploaded image."
-                      : "No valid AI category is available for this image."}
-                  </small>
-                </dd>
-              </div>
-              <div>
-                <dt>Description</dt>
-                <dd>{draft.description?.trim() || "No description provided."}</dd>
-              </div>
-              <div>
-                <dt>Location / address</dt>
-                <dd>{draft.location}</dd>
-              </div>
-              {hasCoordinates && (
-                <div>
-                  <dt>
-                    {selectedLocation.source === "gps"
-                      ? "GPS coordinates"
-                      : "Coordinates"}
-                  </dt>
-                  <dd>
-                    Latitude: {Number(selectedLocation.latitude).toFixed(6)}
-                    <br />
-                    Longitude: {Number(selectedLocation.longitude).toFixed(6)}
-                  </dd>
-                </div>
-              )}
-              {selectedLocation?.source && (
-                <div>
-                  <dt>Location selected by</dt>
-                  <dd>{selectedLocation.source}</dd>
-                </div>
-              )}
-              {Number.isFinite(Number(selectedLocation?.accuracy)) &&
-                selectedLocation?.accuracy !== null &&
-                selectedLocation?.accuracy !== undefined && (
-                  <div>
-                    <dt>GPS accuracy</dt>
-                    <dd>Approximately ±{Math.round(selectedLocation.accuracy)} metres</dd>
-                  </div>
-                )}
-            </dl>
-          </div>
-        </section>
+          <h1>Review Your Complaint</h1>
 
-        <section className="review-ai-section" aria-labelledby="review-ai-title">
-          <h2 id="review-ai-title">AI analysis</h2>
           <p>
-            {hasPrediction
-              ? "The AI prediction for the uploaded image is ready for review."
-              : "AI analysis is not available yet. No valid prediction was generated."}
+            Please verify the complaint details before submitting.
           </p>
-          <dl className="review-ai-fields">
-            <div>
-              <dt>AI-detected category</dt>
-              <dd>{category || "Not available"}</dd>
+        </div>
+
+        {/* Uploaded Photo */}
+        <section className="review-section">
+          <h2>Uploaded Photo</h2>
+
+          {photoPreview && (
+            <div className="review-photo">
+              <img
+                src={photoPreview}
+                alt="Uploaded civic issue"
+              />
             </div>
-            <div>
-              <dt>Detected issue</dt>
-              <dd>{detectedIssue || "Not available"}</dd>
-            </div>
-            <div>
-              <dt>Confidence</dt>
-              <dd>
-                {confidence === null
-                  ? "Not available"
-                  : `${(confidence * 100).toFixed(2)}%`}
-              </dd>
-            </div>
-            <div>
-              <dt>AI analysis response</dt>
-              <dd>
-                {hasPrediction ? analysisMessage : "Not available"}
-              </dd>
-            </div>
-          </dl>
+          )}
+
+          <p>
+            <strong>File Name:</strong> {photo.name}
+          </p>
         </section>
 
-        {error && (
-          <p className="review-error" role="alert">
-            {error}
+        {/* AI Detection Details */}
+        <section className="review-section">
+          <h2>AI Detection Results</h2>
+
+          <div className="review-detail">
+            <p>
+              <strong>Detected Issue:</strong> {detectedIssue}
+            </p>
+
+            <p>
+              <strong>Complaint Category:</strong> {displayCategory}
+            </p>
+
+            <p>
+              <strong>AI Confidence:</strong>{" "}
+              {(confidence * 100).toFixed(2)}%
+            </p>
+          </div>
+
+          <p className="review-info">
+            The issue category was identified automatically using
+            the AI model. Please verify the detected result.
           </p>
+        </section>
+
+        {/* Location Details */}
+        <section className="review-section">
+          <h2>Complaint Location</h2>
+
+          <p>
+            <strong>Address:</strong> {location || "Not provided"}
+          </p>
+
+          {latitude !== null && latitude !== undefined && (
+            <p>
+              <strong>Latitude:</strong> {latitude}
+            </p>
+          )}
+
+          {longitude !== null && longitude !== undefined && (
+            <p>
+              <strong>Longitude:</strong> {longitude}
+            </p>
+          )}
+
+          {selectedLocation?.source && (
+            <p>
+              <strong>Location Source:</strong>{" "}
+              {selectedLocation.source}
+            </p>
+          )}
+
+          {selectedLocation?.accuracy !== undefined && (
+            <p>
+              <strong>Location Accuracy:</strong>{" "}
+              {selectedLocation.accuracy} metres
+            </p>
+          )}
+        </section>
+
+        {/* Description */}
+        <section className="review-section">
+          <h2>Problem Description</h2>
+
+          <p>
+            {description?.trim()
+              ? description
+              : "No additional description provided."}
+          </p>
+        </section>
+
+        {/* Submission Error */}
+        {errorMessage && (
+          <div className="review-error" role="alert">
+            {errorMessage}
+          </div>
         )}
 
+        {/* Action Buttons */}
         <div className="review-actions">
           <button
             type="button"
-            className="review-edit-btn"
-            onClick={editDetails}
-            disabled={isSubmitting}
+            className="edit-btn"
+            onClick={handleEdit}
+            disabled={submitting}
           >
-            Edit Details
+            Edit Complaint
           </button>
+
           <button
             type="button"
-            className="review-confirm-btn"
-            onClick={confirmAndSubmit}
-            disabled={isSubmitting}
+            className="confirm-btn"
+            onClick={handleConfirmComplaint}
+            disabled={submitting}
           >
-            {isSubmitting ? "Submitting Complaint..." : "Confirm & Submit"}
+            {submitting
+              ? "Submitting Complaint..."
+              : "Confirm & Submit Complaint"}
           </button>
         </div>
-      </main>
+
+      </div>
     </div>
   );
 }

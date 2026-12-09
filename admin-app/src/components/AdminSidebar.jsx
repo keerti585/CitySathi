@@ -6,6 +6,7 @@ import {
   endAdminSession,
   markAdminSessionStarted,
 } from "../data/settingsStore";
+
 import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
@@ -108,20 +109,19 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
     }
   }
 
-  function handleLogout() {
-    onClose();
+function handleLogout() {
+  onClose();
 
-    for (const storage of [window.localStorage, window.sessionStorage]) {
-      storage.removeItem("adminAccessToken");
-      storage.removeItem("adminTokenType");
-    }
-
-    clearAuthoritySession();
-    endAdminSession();
-
-    // Redirect to administrator login.
-    navigate("/admin/login", { replace: true });
+  for (const storage of [window.localStorage, window.sessionStorage]) {
+    storage.removeItem("adminAccessToken");
+    storage.removeItem("adminTokenType");
   }
+
+  clearAuthoritySession();
+  endAdminSession();
+
+  navigate("/admin/login", { replace: true });
+}
 
   return (
     <>

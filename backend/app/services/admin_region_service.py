@@ -2,6 +2,7 @@ import re
 import threading
 from datetime import datetime, timezone
 
+from bson import ObjectId
 from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
@@ -35,6 +36,18 @@ class DuplicateRegionNameError(ValueError):
 
 
 class InvalidRegionBoundaryError(ValueError):
+    pass
+
+
+class UnverifiedRegionBoundaryError(ValueError):
+    pass
+
+
+class ActiveRegionBoundaryClearError(ValueError):
+    pass
+
+
+class RegionUpdateConflictError(ValueError):
     pass
 
 
@@ -142,6 +155,26 @@ def allocate_region_id() -> str:
 
 
 def _serialize_region(region: dict) -> dict:
+    boundary = region.get("boundary_geojson")
+    if boundary is None:
+        verification_status = "missing"
+    else:
+        try:
+            normalized_boundary = _normalize_boundary(boundary)
+        except InvalidRegionBoundaryError:
+            verification_status = "invalid"
+        else:
+            if normalized_boundary is None:
+                verification_status = "missing"
+            elif (
+                isinstance(region.get("boundary_verified_by"), ObjectId)
+                and isinstance(region.get("boundary_verified_at"), datetime)
+                and isinstance(region.get("boundary_verification_source"), str)
+                and bool(region["boundary_verification_source"].strip())
+            ):
+                verification_status = "verified"
+            else:
+                verification_status = "unverified"
     return {
         "_id": str(region["_id"]),
         "region_id": region["region_id"],
@@ -149,7 +182,10 @@ def _serialize_region(region: dict) -> dict:
         "description": region.get("description"),
         "city_name": region.get("city_name"),
         "district_name": region.get("district_name"),
-        "boundary_geojson": region.get("boundary_geojson"),
+        "boundary_geojson": boundary,
+        "boundary_verification_status": verification_status,
+        "boundary_verification_source": region.get("boundary_verification_source"),
+        "boundary_verified_at": region.get("boundary_verified_at"),
         "status": region["status"],
         "created_at": region["created_at"],
         "updated_at": region["updated_at"],
@@ -168,6 +204,7 @@ def create_region(
     if _region_name_exists(name):
         raise DuplicateRegionNameError("A region with this name already exists.")
 
+    normalized_boundary = _normalize_boundary(boundary_geojson)
     region_id = allocate_region_id()
     now = datetime.now(timezone.utc)
     region = {
@@ -177,8 +214,11 @@ def create_region(
         "description": _normalize_description(description),
         "city_name": _normalize_scope_name(city_name),
         "district_name": _normalize_scope_name(district_name),
-        "boundary_geojson": _normalize_boundary(boundary_geojson),
-        "status": "active",
+        "boundary_geojson": normalized_boundary,
+        "boundary_verified_by": None,
+        "boundary_verified_at": None,
+        "boundary_verification_source": None,
+        "status": "inactive",
         "created_at": now,
         "updated_at": now,
     }
@@ -239,7 +279,14 @@ def update_region(
     if district_name is not _UNSET:
         updates["district_name"] = _normalize_scope_name(district_name)
     if boundary_geojson is not _UNSET:
+        if boundary_geojson is None:
+            raise InvalidRegionBoundaryError(
+                "A boundary cannot be cleared with a region update. Use the explicit clear action."
+            )
         updates["boundary_geojson"] = _normalize_boundary(boundary_geojson)
+        updates["boundary_verified_by"] = None
+        updates["boundary_verified_at"] = None
+        updates["boundary_verification_source"] = None
 
     try:
         regions_collection.update_one(
@@ -262,8 +309,34 @@ def update_region(
 def update_region_status(region_id: str, status: str) -> dict:
     ensure_region_indexes()
     normalized_id = _validate_region_id(region_id)
+    region = regions_collection.find_one({"region_id": normalized_id})
+    if region is None:
+        raise RegionNotFoundError("Region not found.")
+    if status == "active":
+        boundary = _normalize_boundary(region.get("boundary_geojson"))
+        if boundary is None:
+            raise InvalidRegionBoundaryError(
+                "A valid GeoJSON boundary is required before activating this region."
+            )
+        if not (
+            isinstance(region.get("boundary_verified_by"), ObjectId)
+            and bool(region["boundary_verified_by"])
+            and isinstance(region.get("boundary_verified_at"), datetime)
+            and isinstance(region.get("boundary_verification_source"), str)
+            and bool(region["boundary_verification_source"].strip())
+        ):
+            raise UnverifiedRegionBoundaryError(
+                "The boundary must be verified by an administrator before activating this region."
+            )
+
+    query = {
+        "region_id": normalized_id,
+        "status": region.get("status"),
+    }
+    if status == "active":
+        query["boundary_geojson"] = region.get("boundary_geojson")
     result = regions_collection.update_one(
-        {"region_id": normalized_id},
+        query,
         {
             "$set": {
                 "status": status,
@@ -272,7 +345,98 @@ def update_region_status(region_id: str, status: str) -> dict:
         },
     )
     if result.matched_count == 0:
+        if regions_collection.find_one({"region_id": normalized_id}) is None:
+            raise RegionNotFoundError("Region not found.")
+        raise RegionUpdateConflictError(
+            "The region changed during this update. Reload it and try again."
+        )
+
+    updated = regions_collection.find_one({"region_id": normalized_id})
+    if updated is None:
         raise RegionNotFoundError("Region not found.")
+    return _serialize_region(updated)
+
+
+def verify_region_boundary(
+    region_id: str,
+    admin_id: ObjectId,
+    source_reference: str,
+) -> dict:
+    ensure_region_indexes()
+    normalized_id = _validate_region_id(region_id)
+    source = " ".join(source_reference.split())
+    if not 5 <= len(source) <= 300:
+        raise InvalidRegionBoundaryError(
+            "Verification source reference must be between 5 and 300 characters."
+        )
+
+    region = regions_collection.find_one({"region_id": normalized_id})
+    if region is None:
+        raise RegionNotFoundError("Region not found.")
+    boundary = _normalize_boundary(region.get("boundary_geojson"))
+    if boundary is None:
+        raise InvalidRegionBoundaryError(
+            "A valid GeoJSON boundary is required before it can be verified."
+        )
+
+    now = datetime.now(timezone.utc)
+    result = regions_collection.update_one(
+        {
+            "region_id": normalized_id,
+            "boundary_geojson": region.get("boundary_geojson"),
+        },
+        {
+            "$set": {
+                "boundary_verified_by": admin_id,
+                "boundary_verified_at": now,
+                "boundary_verification_source": source,
+                "updated_at": now,
+            }
+        },
+    )
+    if result.matched_count == 0:
+        if regions_collection.find_one({"region_id": normalized_id}) is None:
+            raise RegionNotFoundError("Region not found.")
+        raise RegionUpdateConflictError(
+            "The boundary changed during verification. Reload it and try again."
+        )
+
+    updated = regions_collection.find_one({"region_id": normalized_id})
+    if updated is None:
+        raise RegionNotFoundError("Region not found.")
+    return _serialize_region(updated)
+
+
+def clear_region_boundary(region_id: str) -> dict:
+    ensure_region_indexes()
+    normalized_id = _validate_region_id(region_id)
+    region = regions_collection.find_one({"region_id": normalized_id})
+    if region is None:
+        raise RegionNotFoundError("Region not found.")
+    if region.get("status") == "active":
+        raise ActiveRegionBoundaryClearError(
+            "Deactivate the region before explicitly clearing its boundary."
+        )
+
+    now = datetime.now(timezone.utc)
+    result = regions_collection.update_one(
+        {"region_id": normalized_id, "status": "inactive"},
+        {
+            "$set": {
+                "boundary_geojson": None,
+                "boundary_verified_by": None,
+                "boundary_verified_at": None,
+                "boundary_verification_source": None,
+                "updated_at": now,
+            }
+        },
+    )
+    if result.matched_count == 0:
+        if regions_collection.find_one({"region_id": normalized_id}) is None:
+            raise RegionNotFoundError("Region not found.")
+        raise RegionUpdateConflictError(
+            "The region changed during this update. Reload it and try again."
+        )
 
     updated = regions_collection.find_one({"region_id": normalized_id})
     if updated is None:

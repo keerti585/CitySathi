@@ -219,6 +219,20 @@ def update_officer_status(
                         "not be released. Retry after service recovery."
                     ),
                 ) from exc
+            try:
+                reconcile_pending_complaints()
+            except PyMongoError as exc:
+                logger.exception(
+                    "Officer was deactivated, but pending complaint reassignment failed."
+                )
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail=(
+                        "Officer remains deactivated; any released complaints remain "
+                        "pending because reassignment could not be refreshed. Retry "
+                        "after service recovery."
+                    ),
+                ) from exc
         directory = find_officers()
         result = next(
             (officer for officer in directory if officer["officer_id"] == updated["officer_id"]),

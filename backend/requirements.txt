@@ -13,3 +13,4 @@ ultralytics
 torch
 torchvision
 python-multipart
+Pillow

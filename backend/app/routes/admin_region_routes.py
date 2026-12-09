@@ -2,6 +2,7 @@ import logging
 from datetime import datetime
 from typing import Literal
 
+from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from pymongo.errors import PyMongoError
@@ -9,17 +10,22 @@ from pymongo.errors import PyMongoError
 from app.routes.admin_auth_routes import get_current_admin
 from app.services.complaint_assignment_service import reconcile_pending_complaints
 from app.services.admin_region_service import (
+    ActiveRegionBoundaryClearError,
     DuplicateRegionNameError,
     InvalidRegionBoundaryError,
     InvalidRegionIdError,
     InvalidRegionNameError,
     RegionNotFoundError,
+    RegionUpdateConflictError,
+    UnverifiedRegionBoundaryError,
+    clear_region_boundary as clear_saved_boundary,
     create_region as save_region,
     get_region as find_region,
     list_regions as find_regions,
     normalize_region_name,
     update_region as save_region_details,
     update_region_status as save_region_status,
+    verify_region_boundary as save_boundary_verification,
 )
 
 logger = logging.getLogger(__name__)
@@ -63,6 +69,20 @@ class RegionStatusUpdate(BaseModel):
     status: Literal["active", "inactive"]
 
 
+class BoundaryVerificationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    source_reference: str = Field(min_length=5, max_length=300)
+
+    @field_validator("source_reference")
+    @classmethod
+    def normalize_source_reference(cls, value: str) -> str:
+        normalized = " ".join(value.split())
+        if len(normalized) < 5:
+            raise ValueError("A verification source reference is required.")
+        return normalized
+
+
 class RegionResponse(BaseModel):
     region_id: str
     region_name: str
@@ -70,6 +90,12 @@ class RegionResponse(BaseModel):
     city_name: str | None = None
     district_name: str | None = None
     boundary_geojson: dict | None = None
+    boundary_verification_status: Literal[
+        "missing", "invalid", "unverified", "verified"
+    ]
+    boundary_verification_source: str | None = None
+    boundary_verified_at: datetime | None = None
+    assignment_reconciliation_warning: str | None = None
     status: Literal["active", "inactive"]
     created_at: datetime
     updated_at: datetime
@@ -109,7 +135,37 @@ def _raise_region_error(exc: Exception) -> None:
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+    if isinstance(
+        exc,
+        (
+            ActiveRegionBoundaryClearError,
+            RegionUpdateConflictError,
+            UnverifiedRegionBoundaryError,
+        ),
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=str(exc),
+        ) from exc
     raise exc
+
+
+def _reconcile_after_region_save(region: dict, operation: str) -> dict:
+    try:
+        reconcile_pending_complaints()
+    except PyMongoError as exc:
+        logger.exception(
+            "%s succeeded but pending complaint reconciliation failed.",
+            operation,
+        )
+        return {
+            **region,
+            "assignment_reconciliation_warning": (
+                f"{operation} succeeded, but pending complaint assignment "
+                "could not be refreshed. Retry after service recovery."
+            ),
+        }
+    return region
 
 
 @router.post(
@@ -129,20 +185,6 @@ def create_region(
             body.district_name,
             body.boundary_geojson,
         )
-        if body.boundary_geojson is not None:
-            try:
-                reconcile_pending_complaints()
-            except PyMongoError as exc:
-                logger.exception(
-                    "Region saved but pending complaint reconciliation failed."
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail=(
-                        "Region was saved, but pending complaint assignment "
-                        "could not be refreshed. Retry after service recovery."
-                    ),
-                ) from exc
         return region
     except (
         InvalidRegionIdError,
@@ -200,24 +242,12 @@ def update_region(
             body.description,
             **updates,
         )
-        if "boundary_geojson" in body.model_fields_set:
-            try:
-                reconcile_pending_complaints()
-            except PyMongoError as exc:
-                logger.exception(
-                    "Region saved but pending complaint reconciliation failed."
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail=(
-                        "Region was saved, but pending complaint assignment "
-                        "could not be refreshed. Retry after service recovery."
-                    ),
-                ) from exc
         return region
     except (
         InvalidRegionIdError,
         InvalidRegionBoundaryError,
+        UnverifiedRegionBoundaryError,
+        RegionUpdateConflictError,
         InvalidRegionNameError,
         RegionNotFoundError,
         DuplicateRegionNameError,
@@ -236,22 +266,63 @@ def update_region_status(
     try:
         region = save_region_status(region_id, body.status)
         if body.status == "active":
-            try:
-                reconcile_pending_complaints()
-            except PyMongoError as exc:
-                logger.exception(
-                    "Region status saved but pending complaint reconciliation failed."
-                )
-                raise HTTPException(
-                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                    detail=(
-                        "Region status was saved, but pending complaint "
-                        "assignment could not be refreshed. Retry after service recovery."
-                    ),
-                ) from exc
+            region = _reconcile_after_region_save(region, "Region activation")
         return region
     except (
         InvalidRegionIdError,
+        InvalidRegionBoundaryError,
+        UnverifiedRegionBoundaryError,
+        RegionUpdateConflictError,
+        RegionNotFoundError,
+    ) as exc:
+        _raise_region_error(exc)
+    except PyMongoError as exc:
+        _database_unavailable(exc)
+
+
+@router.post(
+    "/{region_id}/boundary/verify",
+    response_model=RegionResponse,
+)
+def verify_region_boundary(
+    region_id: str,
+    body: BoundaryVerificationRequest,
+    admin: dict = Depends(get_current_admin),
+):
+    try:
+        region = save_boundary_verification(
+            region_id,
+            ObjectId(admin["id"]),
+            body.source_reference,
+        )
+        if region["status"] == "active":
+            region = _reconcile_after_region_save(region, "Boundary verification")
+        return region
+    except (
+        InvalidRegionIdError,
+        InvalidRegionBoundaryError,
+        RegionUpdateConflictError,
+        RegionNotFoundError,
+    ) as exc:
+        _raise_region_error(exc)
+    except PyMongoError as exc:
+        _database_unavailable(exc)
+
+
+@router.delete(
+    "/{region_id}/boundary",
+    response_model=RegionResponse,
+)
+def clear_region_boundary(
+    region_id: str,
+    admin: dict = Depends(get_current_admin),
+):
+    try:
+        return clear_saved_boundary(region_id)
+    except (
+        InvalidRegionIdError,
+        ActiveRegionBoundaryClearError,
+        RegionUpdateConflictError,
         RegionNotFoundError,
     ) as exc:
         _raise_region_error(exc)

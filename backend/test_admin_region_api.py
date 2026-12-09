@@ -5,6 +5,7 @@ import threading
 import unittest
 from copy import deepcopy
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from bson import ObjectId
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -13,6 +14,7 @@ os.environ.setdefault("JWT_SECRET", "region-test-secret-at-least-32-chars")
 
 from app.main import app
 from app.routes.admin_auth_routes import get_current_admin
+from app.routes import admin_region_routes
 from app.services import admin_region_service as region_service
 
 
@@ -97,9 +99,13 @@ class FakeCollection:
     def _matches(document, query):
         for key, expected in query.items():
             actual = document.get(key)
-            if isinstance(expected, dict):
+            if isinstance(expected, dict) and any(
+                operator.startswith("$") for operator in expected
+            ):
                 for operator, value in expected.items():
                     if operator == "$ne" and actual == value:
+                        return False
+                    if operator == "$in" and actual not in value:
                         return False
             elif actual != expected:
                 return False
@@ -168,8 +174,9 @@ class AdminRegionAPITests(unittest.TestCase):
         region_service.regions_collection = FakeCollection()
         region_service.counters_collection = FakeCollection()
         region_service._indexes_ready = False
+        admin_id = str(ObjectId())
         app.dependency_overrides[get_current_admin] = lambda: {
-            "id": "test-admin",
+            "id": admin_id,
             "email": "admin@example.test",
             "role": "admin",
         }
@@ -181,15 +188,49 @@ class AdminRegionAPITests(unittest.TestCase):
         app.dependency_overrides.clear()
 
     @staticmethod
-    def payload(region_name="Central Ward", description="Main service area"):
-        return {"region_name": region_name, "description": description}
+    def payload(
+        region_name="Central Ward",
+        description="Main service area",
+        boundary_geojson=None,
+        include_boundary=False,
+    ):
+        payload = {"region_name": region_name, "description": description}
+        if include_boundary:
+            payload["boundary_geojson"] = boundary_geojson
+        return payload
 
-    def create_region(self, region_name="Central Ward", description="Main service area"):
+    def create_region(
+        self,
+        region_name="Central Ward",
+        description="Main service area",
+        boundary_geojson=None,
+        include_boundary=False,
+    ):
         return request(
             "POST",
             "/admin/regions",
-            self.payload(region_name, description),
+            self.payload(
+                region_name,
+                description,
+                boundary_geojson,
+                include_boundary,
+            ),
         )
+
+    @staticmethod
+    def boundary(offset=0):
+        return {
+            "type": "Polygon",
+            "coordinates": [
+                [
+                    [0 + offset, 0],
+                    [10 + offset, 0],
+                    [10 + offset, 10],
+                    [0 + offset, 10],
+                    [0 + offset, 0],
+                ]
+            ],
+        }
 
     def test_create_normalizes_name_and_generates_region_id(self):
         status_code, response = self.create_region("  Central   Ward  ")
@@ -197,7 +238,8 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(status_code, 201)
         self.assertEqual(response["region_id"], "REG1001")
         self.assertEqual(response["region_name"], "Central Ward")
-        self.assertEqual(response["status"], "active")
+        self.assertEqual(response["status"], "inactive")
+        self.assertEqual(response["boundary_verification_status"], "missing")
         self.assertEqual(
             region_service.regions_collection.documents[0]["region_name_key"],
             "central ward",
@@ -231,6 +273,190 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(get_status, 200)
         self.assertEqual(retrieved["region_id"], created["region_id"])
 
+    def test_create_and_retrieve_region_with_valid_boundary(self):
+        status_code, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+        get_status, retrieved = request(
+            "GET",
+            f"/admin/regions/{created['region_id']}",
+        )
+
+        self.assertEqual(status_code, 201)
+        self.assertEqual(get_status, 200)
+        self.assertEqual(created["boundary_geojson"], self.boundary())
+        self.assertEqual(retrieved["boundary_geojson"], self.boundary())
+        self.assertEqual(created["boundary_verification_status"], "unverified")
+        self.assertEqual(created["status"], "inactive")
+
+    def test_create_rejects_self_intersecting_boundary(self):
+        invalid_boundary = {
+            "type": "Polygon",
+            "coordinates": [
+                [[0, 0], [10, 10], [0, 10], [10, 0], [0, 0]]
+            ],
+        }
+
+        status_code, response = self.create_region(
+            boundary_geojson=invalid_boundary,
+            include_boundary=True,
+        )
+
+        self.assertEqual(status_code, 400)
+        self.assertTrue(
+            "self-intersect" in response["detail"]
+            or "non-zero area" in response["detail"]
+        )
+        self.assertEqual(region_service.regions_collection.documents, [])
+
+    def test_update_without_boundary_preserves_existing_boundary(self):
+        _, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+
+        status_code, updated = request(
+            "PUT",
+            f"/admin/regions/{created['region_id']}",
+            self.payload("Renamed Ward", "Updated description"),
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["boundary_geojson"], self.boundary())
+        self.assertEqual(updated["boundary_verification_status"], "unverified")
+
+    def test_explicit_null_update_cannot_clear_boundary(self):
+        _, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+
+        status_code, _ = request(
+            "PUT",
+            f"/admin/regions/{created['region_id']}",
+            self.payload(
+                "Central Ward",
+                "Main service area",
+                None,
+                include_boundary=True,
+            ),
+        )
+        stored = region_service.get_region(created["region_id"])
+
+        self.assertEqual(status_code, 400)
+        self.assertEqual(stored["boundary_geojson"], self.boundary())
+
+    def test_update_replaces_boundary_and_resets_verification(self):
+        _, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+        _, verified = request(
+            "POST",
+            f"/admin/regions/{created['region_id']}/boundary/verify",
+            {"source_reference": "Official district survey map 2025"},
+        )
+        self.assertEqual(verified["boundary_verification_status"], "verified")
+
+        replacement = self.boundary(offset=20)
+        status_code, updated = request(
+            "PUT",
+            f"/admin/regions/{created['region_id']}",
+            self.payload(
+                "Central Ward",
+                "Main service area",
+                replacement,
+                include_boundary=True,
+            ),
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["boundary_geojson"], replacement)
+        self.assertEqual(updated["boundary_verification_status"], "unverified")
+        self.assertIsNone(updated["boundary_verification_source"])
+
+    def test_explicit_clear_requires_inactive_region_and_confirmation_endpoint(self):
+        _, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+        _, verified = request(
+            "POST",
+            f"/admin/regions/{created['region_id']}/boundary/verify",
+            {"source_reference": "Official district survey map 2025"},
+        )
+        with patch.object(admin_region_routes, "reconcile_pending_complaints"):
+            active_status, _ = request(
+                "PATCH",
+                f"/admin/regions/{created['region_id']}/status",
+                {"status": "active"},
+            )
+        clear_active_status, _ = request(
+            "DELETE",
+            f"/admin/regions/{created['region_id']}/boundary",
+        )
+        with patch.object(admin_region_routes, "reconcile_pending_complaints"):
+            inactive_status, _ = request(
+                "PATCH",
+                f"/admin/regions/{created['region_id']}/status",
+                {"status": "inactive"},
+            )
+        clear_status, cleared = request(
+            "DELETE",
+            f"/admin/regions/{created['region_id']}/boundary",
+        )
+
+        self.assertEqual(verified["boundary_verification_status"], "verified")
+        self.assertEqual(active_status, 200)
+        self.assertEqual(clear_active_status, 409)
+        self.assertEqual(inactive_status, 200)
+        self.assertEqual(clear_status, 200)
+        self.assertIsNone(cleared["boundary_geojson"])
+        self.assertEqual(cleared["boundary_verification_status"], "missing")
+
+    def test_activation_requires_valid_and_verified_boundary(self):
+        _, missing = self.create_region()
+        missing_status, _ = request(
+            "PATCH",
+            f"/admin/regions/{missing['region_id']}/status",
+            {"status": "active"},
+        )
+        _, present = self.create_region(
+            "Another Ward",
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+        unverified_status, _ = request(
+            "PATCH",
+            f"/admin/regions/{present['region_id']}/status",
+            {"status": "active"},
+        )
+
+        self.assertEqual(missing_status, 400)
+        self.assertEqual(unverified_status, 409)
+
+    def test_existing_active_regions_are_not_changed_by_reading_them(self):
+        now = region_service.datetime.now(region_service.timezone.utc)
+        existing = {
+            "_id": ObjectId(),
+            "region_id": "REG1001",
+            "region_name": "Vidyagiri",
+            "region_name_key": "vidyagiri",
+            "boundary_geojson": None,
+            "status": "active",
+            "created_at": now,
+            "updated_at": now,
+        }
+        region_service.regions_collection.documents.append(deepcopy(existing))
+
+        status_code, listed = request("GET", "/admin/regions")
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(listed[0]["status"], "active")
+        self.assertEqual(listed[0]["boundary_verification_status"], "missing")
+        self.assertEqual(region_service.regions_collection.documents[0], existing)
+
     def test_update_region_details_and_reject_duplicate_name(self):
         self.create_region("Central Ward")
         _, second = self.create_region("North Ward")
@@ -254,23 +480,63 @@ class AdminRegionAPITests(unittest.TestCase):
             "A region with this name already exists.",
         )
 
-    def test_region_can_be_activated_and_deactivated(self):
-        _, created = self.create_region()
+    def test_verified_region_can_be_activated_and_deactivated(self):
+        _, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+        request(
+            "POST",
+            f"/admin/regions/{created['region_id']}/boundary/verify",
+            {"source_reference": "Official district survey map 2025"},
+        )
         inactive_status, inactive = request(
             "PATCH",
             f"/admin/regions/{created['region_id']}/status",
             {"status": "inactive"},
         )
-        active_status, active = request(
-            "PATCH",
-            f"/admin/regions/{created['region_id']}/status",
-            {"status": "active"},
-        )
+        with patch.object(admin_region_routes, "reconcile_pending_complaints"):
+            active_status, active = request(
+                "PATCH",
+                f"/admin/regions/{created['region_id']}/status",
+                {"status": "active"},
+            )
 
         self.assertEqual(inactive_status, 200)
         self.assertEqual(inactive["status"], "inactive")
         self.assertEqual(active_status, 200)
         self.assertEqual(active["status"], "active")
+
+    def test_reconciliation_failure_does_not_report_saved_activation_as_failed(self):
+        _, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+        request(
+            "POST",
+            f"/admin/regions/{created['region_id']}/boundary/verify",
+            {"source_reference": "Official district survey map 2025"},
+        )
+
+        with self.assertLogs("app.routes.admin_region_routes", level="ERROR"):
+            with patch.object(
+                admin_region_routes,
+                "reconcile_pending_complaints",
+                side_effect=PyMongoError("test database outage"),
+            ):
+                status_code, response = request(
+                    "PATCH",
+                    f"/admin/regions/{created['region_id']}/status",
+                    {"status": "active"},
+                )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(response["status"], "active")
+        self.assertIn("succeeded", response["assignment_reconciliation_warning"])
+        self.assertEqual(
+            region_service.get_region(created["region_id"])["status"],
+            "active",
+        )
 
     def test_invalid_and_missing_region_ids(self):
         invalid_status, _ = request("GET", "/admin/regions/not-an-id")
@@ -313,6 +579,12 @@ class AdminRegionAPITests(unittest.TestCase):
             ("GET", "/admin/regions", None),
             ("GET", "/admin/regions/REG1001", None),
             ("PUT", "/admin/regions/REG1001", self.payload()),
+            (
+                "POST",
+                "/admin/regions/REG1001/boundary/verify",
+                {"source_reference": "Official source"},
+            ),
+            ("DELETE", "/admin/regions/REG1001/boundary", None),
             (
                 "PATCH",
                 "/admin/regions/REG1001/status",

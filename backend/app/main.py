@@ -1,5 +1,4 @@
 
-# Import FastAPI and CORS middleware
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -7,7 +6,10 @@ from app.db.mongodb import check_database_connection
 
 # Import existing routers
 from app.routes.otp_routes import router as otp_router
-from app.routes.auth_routes import router as auth_router, users_router
+from app.routes.auth_routes import (
+    router as auth_router,
+    users_router,
+)
 from app.routes.department_routes import router as department_router
 from app.ai.ai_routes import router as ai_router
 from app.routes.admin_auth_routes import router as admin_auth_router

@@ -11,7 +11,6 @@ import DepartmentManagement from "./pages/admin/DepartmentManagement";
 import RegionManagement from "./pages/admin/RegionManagement";
 import ReportsAnalytics from "./pages/admin/ReportsAnalytics";
 import AdminSettings from "./pages/admin/AdminSettings";
-import AIAssignments from "./pages/admin/AIAssignments";
 import ComplaintMap from "./pages/admin/ComplaintMap";
 
 import OfficerLogin from "./pages/officer/OfficerLogin";
@@ -30,9 +29,10 @@ function App() {
         {/* Portal Selection */}
         <Route path="/" element={<PortalSelection />} />
 
-        {/* Administrator */}
+        {/* Administrator Login */}
         <Route path="/admin/login" element={<AdministratorLogin />} />
 
+        {/* Administrator Protected Routes */}
         <Route path="/admin" element={<ProtectedRoute />}>
           <Route element={<AdminComplaintDataProvider />}>
             <Route
@@ -50,7 +50,6 @@ function App() {
             <Route path="regions" element={<RegionManagement />} />
             <Route path="reports" element={<ReportsAnalytics />} />
             <Route path="settings" element={<AdminSettings />} />
-            <Route path="ai-assignments" element={<AIAssignments />} />
             <Route path="map" element={<ComplaintMap />} />
           </Route>
         </Route>
@@ -58,6 +57,7 @@ function App() {
         {/* Officer */}
         <Route path="/officer/login" element={<OfficerLogin />} />
         <Route path="/officer/setup" element={<OfficerSetup />} />
+
         <Route
           path="/officer/dashboard"
           element={

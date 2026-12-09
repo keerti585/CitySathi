@@ -101,12 +101,14 @@ def get_current_officer(
     current_user: dict = Depends(require_role("officer")),
 ) -> dict:
     if (
-        current_user.get("is_active") is False
-        or str(current_user.get("status", "")).casefold() == "inactive"
+        current_user.get("is_active") is not True
+        or str(current_user.get("status", "")).strip().casefold() != "active"
+        or not isinstance(current_user.get("password_hash"), str)
+        or not current_user["password_hash"]
     ):
         raise HTTPException(
             status_code=403,
-            detail="This Officer account is inactive.",
+            detail="The authenticated Officer account is not active and complete.",
         )
 
     officer_id = current_user.get("officer_id")
@@ -132,9 +134,13 @@ def get_current_officer(
             detail="Unable to validate Officer access. Please try again.",
         ) from exc
 
-    if officer is None:
+    if (
+        officer is None
+        or not isinstance(officer.get("password_hash"), str)
+        or not officer["password_hash"]
+    ):
         raise HTTPException(
             status_code=403,
-            detail="The authenticated Officer profile is not active.",
+            detail="The authenticated Officer profile is not active and complete.",
         )
     return officer

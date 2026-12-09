@@ -499,6 +499,9 @@ async def create_complaint(
         complaint = {
             "citizen_id": current_user["_id"],
             "description": description.strip(),
+            "category": category.strip() if category else None,
+            "detected_issue": detected_issue.strip() if detected_issue else None,
+            "confidence": confidence,
             "location": {
                 "address": address.strip(),
                 "latitude": latitude,
@@ -517,8 +520,8 @@ async def create_complaint(
                     "created_at": created_at,
                 }
             ],
-            "assignment_status": PENDING_REGION_VERIFICATION,
-            "assignment_reason": "Automatic assignment is being evaluated.",
+            "assignment_status": PENDING_ASSIGNMENT,
+            "assignment_reason": "Automatic assignment has not yet been evaluated.",
             "assigned_officer_mongo_id": None,
             "assigned_officer_id": None,
             "assigned_officer_name": None,
@@ -546,11 +549,8 @@ async def create_complaint(
         ) from exc
 
     assignment = {
-        "assignment_status": PENDING_REGION_VERIFICATION,
-        "assignment_reason": (
-            "Complaint was saved; automatic region and Officer assignment "
-            "will be retried."
-        ),
+        "assignment_status": PENDING_ASSIGNMENT,
+        "assignment_reason": "Automatic assignment has not yet been evaluated.",
     }
     try:
         assignment = assign_complaint(result.inserted_id)
@@ -558,6 +558,36 @@ async def create_complaint(
         logger.exception(
             "Complaint was saved, but automatic assignment could not be evaluated."
         )
+        assignment_reason = (
+            "Automatic assignment could not be completed because a database "
+            "operation failed; retry is required."
+        )
+        try:
+            complaints_collection.update_one(
+                {
+                    "_id": result.inserted_id,
+                    "assignment_status": {
+                        "$in": [PENDING_ASSIGNMENT, PENDING_REGION_VERIFICATION]
+                    },
+                    "assigned_officer_mongo_id": None,
+                    "status": "Pending",
+                },
+                {
+                    "$set": {
+                        "assignment_status": PENDING_ASSIGNMENT,
+                        "assignment_reason": assignment_reason,
+                        "assignment_updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
+        except PyMongoError:
+            logger.exception(
+                "The pending assignment failure reason could not be saved."
+            )
+        assignment = {
+            "assignment_status": PENDING_ASSIGNMENT,
+            "assignment_reason": assignment_reason,
+        }
 
     notification_saved = None
     preferences = current_user.get("preferences") or {}
@@ -580,7 +610,11 @@ async def create_complaint(
         "message": "Complaint submitted successfully.",
         "complaint_id": str(result.inserted_id),
         "complaint_code": complaint_code,
-        "status": "Pending",
+        "status": (
+            "Assigned"
+            if assignment.get("assignment_status") == ASSIGNED
+            else "Pending"
+        ),
         "image_id": str(image_id),
         "notification_saved": notification_saved,
         **assignment,

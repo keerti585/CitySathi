@@ -13,6 +13,7 @@ import AuthLayout from "./AuthLayout";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import BackToHome from "../components/BackToHome";
 
+
 const API_URL = "http://127.0.0.1:8000";
 
 function Register() {

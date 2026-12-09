@@ -3,6 +3,8 @@ import math
 import re
 from datetime import datetime, timezone
 
+from bson import ObjectId
+
 from app.db.mongodb import database
 
 logger = logging.getLogger(__name__)
@@ -94,7 +96,8 @@ PENDING_ASSIGNMENT_STATUSES = (
     PENDING_REGION_VERIFICATION,
 )
 
-MAX_BOUNDARY_POSITIONS = 50000
+MAX_BOUNDARY_POSITIONS = 5000
+GEOMETRY_EPSILON = 1e-12
 
 
 def _normalize_text(value: str) -> str:
@@ -126,25 +129,143 @@ def department_label(category: str | None) -> str | None:
 
 
 def _valid_coordinate(value) -> bool:
-    return (
-        not isinstance(value, bool)
-        and isinstance(value, (int, float))
-        and math.isfinite(value)
-    )
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    try:
+        return math.isfinite(value)
+    except OverflowError:
+        return False
 
 
 def _normalize_position(position) -> list[float]:
     if not isinstance(position, (list, tuple)) or len(position) < 2:
         raise ValueError("Each GeoJSON position must contain longitude and latitude.")
-    longitude, latitude = position[:2]
+    ordinates = position
+    longitude, latitude = ordinates[:2]
     if (
-        not _valid_coordinate(longitude)
-        or not _valid_coordinate(latitude)
+        not all(_valid_coordinate(ordinate) for ordinate in ordinates)
         or not -180 <= longitude <= 180
         or not -90 <= latitude <= 90
     ):
-        raise ValueError("GeoJSON coordinates must be valid longitude/latitude values.")
-    return [float(longitude), float(latitude)]
+        raise ValueError(
+            "GeoJSON coordinates must be finite values with valid longitude/latitude ranges."
+        )
+    return list(ordinates)
+
+
+def _orientation(start, end, point) -> int:
+    cross = (
+        (end[0] - start[0]) * (point[1] - start[1])
+        - (end[1] - start[1]) * (point[0] - start[0])
+    )
+    if abs(cross) <= GEOMETRY_EPSILON:
+        return 0
+    return 1 if cross > 0 else -1
+
+
+def _segments_intersect(first_start, first_end, second_start, second_end) -> bool:
+    first_start = first_start[:2]
+    first_end = first_end[:2]
+    second_start = second_start[:2]
+    second_end = second_end[:2]
+    first_orientation = _orientation(first_start, first_end, second_start)
+    second_orientation = _orientation(first_start, first_end, second_end)
+    third_orientation = _orientation(second_start, second_end, first_start)
+    fourth_orientation = _orientation(second_start, second_end, first_end)
+
+    if (
+        first_orientation * second_orientation < 0
+        and third_orientation * fourth_orientation < 0
+    ):
+        return True
+
+    def on_segment(start, point, end) -> bool:
+        return (
+            min(start[0], end[0]) - GEOMETRY_EPSILON
+            <= point[0]
+            <= max(start[0], end[0]) + GEOMETRY_EPSILON
+            and min(start[1], end[1]) - GEOMETRY_EPSILON
+            <= point[1]
+            <= max(start[1], end[1]) + GEOMETRY_EPSILON
+        )
+
+    return (
+        first_orientation == 0 and on_segment(first_start, second_start, first_end)
+    ) or (
+        second_orientation == 0 and on_segment(first_start, second_end, first_end)
+    ) or (
+        third_orientation == 0 and on_segment(second_start, first_start, second_end)
+    ) or (
+        fourth_orientation == 0 and on_segment(second_start, first_end, second_end)
+    )
+
+
+def _rings_intersect(first_ring, second_ring) -> bool:
+    for first_index in range(len(first_ring) - 1):
+        first_start = first_ring[first_index]
+        first_end = first_ring[first_index + 1]
+        first_min_x = min(first_start[0], first_end[0])
+        first_max_x = max(first_start[0], first_end[0])
+        first_min_y = min(first_start[1], first_end[1])
+        first_max_y = max(first_start[1], first_end[1])
+
+        for second_index in range(len(second_ring) - 1):
+            second_start = second_ring[second_index]
+            second_end = second_ring[second_index + 1]
+            if (
+                first_max_x + GEOMETRY_EPSILON
+                < min(second_start[0], second_end[0])
+                or max(second_start[0], second_end[0]) + GEOMETRY_EPSILON
+                < first_min_x
+                or first_max_y + GEOMETRY_EPSILON
+                < min(second_start[1], second_end[1])
+                or max(second_start[1], second_end[1]) + GEOMETRY_EPSILON
+                < first_min_y
+            ):
+                continue
+            if _segments_intersect(
+                first_start,
+                first_end,
+                second_start,
+                second_end,
+            ):
+                return True
+    return False
+
+
+def _validate_ring(ring) -> None:
+    edge_count = len(ring) - 1
+    distinct_positions = {(position[0], position[1]) for position in ring[:-1]}
+    if len(distinct_positions) < 3:
+        raise ValueError("A polygon ring must contain at least three distinct positions.")
+    if any(
+        ring[index][:2] == ring[index + 1][:2]
+        for index in range(edge_count)
+    ):
+        raise ValueError("A polygon ring cannot contain zero-length edges.")
+
+    area = sum(
+        ring[index][0] * ring[index + 1][1]
+        - ring[index + 1][0] * ring[index][1]
+        for index in range(edge_count)
+    )
+    if abs(area) <= GEOMETRY_EPSILON:
+        raise ValueError("A polygon ring must enclose a non-zero area.")
+
+    for first_index in range(edge_count):
+        for second_index in range(first_index + 1, edge_count):
+            if (
+                second_index == first_index + 1
+                or (first_index == 0 and second_index == edge_count - 1)
+            ):
+                continue
+            if _segments_intersect(
+                ring[first_index],
+                ring[first_index + 1],
+                ring[second_index],
+                ring[second_index + 1],
+            ):
+                raise ValueError("A polygon ring cannot self-intersect or touch itself.")
 
 
 def _normalize_ring(ring, position_count: list[int]) -> list[list[float]]:
@@ -152,12 +273,58 @@ def _normalize_ring(ring, position_count: list[int]) -> list[list[float]]:
         raise ValueError("A polygon ring must contain at least four positions.")
     position_count[0] += len(ring)
     if position_count[0] > MAX_BOUNDARY_POSITIONS:
-        raise ValueError("The GeoJSON boundary contains too many positions.")
+        raise ValueError(
+            "The GeoJSON boundary cannot contain more than "
+            f"{MAX_BOUNDARY_POSITIONS:,} positions."
+        )
 
     normalized = [_normalize_position(position) for position in ring]
     if normalized[0] != normalized[-1]:
         raise ValueError("A polygon ring must be closed.")
+    _validate_ring(normalized)
     return normalized
+
+
+def _point_in_ring(longitude, latitude, ring) -> bool:
+    inside = False
+    previous = ring[-1]
+    for current in ring:
+        if _point_on_segment(longitude, latitude, previous, current):
+            return True
+        x1, y1 = previous[:2]
+        x2, y2 = current[:2]
+        if (y1 > latitude) != (y2 > latitude):
+            crossing_x = (x2 - x1) * (latitude - y1) / (y2 - y1) + x1
+            if longitude < crossing_x:
+                inside = not inside
+        previous = current
+    return inside
+
+
+def _validate_polygon_rings(rings) -> None:
+    exterior = rings[0]
+    for hole in rings[1:]:
+        if not _point_in_ring(hole[0][0], hole[0][1], exterior):
+            raise ValueError("Each polygon hole must be inside the exterior ring.")
+        if _rings_intersect(exterior, hole):
+            raise ValueError("Polygon holes cannot intersect or touch the exterior ring.")
+
+    for index, hole in enumerate(rings[1:]):
+        for other_hole in rings[1:index + 1]:
+            if (
+                _rings_intersect(hole, other_hole)
+                or _point_in_ring(hole[0][0], hole[0][1], other_hole)
+                or _point_in_ring(other_hole[0][0], other_hole[0][1], hole)
+            ):
+                raise ValueError("Polygon holes cannot overlap or contain one another.")
+
+
+def _normalize_polygon(polygon, position_count: list[int]) -> list[list[list[float]]]:
+    if not isinstance(polygon, list) or not polygon:
+        raise ValueError("Each polygon must contain at least one ring.")
+    rings = [_normalize_ring(ring, position_count) for ring in polygon]
+    _validate_polygon_rings(rings)
+    return rings
 
 
 def normalize_boundary_geojson(value: dict | None) -> dict | None:
@@ -173,28 +340,39 @@ def normalize_boundary_geojson(value: dict | None) -> dict | None:
     if geometry_type == "Polygon":
         if not isinstance(coordinates, list) or not coordinates:
             raise ValueError("A Polygon must contain at least one ring.")
-        normalized_coordinates = [
-            _normalize_ring(ring, position_count) for ring in coordinates
-        ]
+        normalized_coordinates = _normalize_polygon(coordinates, position_count)
     elif geometry_type == "MultiPolygon":
         if not isinstance(coordinates, list) or not coordinates:
             raise ValueError("A MultiPolygon must contain at least one polygon.")
-        normalized_coordinates = []
-        for polygon in coordinates:
-            if not isinstance(polygon, list) or not polygon:
-                raise ValueError("Each MultiPolygon member must contain at least one ring.")
-            normalized_coordinates.append(
-                [_normalize_ring(ring, position_count) for ring in polygon]
-            )
+        normalized_coordinates = [
+            _normalize_polygon(polygon, position_count) for polygon in coordinates
+        ]
+        for index, polygon in enumerate(normalized_coordinates):
+            for other_polygon in normalized_coordinates[:index]:
+                if any(
+                    _rings_intersect(ring, other_ring)
+                    for ring in polygon
+                    for other_ring in other_polygon
+                ) or any(
+                    _point_in_polygon(position[0], position[1], other_polygon)
+                    for position in polygon[0][:-1]
+                ) or any(
+                    _point_in_polygon(position[0], position[1], polygon)
+                    for position in other_polygon[0][:-1]
+                ):
+                    raise ValueError("MultiPolygon components cannot overlap or touch.")
     else:
         raise ValueError("Boundary must be a GeoJSON Polygon or MultiPolygon geometry.")
 
-    return {"type": geometry_type, "coordinates": normalized_coordinates}
+    normalized_geometry = dict(value)
+    normalized_geometry["type"] = geometry_type
+    normalized_geometry["coordinates"] = normalized_coordinates
+    return normalized_geometry
 
 
 def _point_on_segment(x, y, start, end) -> bool:
-    x1, y1 = start
-    x2, y2 = end
+    x1, y1 = start[:2]
+    x2, y2 = end[:2]
     cross = (x - x1) * (y2 - y1) - (y - y1) * (x2 - x1)
     if abs(cross) > 1e-10:
         return False
@@ -202,22 +380,6 @@ def _point_on_segment(x, y, start, end) -> bool:
         min(x1, x2) - 1e-10 <= x <= max(x1, x2) + 1e-10
         and min(y1, y2) - 1e-10 <= y <= max(y1, y2) + 1e-10
     )
-
-
-def _point_in_ring(longitude, latitude, ring) -> bool:
-    inside = False
-    previous = ring[-1]
-    for current in ring:
-        if _point_on_segment(longitude, latitude, previous, current):
-            return True
-        x1, y1 = previous
-        x2, y2 = current
-        if (y1 > latitude) != (y2 > latitude):
-            crossing_x = (x2 - x1) * (latitude - y1) / (y2 - y1) + x1
-            if longitude < crossing_x:
-                inside = not inside
-        previous = current
-    return inside
 
 
 def _point_in_polygon(longitude, latitude, rings) -> bool:
@@ -233,6 +395,10 @@ def point_in_boundary(longitude, latitude, boundary: dict) -> bool:
     geometry = normalize_boundary_geojson(boundary)
     if geometry is None:
         return False
+    return _point_in_normalized_boundary(longitude, latitude, geometry)
+
+
+def _point_in_normalized_boundary(longitude, latitude, geometry: dict) -> bool:
     if geometry["type"] == "Polygon":
         polygons = [geometry["coordinates"]]
     else:
@@ -240,6 +406,15 @@ def point_in_boundary(longitude, latitude, boundary: dict) -> bool:
     return any(
         _point_in_polygon(longitude, latitude, polygon)
         for polygon in polygons
+    )
+
+
+def _boundary_is_verified(region: dict) -> bool:
+    return (
+        isinstance(region.get("boundary_verified_by"), ObjectId)
+        and isinstance(region.get("boundary_verified_at"), datetime)
+        and isinstance(region.get("boundary_verification_source"), str)
+        and bool(region["boundary_verification_source"].strip())
     )
 
 
@@ -257,26 +432,53 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
 
     matching_regions = []
     configured_boundaries = 0
+    unresolved_boundaries = 0
     for region in regions:
         if str(region.get("status", "active")).casefold() != "active":
             continue
         boundary = region.get("boundary_geojson")
         if not boundary:
+            unresolved_boundaries += 1
             continue
         configured_boundaries += 1
         try:
-            if point_in_boundary(longitude, latitude, boundary):
+            normalized_boundary = normalize_boundary_geojson(boundary)
+            if not _boundary_is_verified(region):
+                unresolved_boundaries += 1
+                continue
+            if normalized_boundary is not None and _point_in_normalized_boundary(
+                longitude,
+                latitude,
+                normalized_boundary,
+            ):
                 matching_regions.append(region)
         except ValueError:
+            unresolved_boundaries += 1
             logger.error(
-                "Ignoring invalid stored boundary for region %s.",
+                "Active region %s has an invalid stored boundary.",
                 region.get("region_id", "unknown"),
             )
 
+    if unresolved_boundaries:
+        return (
+            None,
+            "One or more active region boundaries are missing or invalid, or "
+            "have not been verified by an administrator; verification is required.",
+        )
     if len(matching_regions) == 1:
-        return matching_regions[0], ""
+        region = matching_regions[0]
+        if not all(
+            isinstance(region.get(field), str) and region[field].strip()
+            for field in ("region_id", "region_name")
+        ):
+            return None, "The matched region record is missing a valid ID or name."
+        return region, ""
     if len(matching_regions) > 1:
-        return None, "Coordinates fall within multiple region boundaries; verification is required."
+        return (
+            None,
+            "Coordinates fall within multiple region boundaries; "
+            "verification is required.",
+        )
     if configured_boundaries == 0:
         return None, "No verified region boundaries are configured; verification is required."
     return None, "Coordinates do not fall within a verified region boundary."
@@ -321,9 +523,19 @@ def resolve_department(category: str, departments=None) -> tuple[dict | None, st
             inactive_matches.append(department)
 
     if len(matches) == 1:
-        return matches[0], ""
+        department = matches[0]
+        if not all(
+            isinstance(department.get(field), str) and department[field].strip()
+            for field in ("department_id", "department_name")
+        ):
+            return None, "The matched department record is missing a valid ID or name."
+        return department, ""
     if len(matches) > 1:
-        return None, f"Multiple active departments match {DEPARTMENT_LABELS[canonical_category]}."
+        return (
+            None,
+            "Multiple active departments match "
+            f"{DEPARTMENT_LABELS[canonical_category]}.",
+        )
     if inactive_matches:
         return None, f"The {DEPARTMENT_LABELS[canonical_category]} department is inactive."
     return None, f"No active {DEPARTMENT_LABELS[canonical_category]} department is configured."
@@ -332,7 +544,15 @@ def resolve_department(category: str, departments=None) -> tuple[dict | None, st
 def _active_officer_account(officer: dict) -> bool:
     email = officer.get("email")
     officer_id = officer.get("officer_id")
-    if not isinstance(email, str) or not isinstance(officer_id, str):
+    if (
+        not isinstance(officer.get("_id"), ObjectId)
+        or not isinstance(email, str)
+        or not email.strip()
+        or not isinstance(officer_id, str)
+        or not officer_id.strip()
+        or not isinstance(officer.get("password_hash"), str)
+        or not officer["password_hash"]
+    ):
         return False
     account = users_collection.find_one(
         {
@@ -340,12 +560,16 @@ def _active_officer_account(officer: dict) -> bool:
             "officer_id": officer_id,
             "email": email.casefold(),
         },
-        {"_id": 1, "status": 1, "is_active": 1},
+        {"_id": 1, "status": 1, "is_active": 1, "password_hash": 1},
     )
     if account is None:
         return False
-    status = str(account.get("status", "")).strip().casefold()
-    return status not in {"inactive", "pending_setup"} and account.get("is_active") is not False
+    return (
+        str(account.get("status", "")).strip().casefold() == "active"
+        and account.get("is_active") is True
+        and isinstance(account.get("password_hash"), str)
+        and bool(account["password_hash"])
+    )
 
 
 def _serialize_assignment(complaint: dict) -> dict:
@@ -387,15 +611,14 @@ def assign_complaint(complaint_id) -> dict:
     )
     canonical_category = normalize_category(raw_category)
     category_name = category_label(raw_category)
-    department_name = department_label(raw_category)
     now = datetime.now(timezone.utc)
 
     updates = {
         "category": canonical_category or raw_category,
         "category_label": category_name,
-        "department": department_name,
+        "department": None,
         "department_id": None,
-        "department_name": department_name,
+        "department_name": None,
         "region_id": None,
         "region_name": None,
         "city_name": None,
@@ -405,6 +628,7 @@ def assign_complaint(complaint_id) -> dict:
         "assigned_officer_name": None,
         "assigned_at": None,
         "assignment_updated_at": now,
+        "updated_at": now,
     }
 
     if canonical_category is None:
@@ -446,8 +670,8 @@ def assign_complaint(complaint_id) -> dict:
             else:
                 updates.update(
                     department_id=department.get("department_id"),
-                    department_name=department.get("department_name")
-                    or department_name,
+                    department_name=department.get("department_name"),
+                    department=department.get("department_name"),
                 )
                 officer_candidates = list(
                     officers_collection.find(
@@ -460,7 +684,11 @@ def assign_complaint(complaint_id) -> dict:
                 eligible = [
                     officer
                     for officer in officer_candidates
-                    if str(officer.get("status", "")).casefold() == "active"
+                    if str(officer.get("status", "")).strip().casefold() == "active"
+                    and isinstance(officer.get("name"), str)
+                    and officer["name"].strip()
+                    and isinstance(officer.get("officer_id"), str)
+                    and officer["officer_id"].strip()
                     and _active_officer_account(officer)
                 ]
                 if len(eligible) == 1:
@@ -470,8 +698,9 @@ def assign_complaint(complaint_id) -> dict:
                         assignment_reason=None,
                         assigned_officer_mongo_id=officer["_id"],
                         assigned_officer_id=officer["officer_id"],
-                        assigned_officer_name=officer.get("name"),
+                        assigned_officer_name=officer["name"],
                         assigned_at=now,
+                        status="Assigned",
                     )
                 elif len(eligible) > 1:
                     updates.update(
@@ -494,8 +723,39 @@ def assign_complaint(complaint_id) -> dict:
             "_id": complaint_id,
             "assignment_status": {"$in": list(PENDING_ASSIGNMENT_STATUSES)},
             "assigned_officer_mongo_id": None,
+            "status": "Pending",
         },
-        {"$set": updates},
+        {
+            "$set": updates,
+            **(
+                {
+                    "$push": {
+                        "status_history": {
+                            "status": "Assigned",
+                            "remarks": (
+                                f"Automatically assigned to {updates['assigned_officer_name']} "
+                                f"({updates['assigned_officer_id']}) for "
+                                f"{updates['department_name']} in {updates['region_name']}."
+                            ),
+                            "actor_role": "system",
+                            "actor_id": "system",
+                            "assigned_officer_mongo_id": updates[
+                                "assigned_officer_mongo_id"
+                            ],
+                            "assigned_officer_id": updates["assigned_officer_id"],
+                            "assigned_officer_name": updates["assigned_officer_name"],
+                            "department_id": updates["department_id"],
+                            "department_name": updates["department_name"],
+                            "region_id": updates["region_id"],
+                            "region_name": updates["region_name"],
+                            "created_at": now,
+                        }
+                    }
+                }
+                if updates.get("assignment_status") == ASSIGNED
+                else {}
+            ),
+        },
     )
     if result.matched_count == 0:
         latest = complaints_collection.find_one({"_id": complaint_id})
@@ -503,10 +763,7 @@ def assign_complaint(complaint_id) -> dict:
             raise LookupError("Complaint not found.")
         return _serialize_assignment(latest)
 
-    updated = complaints_collection.find_one({"_id": complaint_id})
-    if updated is None:
-        raise LookupError("Complaint not found after assignment update.")
-    return _serialize_assignment(updated)
+    return _serialize_assignment({**complaint, **updates})
 
 
 def reconcile_pending_complaints(
@@ -540,28 +797,63 @@ def reconcile_pending_complaints(
 
 
 def release_officer_complaints(officer_mongo_id) -> int:
-    now = datetime.now(timezone.utc)
-    result = complaints_collection.update_many(
+    released_count = 0
+    release_reason = (
+        "The assigned Officer is inactive; the complaint is awaiting "
+        "an active Officer for its verified department and region."
+    )
+    assigned_complaints = complaints_collection.find(
         {
             "assigned_officer_mongo_id": officer_mongo_id,
             "assignment_status": ASSIGNED,
-        },
-        {
-            "$set": {
-                "assignment_status": PENDING_ASSIGNMENT,
-                "assignment_reason": (
-                    "The assigned Officer is inactive; the complaint is awaiting "
-                    "an active Officer for its verified department and region."
-                ),
-                "assigned_officer_mongo_id": None,
-                "assigned_officer_id": None,
-                "assigned_officer_name": None,
-                "assigned_at": None,
-                "assignment_updated_at": now,
-            }
-        },
+            "status": "Assigned",
+        }
     )
-    return result.modified_count
+    for complaint in assigned_complaints:
+        now = datetime.now(timezone.utc)
+        history_event = {
+            "status": "Pending",
+            "event_type": "assignment_released",
+            "remarks": (
+                f"Assignment to {complaint.get('assigned_officer_name') or 'the officer'} "
+                f"({complaint.get('assigned_officer_id') or officer_mongo_id}) was "
+                "released because the officer became inactive."
+            ),
+            "actor_role": "system",
+            "actor_id": "system",
+            "released_officer_mongo_id": officer_mongo_id,
+            "released_officer_id": complaint.get("assigned_officer_id"),
+            "released_officer_name": complaint.get("assigned_officer_name"),
+            "department_id": complaint.get("department_id"),
+            "department_name": complaint.get("department_name"),
+            "region_id": complaint.get("region_id"),
+            "region_name": complaint.get("region_name"),
+            "created_at": now,
+        }
+        result = complaints_collection.update_one(
+            {
+                "_id": complaint["_id"],
+                "assigned_officer_mongo_id": officer_mongo_id,
+                "assignment_status": ASSIGNED,
+                "status": "Assigned",
+            },
+            {
+                "$set": {
+                    "assignment_status": PENDING_ASSIGNMENT,
+                    "assignment_reason": release_reason,
+                    "assigned_officer_mongo_id": None,
+                    "assigned_officer_id": None,
+                    "assigned_officer_name": None,
+                    "assigned_at": None,
+                    "assignment_updated_at": now,
+                    "status": "Pending",
+                    "updated_at": now,
+                },
+                "$push": {"status_history": history_event},
+            },
+        )
+        released_count += result.matched_count
+    return released_count
 
 
 def serialize_complaint(complaint: dict, *, image_route: str) -> dict:

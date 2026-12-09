@@ -9,6 +9,7 @@ from bson import ObjectId
 from fastapi import HTTPException
 from pymongo.errors import AutoReconnect, DuplicateKeyError
 
+from app.dependencies import auth_dependencies
 from app.dependencies.auth_dependencies import get_current_user
 from app.main import app
 from app.routes import complaint_routes
@@ -76,12 +77,60 @@ class ComplaintImageTests(unittest.TestCase):
             inserted_id=self.complaint_id,
         )
 
-    def submit_complaint(self, image, current_user=None, prediction=None):
+    def test_officer_auth_requires_an_active_completed_linked_profile(self):
+        current_user = {
+            "role": "officer",
+            "officer_id": "OFF1001",
+            "email": "officer@example.com",
+            "status": "active",
+            "is_active": True,
+            "password_hash": "account-hash",
+        }
+        officer = {
+            "_id": ObjectId(),
+            "officer_id": "OFF1001",
+            "email": "officer@example.com",
+            "status": "active",
+            "password_hash": "profile-hash",
+        }
+        officers = Mock()
+        officers.find_one.return_value = officer
+
+        with patch.object(
+            auth_dependencies,
+            "database",
+            {"officers": officers},
+        ):
+            result = auth_dependencies.get_current_officer(current_user)
+
+            incomplete_user = {
+                key: value
+                for key, value in current_user.items()
+                if key != "password_hash"
+            }
+            with self.assertRaises(HTTPException) as raised:
+                auth_dependencies.get_current_officer(incomplete_user)
+
+        self.assertEqual(result, officer)
+        self.assertEqual(raised.exception.status_code, 403)
+
+    def submit_complaint(
+        self,
+        image,
+        current_user=None,
+        prediction=None,
+        assignment_result=None,
+        assignment_error=None,
+    ):
         arguments = {
             "description": "  Broken streetlight  ",
             "address": "  Main Street  ",
             "latitude": None,
             "longitude": None,
+            "category": None,
+            "detected_issue": None,
+            "confidence": None,
+            "ai_analysis": None,
             "image": image,
             "current_user": current_user or {"_id": self.citizen_id},
         }
@@ -92,7 +141,26 @@ class ComplaintImageTests(unittest.TestCase):
                 confidence=prediction["confidence"],
                 ai_analysis=json.dumps(prediction),
             )
-        return asyncio.run(complaint_routes.create_complaint(**arguments))
+        if assignment_result is None:
+            assignment_result = {
+                "assignment_status": "pending_assignment",
+                "assignment_reason": "No test assignment was performed.",
+            }
+        assignment_patch = (
+            patch.object(
+                complaint_routes,
+                "assign_complaint",
+                side_effect=assignment_error,
+            )
+            if assignment_error is not None
+            else patch.object(
+                complaint_routes,
+                "assign_complaint",
+                return_value=assignment_result,
+            )
+        )
+        with assignment_patch:
+            return asyncio.run(complaint_routes.create_complaint(**arguments))
 
     def test_submit_stores_gridfs_id_and_returns_it(self):
         with (
@@ -117,7 +185,7 @@ class ComplaintImageTests(unittest.TestCase):
         stored = self.collection.insert_one.call_args.args[0]
         self.assertEqual(stored["image_id"], self.image_id)
         self.assertEqual(stored["complaint_code"], "CI000001")
-        self.assertNotIn("category", stored)
+        self.assertIsNone(stored["category"])
         self.assertNotIn("ai_analysis", stored)
         self.assertNotIn("image_url", stored)
         self.assertNotIn("image_public_id", stored)
@@ -138,6 +206,80 @@ class ComplaintImageTests(unittest.TestCase):
             "CI000001",
         )
         self.assertTrue(result["notification_saved"])
+
+    def test_submit_returns_assigned_status_when_unique_assignment_succeeds(self):
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ),
+        ):
+            result = self.submit_complaint(
+                FakeUpload(),
+                assignment_result={
+                    "assignment_status": "assigned",
+                    "assigned_officer_mongo_id": str(ObjectId()),
+                    "assigned_officer_id": "OFF1001",
+                    "assigned_officer_name": "Officer One",
+                },
+            )
+
+        stored = self.collection.insert_one.call_args.args[0]
+        self.assertEqual(stored["status"], "Pending")
+        self.assertEqual(stored["status_history"][0]["status"], "Pending")
+        self.assertEqual(stored["assignment_status"], "pending_assignment")
+        self.assertEqual(result["status"], "Assigned")
+        self.assertEqual(result["assignment_status"], "assigned")
+
+    def test_assignment_database_failure_is_reported_as_pending(self):
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ),
+        ):
+            result = self.submit_complaint(
+                FakeUpload(),
+                assignment_error=AutoReconnect("assignment database unavailable"),
+            )
+
+        self.assertEqual(result["status"], "Pending")
+        self.assertEqual(result["assignment_status"], "pending_assignment")
+        self.assertIn("database operation failed", result["assignment_reason"])
+        self.assertEqual(
+            self.collection.update_one.call_args.args[1]["$set"][
+                "assignment_status"
+            ],
+            "pending_assignment",
+        )
+        self.assertIn(
+            "database operation failed",
+            self.collection.update_one.call_args.args[1]["$set"][
+                "assignment_reason"
+            ],
+        )
 
     def test_submit_persists_ai_prediction_and_returns_category(self):
         prediction = {
@@ -428,6 +570,7 @@ class ComplaintImageTests(unittest.TestCase):
                 "_id": self.complaint_id,
                 "description": "Broken streetlight",
                 "category": "Street lighting",
+                "category_label": None,
                 "detected_issue": "Broken streetlight",
                 "confidence": 0.91,
                 "ai_analysis": {
@@ -471,6 +614,7 @@ class ComplaintImageTests(unittest.TestCase):
                     "complaint_id": str(self.complaint_id),
                     "description": "Broken streetlight",
                     "category": "Street lighting",
+                    "category_label": None,
                     "detected_issue": "Broken streetlight",
                     "confidence": 0.91,
                     "ai_analysis": {
@@ -483,6 +627,18 @@ class ComplaintImageTests(unittest.TestCase):
                     "latitude": 12.5,
                     "longitude": 77.6,
                     "status": "Pending",
+                    "status_remarks": None,
+                    "status_history": [],
+                    "assignment_status": "pending_assignment",
+                    "assignment_reason": None,
+                    "department_id": None,
+                    "department_name": None,
+                    "region_id": None,
+                    "region_name": None,
+                    "city_name": None,
+                    "district_name": None,
+                    "assigned_officer_id": None,
+                    "assigned_officer_name": None,
                     "created_at": created_at.isoformat(),
                     "complaint_code": "CI000001",
                     "image_url": None,
@@ -502,6 +658,18 @@ class ComplaintImageTests(unittest.TestCase):
                 "ai_analysis": 1,
                 "location": 1,
                 "status": 1,
+                "status_remarks": 1,
+                "status_history": 1,
+                "assignment_status": 1,
+                "assignment_reason": 1,
+                "department_id": 1,
+                "department_name": 1,
+                "region_id": 1,
+                "region_name": 1,
+                "city_name": 1,
+                "district_name": 1,
+                "assigned_officer_id": 1,
+                "assigned_officer_name": 1,
                 "created_at": 1,
                 "image_id": 1,
                 "image_url": 1,

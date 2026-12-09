@@ -118,3 +118,16 @@ export function updateRegionStatus(regionId, status) {
     body: { status },
   });
 }
+
+export function verifyRegionBoundary(regionId, sourceReference) {
+  return requestRegions(`/${encodeURIComponent(regionId)}/boundary/verify`, {
+    method: "POST",
+    body: { source_reference: sourceReference },
+  });
+}
+
+export function clearRegionBoundary(regionId) {
+  return requestRegions(`/${encodeURIComponent(regionId)}/boundary`, {
+    method: "DELETE",
+  });
+}

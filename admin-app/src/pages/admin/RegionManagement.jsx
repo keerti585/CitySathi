@@ -14,6 +14,8 @@ import {
   getRegions,
   updateRegion,
   updateRegionStatus,
+  verifyRegionBoundary,
+  clearRegionBoundary,
 } from "../../services/adminRegionService";
 
 function getErrorMessage(error) {
@@ -24,6 +26,100 @@ function getErrorMessage(error) {
 
 function normalizeText(value) {
   return value.trim().replace(/\s+/g, " ");
+}
+
+function stableStringify(value) {
+  if (Array.isArray(value)) {
+    return `[${value.map(stableStringify).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.keys(value)
+      .sort()
+      .map((key) => `${JSON.stringify(key)}:${stableStringify(value[key])}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+function getBoundaryStatus(region) {
+  return (
+    region.boundary_verification_status ||
+    (region.boundary_geojson ? "unverified" : "missing")
+  );
+}
+
+function validateBoundaryGeoJSON(value) {
+  let boundary;
+  try {
+    boundary = JSON.parse(value);
+  } catch {
+    return "Enter valid GeoJSON boundary JSON.";
+  }
+
+  if (
+    !boundary ||
+    typeof boundary !== "object" ||
+    !["Polygon", "MultiPolygon"].includes(boundary.type)
+  ) {
+    return "Boundary must be a GeoJSON Polygon or MultiPolygon geometry.";
+  }
+
+  const polygons =
+    boundary.type === "Polygon" ? [boundary.coordinates] : boundary.coordinates;
+  if (!Array.isArray(polygons) || polygons.length === 0) {
+    return boundary.type === "Polygon"
+      ? "A Polygon must contain at least one ring."
+      : "A MultiPolygon must contain at least one polygon.";
+  }
+
+  let positionCount = 0;
+  for (const polygon of polygons) {
+    if (!Array.isArray(polygon) || polygon.length === 0) {
+      return "Each polygon must contain at least one ring.";
+    }
+    for (const ring of polygon) {
+      if (!Array.isArray(ring) || ring.length < 4) {
+        return "Each polygon ring must contain at least four positions.";
+      }
+      positionCount += ring.length;
+      if (positionCount > 5000) {
+        return "The boundary cannot contain more than 5,000 positions.";
+      }
+      const positions = [];
+      for (const position of ring) {
+        if (
+          !Array.isArray(position) ||
+          position.length < 2 ||
+          position.some(
+            (coordinate) =>
+              typeof coordinate !== "number" || !Number.isFinite(coordinate)
+          )
+        ) {
+          return "Each position must contain finite longitude/latitude coordinates.";
+        }
+        const [longitude, latitude] = position;
+        if (
+          longitude < -180 ||
+          longitude > 180 ||
+          latitude < -90 ||
+          latitude > 90
+        ) {
+          return "Coordinates must use longitude, latitude order and valid geographic ranges.";
+        }
+        positions.push(position);
+      }
+      const first = positions[0];
+      const last = positions[positions.length - 1];
+      if (
+        first.length !== last.length ||
+        first.some((coordinate, index) => coordinate !== last[index])
+      ) {
+        return "Each polygon ring must be closed (the first and last positions must match).";
+      }
+    }
+  }
+
+  return "";
 }
 
 function validateRegion(values) {
@@ -39,19 +135,8 @@ function validateRegion(values) {
   }
 
   if (values.boundaryGeoJSON.trim()) {
-    try {
-      const boundary = JSON.parse(values.boundaryGeoJSON);
-      if (
-        !boundary ||
-        typeof boundary !== "object" ||
-        !["Polygon", "MultiPolygon"].includes(boundary.type)
-      ) {
-        errors.boundaryGeoJSON =
-          "Boundary must be a GeoJSON Polygon or MultiPolygon geometry.";
-      }
-    } catch {
-      errors.boundaryGeoJSON = "Enter valid GeoJSON boundary JSON.";
-    }
+    const boundaryError = validateBoundaryGeoJSON(values.boundaryGeoJSON);
+    if (boundaryError) errors.boundaryGeoJSON = boundaryError;
   }
 
   return errors;
@@ -64,6 +149,7 @@ function RegionFormModal({
   onClose,
   isSaving,
   errorMessage,
+  onClearBoundary,
 }) {
   const isEdit = mode === "edit";
   const [values, setValues] = useState(() =>
@@ -121,17 +207,24 @@ function RegionFormModal({
       return;
     }
 
-    let boundaryGeoJSON = null;
-    if (values.boundaryGeoJSON.trim()) {
-      boundaryGeoJSON = JSON.parse(values.boundaryGeoJSON);
-    }
-    await onSubmit({
+    const regionPayload = {
       region_name: normalizeText(values.name),
       description: normalizeText(values.description) || null,
       city_name: normalizeText(values.cityName) || null,
       district_name: normalizeText(values.districtName) || null,
-      boundary_geojson: boundaryGeoJSON,
-    });
+    };
+    if (values.boundaryGeoJSON.trim()) {
+      const suppliedBoundary = JSON.parse(values.boundaryGeoJSON);
+      const unchangedBoundary =
+        isEdit &&
+        region.boundary_geojson &&
+        stableStringify(suppliedBoundary) ===
+          stableStringify(region.boundary_geojson);
+      if (!unchangedBoundary) {
+        regionPayload.boundary_geojson = suppliedBoundary;
+      }
+    }
+    await onSubmit(regionPayload);
   }
 
   return (
@@ -248,7 +341,7 @@ function RegionFormModal({
 
           <div className="rm-field rm-field-wide">
             <label htmlFor="rm-field-boundaryGeoJSON">
-              Verified GeoJSON boundary (optional)
+              GeoJSON boundary (optional)
             </label>
             <textarea
               id="rm-field-boundaryGeoJSON"
@@ -273,14 +366,43 @@ function RegionFormModal({
               </p>
             )}
             <p className="rm-hint">
-              Paste a verified GeoJSON Polygon or MultiPolygon geometry using
-              longitude, latitude coordinate order. No boundary is inferred
-              automatically.
+              Paste an authoritative Polygon or MultiPolygon using longitude,
+              latitude order. Saving does not verify it; an administrator must
+              separately record the authoritative source after review.
             </p>
+            {isEdit && (
+              <p className={`rm-boundary-state rm-boundary-${getBoundaryStatus(region)}`}>
+                Saved boundary state:{" "}
+                {getBoundaryStatus(region) === "verified"
+                  ? "verified by an administrator"
+                  : getBoundaryStatus(region) === "invalid"
+                    ? "invalid"
+                    : getBoundaryStatus(region) === "unverified"
+                      ? "present, not verified"
+                      : "missing"}
+              </p>
+            )}
           </div>
         </div>
 
         <div className="ad-modal-actions rm-form-actions">
+          {isEdit && region.boundary_geojson && (
+            <div className="rm-clear-boundary">
+              <button
+                type="button"
+                className="rm-danger-btn"
+                onClick={onClearBoundary}
+                disabled={isSaving || region.status === "active"}
+              >
+                Clear saved boundary
+              </button>
+              {region.status === "active" && (
+                <p className="rm-hint">
+                  Deactivate this region before explicitly clearing its boundary.
+                </p>
+              )}
+            </div>
+          )}
           <button
             type="button"
             className="ad-secondary-btn"
@@ -294,6 +416,136 @@ function RegionFormModal({
           </button>
         </div>
       </form>
+    </ModalShell>
+  );
+}
+
+function BoundaryVerificationModal({
+  region,
+  onConfirm,
+  onClose,
+  isSaving,
+  errorMessage,
+}) {
+  const [sourceReference, setSourceReference] = useState("");
+
+  return (
+    <ModalShell
+      labelledBy="rm-verify-title"
+      onClose={onClose}
+      className="rm-modal"
+      closeOnBackdrop={false}
+    >
+      <div className="ad-modal-head">
+        <h2 id="rm-verify-title">Verify boundary source?</h2>
+        <button
+          type="button"
+          className="ad-icon-btn"
+          onClick={onClose}
+          disabled={isSaving}
+          aria-label="Close boundary verification"
+        >
+          <X size={18} />
+        </button>
+      </div>
+      {errorMessage && (
+        <p className="rm-form-alert" role="alert">
+          {errorMessage}
+        </p>
+      )}
+      <p className="rm-confirm-text">
+        Confirm that <strong>{region.region_name}</strong> ({region.region_id})
+        has been checked against an authoritative boundary source. Verification
+        records your administrator account and the source reference; it does not
+        change or repair the GeoJSON.
+      </p>
+      <label className="rm-field" htmlFor="rm-verification-source">
+        Authoritative source reference
+        <input
+          id="rm-verification-source"
+          className="rm-input"
+          value={sourceReference}
+          onChange={(event) => setSourceReference(event.target.value)}
+          maxLength={300}
+          placeholder="Official map, record number, or source URL"
+        />
+      </label>
+      <div className="ad-modal-actions rm-form-actions">
+        <button
+          type="button"
+          className="ad-secondary-btn"
+          onClick={onClose}
+          disabled={isSaving}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="ad-primary-btn"
+          onClick={() => onConfirm(sourceReference)}
+          disabled={isSaving || sourceReference.trim().length < 5}
+        >
+          {isSaving ? "Verifying..." : "Confirm verification"}
+        </button>
+      </div>
+    </ModalShell>
+  );
+}
+
+function BoundaryClearModal({
+  region,
+  onConfirm,
+  onClose,
+  isSaving,
+  errorMessage,
+}) {
+  return (
+    <ModalShell
+      labelledBy="rm-clear-title"
+      onClose={onClose}
+      className="rm-modal"
+      closeOnBackdrop={false}
+    >
+      <div className="ad-modal-head">
+        <h2 id="rm-clear-title">Clear saved boundary?</h2>
+        <button
+          type="button"
+          className="ad-icon-btn"
+          onClick={onClose}
+          disabled={isSaving}
+          aria-label="Close boundary clear confirmation"
+        >
+          <X size={18} />
+        </button>
+      </div>
+      {errorMessage && (
+        <p className="rm-form-alert" role="alert">
+          {errorMessage}
+        </p>
+      )}
+      <p className="rm-confirm-text">
+        This explicitly removes the saved boundary and its verification record
+        for <strong>{region.region_name}</strong> ({region.region_id}). The
+        region must be inactive first. This cannot be undone.
+      </p>
+      <div className="ad-modal-actions rm-form-actions">
+        <button
+          type="button"
+          className="ad-secondary-btn"
+          onClick={onClose}
+          disabled={isSaving}
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          className="rm-danger-btn"
+          onClick={onConfirm}
+          disabled={isSaving || region.status === "active"}
+        >
+          {isSaving ? "Clearing..." : "Clear boundary"}
+        </button>
+      </div>
     </ModalShell>
   );
 }
@@ -427,6 +679,10 @@ function RegionManagement() {
 
   const activeCount = regions.filter((region) => region.status === "active").length;
   const inactiveCount = regions.length - activeCount;
+  const activeBoundaryIssues = regions.filter(
+    (region) =>
+      region.status === "active" && getBoundaryStatus(region) !== "verified"
+  ).length;
   const activeRegion = modal?.regionId
     ? regions.find((region) => region.region_id === modal.regionId)
     : undefined;
@@ -491,7 +747,62 @@ function RegionManagement() {
         )
       );
       setModal(null);
-      setNotice(`${updated.region_name} is now ${updated.status}.`);
+      setNotice(
+        updated.assignment_reconciliation_warning
+          ? `${updated.region_name} is now ${updated.status}. ${updated.assignment_reconciliation_warning}`
+          : `${updated.region_name} is now ${updated.status}.`
+      );
+      void loadRegions();
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setUpdatingRegionId(null);
+    }
+  }
+
+  async function confirmBoundaryVerification(sourceReference) {
+    if (!activeRegion) return;
+    setApiError("");
+    setUpdatingRegionId(activeRegion.region_id);
+    try {
+      const updated = await verifyRegionBoundary(
+        activeRegion.region_id,
+        sourceReference
+      );
+      setRegions((current) =>
+        current.map((region) =>
+          region.region_id === updated.region_id ? updated : region
+        )
+      );
+      setModal(null);
+      setNotice(
+        updated.assignment_reconciliation_warning
+          ? `Boundary verified for ${updated.region_name}. ${updated.assignment_reconciliation_warning}`
+          : updated.status === "active"
+            ? `Boundary verified for ${updated.region_name}; its active status is unchanged.`
+            : `Boundary verified for ${updated.region_name}; activate it separately when ready.`
+      );
+      void loadRegions();
+    } catch (error) {
+      setApiError(getErrorMessage(error));
+    } finally {
+      setUpdatingRegionId(null);
+    }
+  }
+
+  async function confirmBoundaryClear() {
+    if (!activeRegion) return;
+    setApiError("");
+    setUpdatingRegionId(activeRegion.region_id);
+    try {
+      const updated = await clearRegionBoundary(activeRegion.region_id);
+      setRegions((current) =>
+        current.map((region) =>
+          region.region_id === updated.region_id ? updated : region
+        )
+      );
+      setModal(null);
+      setNotice(`Saved boundary cleared for ${updated.region_name}.`);
       void loadRegions();
     } catch (error) {
       setApiError(getErrorMessage(error));
@@ -540,6 +851,16 @@ function RegionManagement() {
             </p>
           )}
 
+          {activeBoundaryIssues > 0 && (
+            <p className="rm-form-alert rm-boundary-warning" role="alert">
+              {activeBoundaryIssues} active{" "}
+              {activeBoundaryIssues === 1 ? "region has" : "regions have"} a
+              missing, invalid, or unverified boundary. Automatic complaint
+              assignment is affected until every active region has a valid
+              boundary verified by an administrator.
+            </p>
+          )}
+
           <section className="ad-stats" aria-label="Region statistics">
             <div className="ad-stat-card ad-tone-green">
               <span className="ad-stat-icon">
@@ -558,7 +879,7 @@ function RegionManagement() {
               <span className="ad-stat-body">
                 <span className="ad-stat-label">Active</span>
                 <span className="ad-stat-value">{activeCount}</span>
-                <span className="ad-stat-note">Available for assignment</span>
+                <span className="ad-stat-note">Requires verified boundaries</span>
               </span>
             </div>
             <div className="ad-stat-card ad-tone-gold rm-stat-static">
@@ -654,7 +975,7 @@ function RegionManagement() {
                       <th scope="col">Region ID</th>
                       <th scope="col">Region name</th>
                       <th scope="col">Description</th>
-                      <th scope="col">Boundary</th>
+                      <th scope="col">Boundary verification</th>
                       <th scope="col">Status</th>
                       <th scope="col">Actions</th>
                     </tr>
@@ -668,9 +989,17 @@ function RegionManagement() {
                           {region.description || "—"}
                         </td>
                         <td>
-                          {region.boundary_geojson
-                            ? "Verified GeoJSON"
-                            : "Pending verification"}
+                          <span
+                            className={`rm-boundary-state rm-boundary-${getBoundaryStatus(region)}`}
+                          >
+                            {getBoundaryStatus(region) === "verified"
+                              ? "Verified by admin"
+                              : getBoundaryStatus(region) === "invalid"
+                                ? "Invalid"
+                                : getBoundaryStatus(region) === "unverified"
+                                  ? "Present — not verified"
+                                  : "Missing"}
+                          </span>
                         </td>
                         <td>
                           <span
@@ -685,6 +1014,25 @@ function RegionManagement() {
                         </td>
                         <td>
                           <div className="rm-row-actions">
+                            {region.boundary_geojson &&
+                              getBoundaryStatus(region) !== "verified" && (
+                                <button
+                                  type="button"
+                                  className="ad-view-btn"
+                                  onClick={() =>
+                                    setModal({
+                                      type: "verify-boundary",
+                                      regionId: region.region_id,
+                                    })
+                                  }
+                                  disabled={
+                                    updatingRegionId === region.region_id ||
+                                    loadingRegionId === region.region_id
+                                  }
+                                >
+                                  Verify boundary
+                                </button>
+                              )}
                             <button
                               type="button"
                               className="ad-view-btn"
@@ -713,7 +1061,9 @@ function RegionManagement() {
                               }
                               disabled={
                                 updatingRegionId === region.region_id ||
-                                loadingRegionId === region.region_id
+                                loadingRegionId === region.region_id ||
+                                (region.status !== "active" &&
+                                  getBoundaryStatus(region) !== "verified")
                               }
                               aria-label={`${
                                 region.status === "active" ? "Deactivate" : "Activate"
@@ -725,6 +1075,12 @@ function RegionManagement() {
                                   ? "Deactivate"
                                   : "Activate"}
                             </button>
+                            {region.status !== "active" &&
+                              getBoundaryStatus(region) !== "verified" && (
+                                <span className="rm-hint">
+                                  Verify boundary before activation
+                                </span>
+                              )}
                           </div>
                         </td>
                       </tr>
@@ -755,6 +1111,32 @@ function RegionManagement() {
           onSubmit={handleSaveRegion}
           onClose={() => !isSaving && setModal(null)}
           isSaving={isSaving}
+          errorMessage={apiError}
+          onClearBoundary={() =>
+            setModal({
+              type: "clear-boundary",
+              regionId: activeRegion.region_id,
+            })
+          }
+        />
+      )}
+      {modal?.type === "verify-boundary" && activeRegion && (
+        <BoundaryVerificationModal
+          region={activeRegion}
+          onConfirm={(sourceReference) =>
+            void confirmBoundaryVerification(sourceReference)
+          }
+          onClose={() => !updatingRegionId && setModal(null)}
+          isSaving={updatingRegionId === activeRegion.region_id}
+          errorMessage={apiError}
+        />
+      )}
+      {modal?.type === "clear-boundary" && activeRegion && (
+        <BoundaryClearModal
+          region={activeRegion}
+          onConfirm={() => void confirmBoundaryClear()}
+          onClose={() => !updatingRegionId && setModal(null)}
+          isSaving={updatingRegionId === activeRegion.region_id}
           errorMessage={apiError}
         />
       )}

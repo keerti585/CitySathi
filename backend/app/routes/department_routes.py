@@ -1,9 +1,10 @@
 import logging
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import PyMongoError
 
+from app.dependencies.auth_dependencies import require_role
 from app.services.department_service import (
     DepartmentConflictError,
     DepartmentInUseError,
@@ -15,7 +16,11 @@ from app.services.department_service import (
     update_department,
 )
 
-router = APIRouter(prefix="/departments", tags=["Departments"])
+router = APIRouter(
+    prefix="/departments",
+    tags=["Departments"],
+    dependencies=[Depends(require_role("admin"))],
+)
 logger = logging.getLogger(__name__)
 
 

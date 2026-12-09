@@ -1,8 +1,4 @@
-import {
-  useEffect,
-  useRef,
-  useState,
-} from "react";
+import { useEffect, useRef, useState } from "react";
 import { Outlet } from "react-router-dom";
 import { ComplaintDraftContext } from "./complaintDraftContext";
 
@@ -12,24 +8,26 @@ const EMPTY_DRAFT = {
   selectedLocation: null,
   photo: null,
   photoPreview: "",
-  aiPrediction: null,
+  aiDetection: null,
 };
 
 export function ComplaintDraftProvider() {
   const [draft, setDraft] = useState(EMPTY_DRAFT);
   const photoPreviewRef = useRef("");
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    return () => {
       if (photoPreviewRef.current) {
         URL.revokeObjectURL(photoPreviewRef.current);
       }
-    },
-    []
-  );
+    };
+  }, []);
 
   function updateDraft(updates) {
-    setDraft((currentDraft) => ({ ...currentDraft, ...updates }));
+    setDraft((currentDraft) => ({
+      ...currentDraft,
+      ...updates,
+    }));
   }
 
   function setDraftPhoto(photo) {
@@ -37,6 +35,7 @@ export function ComplaintDraftProvider() {
     const nextPreview = photo ? URL.createObjectURL(photo) : "";
 
     photoPreviewRef.current = nextPreview;
+
     if (previousPreview) {
       URL.revokeObjectURL(previousPreview);
     }
@@ -45,13 +44,27 @@ export function ComplaintDraftProvider() {
       ...currentDraft,
       photo,
       photoPreview: nextPreview,
-      aiPrediction: null,
+      aiDetection: null,
     }));
+  }
+
+  function clearDraft() {
+    if (photoPreviewRef.current) {
+      URL.revokeObjectURL(photoPreviewRef.current);
+      photoPreviewRef.current = "";
+    }
+
+    setDraft({ ...EMPTY_DRAFT });
   }
 
   return (
     <ComplaintDraftContext.Provider
-      value={{ draft, updateDraft, setDraftPhoto }}
+      value={{
+        draft,
+        updateDraft,
+        setDraftPhoto,
+        clearDraft,
+      }}
     >
       <Outlet />
     </ComplaintDraftContext.Provider>

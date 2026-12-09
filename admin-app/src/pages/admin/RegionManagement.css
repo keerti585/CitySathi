@@ -266,6 +266,46 @@
   font-weight: 600;
 }
 
+.rm-boundary-warning {
+  border-color: #e2c98a;
+  background: #fff8e6;
+  color: #765b12;
+  line-height: 1.5;
+}
+
+.rm-boundary-state {
+  display: inline-block;
+  padding: 4px 7px;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.rm-boundary-missing,
+.rm-boundary-invalid {
+  background: #fdecea;
+  color: #8f2c24;
+}
+
+.rm-boundary-unverified {
+  background: #fff3d4;
+  color: #765b12;
+}
+
+.rm-boundary-verified {
+  background: #e5f3e8;
+  color: #1d6b43;
+}
+
+.rm-clear-boundary {
+  flex: 1 1 100%;
+}
+
+.rm-clear-boundary .rm-hint {
+  margin-top: 5px;
+}
+
 .rm-form-actions {
   margin-top: 16px;
 }
