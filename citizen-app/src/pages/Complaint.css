@@ -111,6 +111,7 @@
 ================================= */
 
 .complaint-card input:not([type="file"]),
+.complaint-card select,
 .complaint-card textarea {
   display: block;
   width: 100%;
@@ -126,10 +127,23 @@
 }
 
 .complaint-card input:focus,
+.complaint-card select:focus,
 .complaint-card textarea:focus {
   outline: none;
   border-color: #174e3d;
   box-shadow: 0 0 0 3px rgba(23, 78, 61, 0.10);
+}
+
+.form-section > label {
+  display: block;
+  margin: 14px 0 7px;
+  color: #174e3d;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.complaint-card select {
+  min-height: 46px;
 }
 
 .complaint-card textarea {

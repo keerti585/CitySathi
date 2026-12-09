@@ -30,6 +30,9 @@ class OfficerComplaintApiTests(unittest.TestCase):
             "complaint_code": "CI000123",
             "description": "Uncollected waste",
             "category": "Garbage",
+            "department": "Sanitation",
+            "region": "Vidyagiri",
+            "assignment_status": "assigned",
             "location": {
                 "address": "Vidyagiri",
                 "latitude": 16.17,
@@ -48,7 +51,11 @@ class OfficerComplaintApiTests(unittest.TestCase):
         with (
             patch(
                 "app.routes.officer_routes.officers_collection.find_one",
-                return_value={"_id": officer_object_id},
+                return_value={
+                    "_id": officer_object_id,
+                    "department": "Sanitation",
+                    "region": "Vidyagiri",
+                },
             ),
             patch(
                 "app.routes.officer_routes.users_collection.find_one",
@@ -57,6 +64,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
             patch(
                 "app.routes.officer_routes.complaints_collection",
                 complaint_collection,
+            ),
+            patch(
+                "app.routes.officer_routes.resolve_region",
+                return_value=("Vidyagiri", True),
             ),
         ):
             response = self.client.get("/officers/complaints")
@@ -70,10 +81,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
                     "type": "Garbage",
                     "description": "Uncollected waste",
                     "location": "Vidyagiri",
-                    "region": "",
+                    "region": "Vidyagiri",
                     "priority": "High",
                     "status": "In Progress",
-                    "department": "",
+                    "department": "Sanitation",
                     "assignedOfficerId": "OFF1001",
                     "assignedOfficer": "",
                     "lat": 16.17,
@@ -100,7 +111,11 @@ class OfficerComplaintApiTests(unittest.TestCase):
         with (
             patch(
                 "app.routes.officer_routes.officers_collection.find_one",
-                return_value=None,
+                return_value={
+                    "_id": ObjectId(),
+                    "department": "Sanitation",
+                    "region": "Vidyagiri",
+                },
             ),
             patch(
                 "app.routes.officer_routes.users_collection.find_one",
@@ -115,6 +130,70 @@ class OfficerComplaintApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 503)
         self.assertIn("Unable to retrieve assigned complaints", response.json()["detail"])
+
+    def test_complaints_from_another_department_or_region_are_hidden(self):
+        officer_object_id = ObjectId()
+        assigned = {
+            "_id": ObjectId(),
+            "complaint_code": "CI000123",
+            "category": "Garbage",
+            "department": "Sanitation",
+            "region": "Vidyagiri",
+            "location": {"address": "Vidyagiri"},
+            "status": "Pending",
+            "assigned_officer_id": "OFF1001",
+        }
+        wrong_department = {
+            **assigned,
+            "_id": ObjectId(),
+            "complaint_code": "CI000124",
+            "category": "Pothole",
+            "department": "PWD",
+        }
+        wrong_region = {
+            **assigned,
+            "_id": ObjectId(),
+            "complaint_code": "CI000125",
+            "region": "Navanagar",
+        }
+        complaint_collection = Mock()
+        complaint_collection.find.return_value.sort.return_value = FakeCursor(
+            [assigned, wrong_department, wrong_region]
+        )
+
+        with (
+            patch(
+                "app.routes.officer_routes.officers_collection.find_one",
+                return_value={
+                    "_id": officer_object_id,
+                    "department": "Sanitation",
+                    "region": "Vidyagiri",
+                },
+            ),
+            patch(
+                "app.routes.officer_routes.users_collection.find_one",
+                return_value=None,
+            ),
+            patch(
+                "app.routes.officer_routes.complaints_collection",
+                complaint_collection,
+            ),
+            patch(
+                "app.routes.officer_routes.resolve_region",
+                side_effect=[
+                    ("Vidyagiri", True),
+                    ("Vidyagiri", True),
+                    ("Navanagar", True),
+                ],
+            ),
+        ):
+            response = self.client.get("/officers/complaints")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            [item["id"] for item in response.json()["complaints"]],
+            ["CI000123"],
+        )
 
 
 if __name__ == "__main__":

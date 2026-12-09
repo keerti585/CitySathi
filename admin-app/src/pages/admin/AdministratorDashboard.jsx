@@ -12,7 +12,12 @@ import {
   priorityClass,
 } from "../../data/complaintsData";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
-import { useComplaints, useOfficers, useUrgentComplaints } from "../../data/complaintStore";
+import {
+  useAdminData,
+  useComplaints,
+  useOfficers,
+  useUrgentComplaints,
+} from "../../data/complaintStore";
 
 /* ------------------------------------------------------------------ */
 /* Component                                                           */
@@ -33,6 +38,7 @@ function AdministratorDashboard() {
   const complaints = useComplaints();
   const officers = useOfficers();
   const urgentComplaints = useUrgentComplaints();
+  const { loading: complaintsLoading, error: complaintsError } = useAdminData();
   const [analyticsRegion, setAnalyticsRegion] = useState("All");
   const [analyticsDepartment, setAnalyticsDepartment] = useState("All");
   const complaintTypes = useMemo(
@@ -106,6 +112,11 @@ function AdministratorDashboard() {
   }));
   const assignedOpenIds = new Set(officers.flatMap((officer) => officer.assignedIds));
   const unassignedCount = complaints.filter((item) => item.status !== "Resolved" && (analyticsRegion === "All" || (item.region || item.location) === analyticsRegion) && (analyticsDepartment === "All" || getComplaintDepartment(item) === analyticsDepartment) && !assignedOpenIds.has(item.id)).length;
+  const unassignedOpenComplaints = complaints.filter(
+    (item) =>
+      item.status !== "Resolved" &&
+      (!assignedOpenIds.has(item.id) || item.assignmentReason)
+  );
   const percentage = (count) => (stats.total ? Math.round((count / stats.total) * 100) : 0);
 
   /* ---------- Donut chart geometry ---------- */
@@ -237,6 +248,8 @@ function AdministratorDashboard() {
         />
 
         <main className="ad-content">
+          {complaintsError && <p role="alert">{complaintsError}</p>}
+          {complaintsLoading && <p role="status">Loading complaints and assignments...</p>}
           {/* ---------- Statistics ---------- */}
           <section className="ad-stats" aria-label="Complaint statistics">
             {statCards.map((card) => {
@@ -263,6 +276,32 @@ function AdministratorDashboard() {
               );
             })}
           </section>
+
+          {unassignedOpenComplaints.length > 0 && (
+            <section className="ad-card" aria-labelledby="ad-unassigned-title">
+              <div className="ad-card-head">
+                <h2 id="ad-unassigned-title">Unassigned complaints</h2>
+                <button
+                  type="button"
+                  className="ad-link-btn"
+                  onClick={() => navigate("/admin/tracking")}
+                >
+                  Review assignments
+                </button>
+              </div>
+              <ul>
+                {unassignedOpenComplaints.slice(0, 6).map((complaint) => (
+                  <li key={complaint.id}>
+                    <strong>{complaint.id}</strong>
+                    {" — "}{complaint.type || "Uncategorized"}
+                    {" · "}{getComplaintDepartment(complaint)}
+                    {" · "}{complaint.region || "Region unidentified"}
+                    <p>{complaint.assignmentReason || "No officer has been assigned yet."}</p>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
 
           {/* ---------- Chart + Recent complaints ---------- */}
           <div className="ad-grid-top">

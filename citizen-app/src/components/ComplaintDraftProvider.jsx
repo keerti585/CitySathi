@@ -7,6 +7,8 @@ import { Outlet } from "react-router-dom";
 import { ComplaintDraftContext } from "./complaintDraftContext";
 
 const EMPTY_DRAFT = {
+  category: "",
+  region: "",
   description: "",
   location: "",
   selectedLocation: null,

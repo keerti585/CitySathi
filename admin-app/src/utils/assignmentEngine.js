@@ -1,4 +1,9 @@
-import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../data/departmentsData";
+import {
+  UNASSIGNED_DEPARTMENT,
+  getComplaintDepartment,
+  normalizeDepartment,
+  normalizeRegion,
+} from "../data/departmentsData";
 import { getEligibleOfficers } from "../data/complaintStore";
 
 /* ------------------------------------------------------------------ */
@@ -31,10 +36,6 @@ export const ASSIGNMENT_STATE_LABELS = {
 };
 
 const NO_LOAD = { open: 0, pending: 0, inProgress: 0, high: 0 };
-
-function normalize(value) {
-  return String(value || "").trim().toLowerCase();
-}
 
 function safeDepartment(complaint) {
   let department;
@@ -100,13 +101,22 @@ export function describeAssignment(complaint, snapshot) {
       problem: `${officer.name} is inactive and cannot take complaints.`,
     };
   }
-  if (normalize(officer.department) !== normalize(department)) {
+  if (normalizeDepartment(officer.department) !== normalizeDepartment(department)) {
     return {
       state: "needs-reassignment",
       department,
       officerId,
       officer,
       problem: `${officer.name} belongs to ${officer.department}, not ${department}.`,
+    };
+  }
+  if (normalizeRegion(officer.region) !== normalizeRegion(complaint.region)) {
+    return {
+      state: "needs-reassignment",
+      department,
+      officerId,
+      officer,
+      problem: `${officer.name} is assigned to ${officer.region}, not this complaint's region.`,
     };
   }
   return { state: "assigned", department, officerId, officer, problem: "" };
@@ -223,21 +233,23 @@ export function recommend(complaint, snapshot, workloads) {
   if (eligibleOfficers.length === 0) {
     const department = assignment.department;
     const reasons = [];
-    if (department === UNASSIGNED_DEPARTMENT) {
+    if (complaint.assignmentReason) {
+      reasons.push(complaint.assignmentReason);
+    } else if (department === UNASSIGNED_DEPARTMENT) {
       reasons.push("The department of this complaint could not be determined, so no officer can be matched.");
     } else {
       const inDepartment = officers.filter(
-        (officer) => normalize(officer.department) === normalize(department)
+        (officer) =>
+          officer.status === "Active" &&
+          normalizeDepartment(officer.department) === normalizeDepartment(department)
       );
       if (inDepartment.length === 0) {
-        reasons.push(`No officers are registered in ${department}.`);
+        reasons.push(`No active officers are registered in ${department}.`);
       } else {
-        reasons.push(
-          `${plural(inDepartment.length, "officer is", "officers are")} registered in ${department}, but none are active.`
-        );
+        reasons.push(`No active ${department} officer is registered in ${complaint.region || "this region"}.`);
       }
-      reasons.push("Activate or add an officer on Officer Management, then review this complaint again.");
     }
+    reasons.push("Register and activate an officer for this department and region, then review the complaint again.");
     if (assignment.officer && assignment.state === "needs-reassignment") {
       reasons.push(`Until then the complaint stays with ${assignment.officer.name}.`);
     }

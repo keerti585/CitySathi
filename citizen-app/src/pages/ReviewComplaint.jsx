@@ -57,6 +57,8 @@ function ReviewComplaint() {
     }
 
     const formData = new FormData();
+    formData.append("category", draft.category);
+    formData.append("region", draft.region);
     formData.append("description", (draft.description || "").trim());
     formData.append("address", draft.location.trim());
     formData.append("image", draft.photo);
@@ -147,10 +149,11 @@ function ReviewComplaint() {
             <dl className="review-fields">
               <div>
                 <dt>Issue category</dt>
-                <dd>
-                  Not provided
-                  <small>The current complaint form does not collect a category.</small>
-                </dd>
+                <dd>{draft.category}</dd>
+              </div>
+              <div>
+                <dt>Region</dt>
+                <dd>{draft.region}</dd>
               </div>
               <div>
                 <dt>Description</dt>

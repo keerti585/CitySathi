@@ -17,6 +17,13 @@ from app.services.officer_service import (
     update_officer_profile,
     verify_officer_activation,
 )
+from app.services.complaint_assignment_service import (
+    department_for_category,
+    departments_match,
+    normalize_key,
+    officer_assignment_scope,
+    resolve_region,
+)
 from app.services.officer_security_services import (
     OfficerSecurityDependencyUnavailable,
     check_officer_rate_limit,
@@ -212,12 +219,23 @@ def list_assigned_complaints(payload=Depends(require_officer)):
     officer_id = payload["officer_id"]
 
     try:
+        officer_record = officers_collection.find_one(
+            {"officer_id": officer_id},
+            {
+                "_id": 1,
+                "department": 1,
+                "department_id": 1,
+                "region": 1,
+                "region_id": 1,
+            },
+        )
+        if officer_record is None:
+            return {"complaints": []}
+        officer_department, officer_region = officer_assignment_scope(officer_record)
+
         assignment_values = {officer_id}
         officer_records = [
-            officers_collection.find_one(
-                {"officer_id": officer_id},
-                {"_id": 1},
-            ),
+            officer_record,
             users_collection.find_one(
                 {
                     "role": "officer",
@@ -277,6 +295,7 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "worker_longitude": 1,
             "task": 1,
             "created_at": 1,
+            "assignment_status": 1,
         }
         records = list(
             complaints_collection.find(assignment_query, projection).sort(
@@ -292,6 +311,28 @@ def list_assigned_complaints(payload=Depends(require_officer)):
 
     serialized = []
     for complaint in records:
+        assigned_id = (
+            complaint.get("assigned_officer_id")
+            or complaint.get("assignedOfficerId")
+            or complaint.get("assigned_to")
+            or complaint.get("assignedToId")
+        )
+        assignment_value_strings = {str(value).upper() for value in assignment_values}
+        if (
+            complaint.get("assignment_status") == "unassigned"
+            or assigned_id is None
+            or str(assigned_id).upper() not in assignment_value_strings
+        ):
+            continue
+
+        category = (
+            complaint.get("category")
+            or complaint.get("issue_type")
+            or complaint.get("issueType")
+        )
+        department = department_for_category(category) or (
+            complaint.get("department") or complaint.get("assigned_department")
+        )
         location = complaint.get("location") or {}
         if isinstance(location, dict):
             address = location.get("address") or ""
@@ -307,6 +348,21 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             address = location
             latitude = complaint.get("latitude")
             longitude = complaint.get("longitude")
+
+        region, region_is_registered = resolve_region(
+            complaint.get("region")
+            or complaint.get("assigned_region")
+            or complaint.get("area")
+            or complaint.get("ward"),
+            address,
+        )
+        if (
+            not region_is_registered
+            or not department
+            or not departments_match(department, officer_department)
+            or normalize_key(region) != normalize_key(officer_region)
+        ):
+            continue
 
         worker = complaint.get("worker")
         worker_record = worker if isinstance(worker, dict) else {}
@@ -325,28 +381,13 @@ def list_assigned_complaints(payload=Depends(require_officer)):
         serialized.append(
             {
                 "id": complaint.get("complaint_code") or str(complaint["_id"]),
-                "type": (
-                    complaint.get("category")
-                    or complaint.get("issue_type")
-                    or complaint.get("issueType")
-                    or "Complaint"
-                ),
+                "type": category or "Complaint",
                 "description": complaint.get("description", ""),
                 "location": address,
-                "region": (
-                    complaint.get("region")
-                    or complaint.get("assigned_region")
-                    or complaint.get("area")
-                    or complaint.get("ward")
-                    or ""
-                ),
+                "region": region,
                 "priority": complaint.get("priority") or "",
                 "status": complaint.get("status") or "",
-                "department": (
-                    complaint.get("department")
-                    or complaint.get("assigned_department")
-                    or ""
-                ),
+                "department": department or "",
                 "assignedOfficerId": (
                     complaint.get("assigned_officer_id")
                     or complaint.get("assignedOfficerId")

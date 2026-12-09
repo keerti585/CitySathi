@@ -16,6 +16,7 @@ from app.routes.admin_auth_routes import router as admin_auth_router
 from app.routes.admin_department_routes import router as admin_department_router
 from app.routes.admin_region_routes import router as admin_region_router
 from app.routes.admin_officer_routes import router as admin_officer_router
+from app.routes.admin_complaint_routes import router as admin_complaint_router
 from app.routes.officer_setup_routes import router as officer_setup_router
 
 # Officer routes
@@ -37,6 +38,8 @@ app.add_middleware(
     allow_origins=[
         "http://localhost:5173",
         "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
     ],
     allow_credentials=True,
     allow_methods=["*"],
@@ -60,6 +63,7 @@ app.include_router(admin_auth_router)
 app.include_router(admin_department_router)
 app.include_router(admin_region_router)
 app.include_router(admin_officer_router)
+app.include_router(admin_complaint_router)
 app.include_router(officer_setup_router)
 
 # Officer routes

@@ -28,10 +28,14 @@ import {
 } from "../../data/complaintsData";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
 import {
+  assignOfficer,
   changeStatus,
   getAllowedNextStatuses,
+  getEligibleOfficers,
+  useAdminData,
   useComplaintStore,
 } from "../../data/complaintStore";
+import { buildWorkloads, recommend } from "../../utils/assignmentEngine";
 import { getSettings } from "../../data/settingsStore";
 
 /* ------------------------------------------------------------------ */
@@ -111,15 +115,21 @@ function StatusModal({ row, onSubmit, onClose }) {
 
   const [next, setNext] = useState("");
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     if (!next) {
       setError("Select the new status.");
       return;
     }
-    const result = onSubmit(next);
-    if (!result.ok) setError(result.error);
+    setSaving(true);
+    try {
+      const result = await onSubmit(next);
+      if (!result.ok) setError(result.error);
+    } finally {
+      setSaving(false);
+    }
   }
 
   return (
@@ -197,8 +207,105 @@ function StatusModal({ row, onSubmit, onClose }) {
           <button type="button" className="ad-secondary-btn" onClick={onClose}>
             Cancel
           </button>
-          <button type="submit" className="ad-primary-btn" disabled={usable.length === 0}>
-            Update status
+          <button type="submit" className="ad-primary-btn" disabled={usable.length === 0 || saving}>
+            {saving ? "Saving..." : "Update status"}
+          </button>
+        </div>
+      </form>
+    </ModalShell>
+  );
+}
+
+function AssignmentModal({ row, snapshot, onSubmit, onClose }) {
+  const { complaint } = row;
+  const assignment = recommend(complaint, snapshot, buildWorkloads(snapshot));
+  const eligible = getEligibleOfficers(snapshot.officers, complaint);
+  const initialOfficerId =
+    assignment.recommended?.officer.id ||
+    (eligible.some((officer) => officer.id === row.savedOfficer?.id) ? row.savedOfficer.id : "");
+  const [officerId, setOfficerId] = useState(initialOfficerId);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(event) {
+    event.preventDefault();
+    if (!officerId) {
+      setError("Select an eligible active officer.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await onSubmit(officerId);
+      if (!result.ok) setError(result.error);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <ModalShell
+      labelledBy="ct-assign-title"
+      onClose={onClose}
+      className="ct-modal"
+      closeOnBackdrop={false}
+    >
+      <ModalHead
+        id="ct-assign-title"
+        title={row.savedOfficer ? "Reassign Complaint" : "Assign Complaint"}
+        onClose={onClose}
+        closeLabel="Close assignment form"
+      />
+      <form onSubmit={handleSubmit} noValidate>
+        <dl className="ad-details">
+          <div><dt>Complaint</dt><dd>{complaint.id}</dd></div>
+          <div><dt>Category</dt><dd>{complaint.type || DASH}</dd></div>
+          <div><dt>Department</dt><dd>{row.department || "Unassigned"}</dd></div>
+          <div><dt>Region</dt><dd>{complaint.region || "Unidentified"}</dd></div>
+          <div className="ct-dd-wide">
+            <dt>Current assignment</dt>
+            <dd>
+              {row.savedOfficer
+                ? `${row.savedOfficer.name} (${row.savedOfficer.id})`
+                : row.officer
+                ? `${row.officer.name} (${row.officer.id})`
+                : "Unassigned"}
+            </dd>
+          </div>
+        </dl>
+        {eligible.length > 0 ? (
+          <div className="ct-field">
+            <label htmlFor="ct-assigned-officer">Eligible active officer</label>
+            <select
+              id="ct-assigned-officer"
+              className="ct-input"
+              value={officerId}
+              onChange={(event) => {
+                setOfficerId(event.target.value);
+                setError("");
+              }}
+            >
+              <option value="">Select an officer</option>
+              {eligible.map((officer) => (
+                <option key={officer.id} value={officer.id}>
+                  {officer.name} ({officer.id}) - {officer.region}
+                </option>
+              ))}
+            </select>
+            {assignment.reasons.map((reason) => (
+              <p className="ct-hint" key={reason}>{reason}</p>
+            ))}
+          </div>
+        ) : (
+          <p className="ct-note ct-note-warn" role="status">
+            {complaint.assignmentReason ||
+              `No active ${row.department || "matching department"} officer is registered in ${complaint.region || "this region"}. The complaint will remain unassigned.`}
+          </p>
+        )}
+        {error && <p className="ct-error" role="alert">{error}</p>}
+        <div className="ad-modal-actions ct-actions">
+          <button type="button" className="ad-secondary-btn" onClick={onClose}>Cancel</button>
+          <button type="submit" className="ad-primary-btn" disabled={!eligible.length || saving}>
+            {saving ? "Saving..." : "Save assignment"}
           </button>
         </div>
       </form>
@@ -229,7 +336,7 @@ function ComplaintTracking() {
 
   const resultsRef = useRef(null);
 
-  /* Shared in-memory store: every admin page reads the same records. */
+  const { loading: complaintsLoading, error: complaintsError } = useAdminData();
   const store = useComplaintStore();
 
   /* ---------- Derived data ---------- */
@@ -239,12 +346,14 @@ function ComplaintTracking() {
       store.complaints.map((complaint) => {
         const department = getComplaintDepartment(complaint);
         const officerId = store.assignments[complaint.id];
+        const savedOfficer = officerId ? store.officersById.get(officerId) || null : null;
         return {
           id: complaint.id,
           complaint,
           title: complaintTitle(complaint),
           department: department === UNASSIGNED_DEPARTMENT ? "" : department,
-          officer: officerId ? store.officersById.get(officerId) || null : null,
+          officer: complaint.assignmentStatus === "assigned" ? savedOfficer : null,
+          savedOfficer,
         };
       }),
     [store]
@@ -367,10 +476,19 @@ function ComplaintTracking() {
     }
   }
 
-  function handleStatus(nextStatus) {
-    const result = changeStatus(modal.id, nextStatus);
+  async function handleStatus(nextStatus) {
+    const result = await changeStatus(modal.id, nextStatus);
     if (result.ok) {
       setNotice(`${modal.id} status changed from ${result.previousStatus} to ${result.status}.`);
+      setModal(null);
+    }
+    return result;
+  }
+
+  async function handleAssignment(officerId) {
+    const result = await assignOfficer(modal.id, officerId);
+    if (result.ok) {
+      setNotice(`${modal.id} assigned to ${result.officer.name}.`);
       setModal(null);
     }
     return result;
@@ -401,6 +519,8 @@ function ComplaintTracking() {
         />
 
         <main className="ad-content">
+          {complaintsError && <p role="alert">{complaintsError}</p>}
+          {complaintsLoading && <p role="status">Loading complaints and assignments...</p>}
           {/* ---------- Summary ---------- */}
           <section className="ad-stats ct-stats" aria-label="Assignment statistics">
             <StatCard
@@ -450,11 +570,6 @@ function ComplaintTracking() {
                 Clear filters
               </button>
             </div>
-            <p className="ct-demo-note">
-              Assignments and status changes are held in memory for this browser session and are not sent
-              to a server.
-            </p>
-
             <div className="ct-filters">
               <div className="ct-field ct-field-search">
                 <label htmlFor="ct-search">Search</label>
@@ -564,6 +679,7 @@ function ComplaintTracking() {
                         <th scope="col">Title</th>
                         <th scope="col">Category</th>
                         <th scope="col">Department</th>
+                        <th scope="col">Region</th>
                         <th scope="col">Assigned Officer</th>
                         <th scope="col">Priority</th>
                         <th scope="col">Status</th>
@@ -599,6 +715,7 @@ function ComplaintTracking() {
                               )}
                             </td>
                             <td className="ct-dept-cell">{row.department || DASH}</td>
+                            <td>{complaint.region || DASH}</td>
                             <td className="ct-officer-cell">
                               {officer ? (
                                 <>
@@ -610,6 +727,9 @@ function ComplaintTracking() {
                                 </>
                               ) : (
                                 <span className="ct-tag ct-tag-unassigned">Unassigned</span>
+                              )}
+                              {complaint.assignmentReason && (
+                                <span className="ct-sub">{complaint.assignmentReason}</span>
                               )}
                             </td>
                             <td>
@@ -632,6 +752,15 @@ function ComplaintTracking() {
                                   aria-label={`View details for ${row.id}`}
                                 >
                                   <Eye size={13} aria-hidden="true" /> View
+                                </button>
+                                <button
+                                  type="button"
+                                  className="ad-view-btn"
+                                  disabled={complaint.status === "Resolved"}
+                                  onClick={() => setModal({ type: "assign", id: row.id })}
+                                  aria-label={`${row.savedOfficer ? "Reassign" : "Assign"} officer for ${row.id}`}
+                                >
+                                  <UserCheck size={13} aria-hidden="true" /> {row.savedOfficer ? "Reassign" : "Assign"}
                                 </button>
                                 <button
                                   type="button"
@@ -720,6 +849,15 @@ function ComplaintTracking() {
           key={`status-${modalRow.id}`}
           row={modalRow}
           onSubmit={handleStatus}
+          onClose={() => setModal(null)}
+        />
+      )}
+      {modal && modal.type === "assign" && modalRow && (
+        <AssignmentModal
+          key={`assign-${modalRow.id}`}
+          row={modalRow}
+          snapshot={store}
+          onSubmit={handleAssignment}
           onClose={() => setModal(null)}
         />
       )}

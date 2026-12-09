@@ -77,16 +77,30 @@ class ComplaintImageTests(unittest.TestCase):
         )
 
     def submit_complaint(self, image, current_user=None):
-        return asyncio.run(
-            complaint_routes.create_complaint(
-                description="  Broken streetlight  ",
-                address="  Main Street  ",
-                latitude=None,
-                longitude=None,
-                image=image,
-                current_user=current_user or {"_id": self.citizen_id},
+        with (
+            patch.object(
+                complaint_routes,
+                "resolve_region",
+                return_value=("Vidyagiri", True),
+            ),
+            patch.object(
+                complaint_routes,
+                "eligible_officers",
+                return_value=[],
+            ),
+        ):
+            return asyncio.run(
+                complaint_routes.create_complaint(
+                    description="  Broken streetlight  ",
+                    address="  Main Street  ",
+                    category="Broken Streetlight",
+                    region="Vidyagiri",
+                    latitude=None,
+                    longitude=None,
+                    image=image,
+                    current_user=current_user or {"_id": self.citizen_id},
+                )
             )
-        )
 
     def test_submit_stores_gridfs_id_and_returns_it(self):
         with (
@@ -111,6 +125,12 @@ class ComplaintImageTests(unittest.TestCase):
         stored = self.collection.insert_one.call_args.args[0]
         self.assertEqual(stored["image_id"], self.image_id)
         self.assertEqual(stored["complaint_code"], "CI000001")
+        self.assertEqual(stored["category"], "Broken Streetlight")
+        self.assertEqual(stored["department"], "Streetlight")
+        self.assertEqual(stored["region"], "Vidyagiri")
+        self.assertIsNone(stored["assigned_officer_id"])
+        self.assertEqual(stored["assignment_status"], "unassigned")
+        self.assertIn("No active Streetlight officer", stored["assignment_reason"])
         self.assertNotIn("image_url", stored)
         self.assertNotIn("image_public_id", stored)
         self.assertEqual(result["image_id"], str(self.image_id))
@@ -374,6 +394,7 @@ class ComplaintImageTests(unittest.TestCase):
                     "latitude": 12.5,
                     "longitude": 77.6,
                 },
+                "region": "Vidyagiri",
                 "status": "Pending",
                 "created_at": created_at,
                 "image_id": self.image_id,
@@ -405,6 +426,7 @@ class ComplaintImageTests(unittest.TestCase):
                     "description": "Broken streetlight",
                     "category": "Street lighting",
                     "address": "Main Street",
+                    "region": "Vidyagiri",
                     "latitude": 12.5,
                     "longitude": 77.6,
                     "status": "Pending",
@@ -423,6 +445,7 @@ class ComplaintImageTests(unittest.TestCase):
                 "issue_type": 1,
                 "issueType": 1,
                 "location": 1,
+                "region": 1,
                 "status": 1,
                 "created_at": 1,
                 "image_id": 1,

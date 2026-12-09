@@ -4,10 +4,38 @@ import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
 import "./Complaint.css";
 
+const COMPLAINT_CATEGORIES = [
+  "Garbage",
+  "Waste Collection",
+  "Garbage Overflow",
+  "Pothole",
+  "Road Damage",
+  "Broken Streetlight",
+  "Damaged Streetlight",
+  "Streetlight",
+  "Electrical Issues",
+  "Water Leakage",
+  "Water Supply Issues",
+];
+const COMPLAINT_REGIONS = [
+  "Vidyagiri",
+  "Old Bagalkote",
+  "Navanagar",
+  "Gaddankeri",
+];
+
 function Complaint() {
   const navigate = useNavigate();
   const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
-  const { description, location, selectedLocation, photo, photoPreview } = draft;
+  const {
+    category,
+    region,
+    description,
+    location,
+    selectedLocation,
+    photo,
+    photoPreview,
+  } = draft;
 
   // Receive location from GPS, search or map.
   function handleLocationSelect(locationData) {
@@ -62,6 +90,11 @@ function Complaint() {
       return;
     }
 
+    if (!category || !region) {
+      alert("Please select the complaint category and region.");
+      return;
+    }
+
     if (!location.trim()) {
       alert("Please select or enter the complaint location.");
       return;
@@ -93,7 +126,42 @@ function Complaint() {
 
         <form onSubmit={handleContinue}>
 
-          {/* 1. Location picker */}
+          <section className="form-section">
+            <div className="section-heading">
+              <h2>Classify the Issue</h2>
+              <span className="required-label">Required</span>
+            </div>
+            <label htmlFor="complaintCategory">Complaint Category</label>
+            <select
+              id="complaintCategory"
+              value={category}
+              onChange={(event) => updateDraft({ category: event.target.value })}
+              required
+            >
+              <option value="">Select a category</option>
+              {COMPLAINT_CATEGORIES.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+
+            <label htmlFor="complaintRegion">Region</label>
+            <select
+              id="complaintRegion"
+              value={region}
+              onChange={(event) => updateDraft({ region: event.target.value })}
+              required
+            >
+              <option value="">Select the issue region</option>
+              {COMPLAINT_REGIONS.map((item) => (
+                <option key={item} value={item}>{item}</option>
+              ))}
+            </select>
+            <p className="location-input-hint">
+              Choose the region where the issue is physically located.
+            </p>
+          </section>
+
+          {/* Location picker */}
           <section className="form-section">
             <div className="section-heading">
               <h2>Select Complaint Location</h2>

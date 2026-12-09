@@ -20,17 +20,15 @@ Copy `.env.example` to `.env`. Set:
 - `MONGODB_URI` and `DATABASE_NAME` for the MongoDB database.
 - `JWT_SECRET` to a cryptographically random secret of at least 32 characters.
 - `OFFICER_ACTIVATION_SECRET` to a different random secret of at least 32 characters.
-- `ADMIN_ID` and `ADMIN_PASSWORD_HASH` for the administrator sign-in.
 - `OFFICER_ACTIVATION_CODE_EXPIRY_HOURS` to an integer from 1 through 8760 (default: 168).
 
-Generate the administrator Argon2 password hash without putting the plaintext password in shell history:
+The administrator login used by the frontend is stored in the `administrators` collection. Create the first account once from `backend` with:
 
 ```powershell
-python -c "from getpass import getpass; from pwdlib import PasswordHash; print(PasswordHash.recommended().hash(getpass()))"
+python -m scripts.seed_admin
 ```
 
-Store the printed hash in `ADMIN_PASSWORD_HASH`. Do not commit `.env` or generated secrets.
-The frontend defaults to the local API URL; set `VITE_API_BASE_URL` when the API is hosted elsewhere.
+Do not commit `.env` or generated secrets. Set `VITE_API_BASE_URL` in the frontend environment files when the API is hosted elsewhere.
 
 ## Officer accounts
 
@@ -40,27 +38,29 @@ Officer activation and login routes are public; officer list, create, update and
 
 Authenticated officers can retrieve their profile at `GET /officers/me`, update only their name, email and phone with `PATCH /officers/me`, and change their password with `POST /officers/me/password` (current and new password required). Department and region remain administrator-managed. Only administrators can reset an officer password.
 
-Complaint and notification APIs are not implemented yet. The repository currently has no backend complaint or notification collection definitions; the complaint and notification data in the Officer UI is browser-side mock data. Before adding persistence or API routes, integrate the actual collections and field mappings supplied by the data owner. This avoids creating duplicate collections or assuming assignment, status-history, image, GPS, resolution-upload or notification schemas.
+## Complaint assignment
 
-## Officer complaint and notification service components
+The existing MongoDB `complaints`, `officers`, `departments`, and `regions` collections are used; assignment does not create another collection. Citizen submissions use `POST /api/complaints/` with `category`, `region`, `address`, and the required image. Category mapping and region resolution are performed by the backend before the complaint is inserted.
 
-Schema-independent domain services are in place, but they are not HTTP endpoints and do not persist data. `OfficerComplaintService` uses a repository protocol whose methods must scope operations to the authenticated officer; the adapter must atomically update status and append complaint history. Allowed transitions are `Assigned` to `In Progress` and `In Progress` to `Resolved`. Resolution requires non-empty remarks and a valid JPEG, PNG, or WebP image no larger than 5 MiB. The eventual HTTP upload endpoint should use multipart form data and enforce request limits before reading the upload into memory; the schema-independent service accepts validated image bytes and media type. `FileSystemImageStorage` is a replaceable local adapter; production deployments can provide another `ImageStorage` implementation.
+Complaint documents store `category`, `department`, `region`, `assigned_officer_id`, `assignment_status`, and `assignment_reason` alongside the existing complaint code, status, location, and image reference. Department values are derived from the complaint category. A region must match an active region managed in the administrator portal for an officer to be eligible; if no matching active officer exists, the complaint stays unassigned and the API returns the reason.
 
-`OfficerNotificationService` uses a repository protocol for officer-scoped listing, creation, and read marking. Its assignment/update/resolution methods are hooks for the future assignment and complaint workflows; they are not called until those workflows are integrated. The domain records and repository contracts are application-level interfaces, not MongoDB collection or document schemas.
+Administrator routes use the existing `/admin/auth` bearer-token authentication:
 
-Run the complete Officer-specific suite from `backend` with `python -m unittest discover -v -p "test_officer*.py"`.
+- `GET /admin/complaints` loads the MongoDB complaint collection.
+- `PATCH /admin/complaints/{complaint_id}/assignment` assigns or clears an officer assignment.
+- `PATCH /admin/complaints/{complaint_id}/status` updates the existing `Pending` → `In Progress` → `Resolved` workflow.
 
-### Required repository mapping from the data owner
+Both assignment and status writes validate the active officer's department and region server-side. The officer `GET /officers/complaints` endpoint likewise returns only records assigned to the authenticated officer and matching that officer's department and region. No additional database or environment migration is required.
 
-Before any MongoDB adapter is written, provide the existing Officer collection name and sample documents. Map the Officer identifier, password hash, activation state/code and expiry, account status, name, email, phone, assigned department, assigned region, and creation/update timestamps. Confirm which existing field stores each value and which fields are administrator-managed. The current account service expects specific Officer field names and creates indexes when it is first used; verify those assumptions and existing indexes to avoid creating or indexing the wrong collection.
+Run the relevant regression tests from `backend`:
 
-For complaints, provide the existing collection name and sample documents that identify the complaint ID, assigned Officer ID (including whether assignment is a scalar or nested structure), current status, department, region, category, complaint images, GPS coordinates, resolution remarks/image reference, history representation, and timestamps. Include field types, nullable/optional fields, actual status/category values, image storage references, current indexes, and which assignment/status fields may change concurrently. Specify the atomic update mechanism available for status plus history and resolution writes.
+```powershell
+python -m unittest test_complaint_assignment test_admin_complaint_assignment_api test_complaint_images test_officer_complaint_api
+```
 
-For notifications, provide the existing collection name and sample documents identifying the notification ID, recipient Officer ID, event/type, title/message or equivalent content, created time, read state/read time, and any complaint reference. Include field types, optional fields, existing indexes, and how notification write failures should be surfaced to the assignment/status workflow.
+## Other officer services
 
-The future adapters must implement `ComplaintRepository` and `NotificationRepository`; set the resulting service objects on `app.state.officer_complaint_service` and `app.state.officer_notification_service` before registering dependent routes. The dependency providers in `officer_dependencies.py` return HTTP 503 while those services are absent. Do not register complaint or notification endpoints until adapters are ready.
-
-Call `notify_assignment` only after a new assignment has been persisted, `notify_complaint_update` after a status/history update has been persisted, and `notify_complaint_resolution` after resolution has been persisted. These hooks are not wired into the Administrator or Citizen workflows.
+The separate officer resolution and notification domain services retain their repository interfaces. They are not used by the complaint assignment APIs described above; resolution-image persistence and notification workflow changes are outside this assignment integration.
 
 ### Officer production security and image configuration
 

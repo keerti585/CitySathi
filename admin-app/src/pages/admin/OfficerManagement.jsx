@@ -25,6 +25,7 @@ import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import ModalShell from "../../components/ModalShell";
 import { statusClass } from "../../data/complaintsData";
 import {
+  useAdminData,
   setOfficers as setSharedOfficers,
   useComplaints,
   useOfficers,
@@ -915,6 +916,7 @@ function OfficerManagement() {
   // Keep the complaint store synchronized from the database-backed directory.
   const officers = useOfficers();
   const complaints = useComplaints();
+  const { error: complaintsDataError } = useAdminData();
   const setOfficers = setSharedOfficers;
   const urgentComplaints = useUrgentComplaints();
 
@@ -1269,6 +1271,7 @@ function OfficerManagement() {
         />
 
         <main className="ad-content">
+          {complaintsDataError && <p role="alert">{complaintsDataError}</p>}
           {/* ---------- Summary ---------- */}
           <section className="ad-stats" aria-label="Officer statistics">
             {statCards.map((card) => {

@@ -15,16 +15,61 @@ export function getNextDepartmentId(departments) {
   return formatDepartmentId(highest + 1);
 }
 
-function normalizeKey(value) {
-  return String(value || "").trim().toLowerCase();
+export function normalizeKey(value) {
+  return String(value || "").trim().toLowerCase().replace(/[\s_-]+/g, " ");
+}
+
+function compactKey(value) {
+  return String(value || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+const CATEGORY_DEPARTMENTS = {
+  garbage: "Sanitation",
+  wastecollection: "Sanitation",
+  garbageoverflow: "Sanitation",
+  pothole: "PWD",
+  roaddamage: "PWD",
+  brokenstreetlight: "Streetlight",
+  brokendamagedstreetlight: "Streetlight",
+  damagedstreetlight: "Streetlight",
+  streetlight: "Streetlight",
+  electricalissues: "Streetlight",
+  waterleakage: "Water Supply",
+  watersupplyissues: "Water Supply",
+};
+
+const DEPARTMENT_ALIASES = {
+  sanitation: ["sanitation", "waste management", "garbage management", "garbage"],
+  pwd: ["pwd", "public works", "public works department", "roads", "roads infrastructure"],
+  streetlight: ["streetlight", "streetlights", "electrical", "electrical department"],
+  "water supply": ["water supply", "water", "water department"],
+};
+
+export function getCategoryDepartment(category) {
+  return CATEGORY_DEPARTMENTS[compactKey(category)] || UNASSIGNED_DEPARTMENT;
+}
+
+export function normalizeDepartment(value) {
+  const key = normalizeKey(value);
+  const compact = compactKey(value);
+  for (const [canonical, aliases] of Object.entries(DEPARTMENT_ALIASES)) {
+    if (aliases.some((alias) => compactKey(alias) === compact)) return canonical;
+  }
+  return key;
+}
+
+export function normalizeRegion(value) {
+  return compactKey(value);
 }
 
 /* Returns the department recorded on the complaint, if any. */
 export function getComplaintDepartment(complaint) {
   if (complaint && typeof complaint.department === "string" && complaint.department.trim() !== "") {
+    const categoryDepartment = getCategoryDepartment(complaint.type || complaint.category);
+    if (categoryDepartment !== UNASSIGNED_DEPARTMENT) return categoryDepartment;
     return complaint.department.trim();
   }
-  return UNASSIGNED_DEPARTMENT;
+  return getCategoryDepartment(complaint && (complaint.type || complaint.category));
 }
 
 /* Maps complaint id -> department name from the complaint or its assignment. */

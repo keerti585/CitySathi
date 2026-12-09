@@ -20,6 +20,12 @@ from app.services.gridfs_service import (
 from app.services.notification_service import (
     create_complaint_submitted_notification,
 )
+from app.services.complaint_assignment_service import (
+    complaint_unassigned_reason,
+    department_for_category,
+    eligible_officers,
+    resolve_region,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -80,6 +86,7 @@ def get_my_complaints(
                 "issue_type": 1,
                 "issueType": 1,
                 "location": 1,
+                "region": 1,
                 "status": 1,
                 "created_at": 1,
                 "image_id": 1,
@@ -110,6 +117,7 @@ def get_my_complaints(
                         or complaint.get("issue_type")
                         or complaint.get("issueType")
                     ),
+                    "region": complaint.get("region"),
                     "address": address,
                     "latitude": latitude,
                     "longitude": longitude,
@@ -136,6 +144,8 @@ def get_my_complaints(
 async def create_complaint(
     description: str = Form(""),
     address: str = Form(...),
+    category: str = Form(...),
+    region: str = Form(...),
     latitude: float | None = Form(None),
     longitude: float | None = Form(None),
     image: UploadFile = File(...),
@@ -163,6 +173,19 @@ async def create_complaint(
             detail="Image size must not exceed 5 MB.",
         )
 
+    category = category.strip()
+    region = region.strip()
+    if not category or not department_for_category(category):
+        raise HTTPException(
+            status_code=400,
+            detail="Select a supported complaint category.",
+        )
+    if not region:
+        raise HTTPException(
+            status_code=400,
+            detail="Select the complaint region.",
+        )
+
     # 3. Upload image to GridFS
     try:
         image_id = upload_complaint_image(
@@ -181,9 +204,30 @@ async def create_complaint(
     try:
         complaint_code = generate_complaint_code()
         created_at = datetime.now(timezone.utc)
+        department = department_for_category(category)
+        complaint_region, region_is_registered = resolve_region(region, address)
+        complaint_region = complaint_region or None
+        eligible = (
+            eligible_officers(department, complaint_region)
+            if region_is_registered
+            else []
+        )
+        assignment_reason = (
+            "No officer has been assigned yet."
+            if eligible
+            else complaint_unassigned_reason(
+                department,
+                complaint_region,
+                region_is_registered,
+            )
+        )
         complaint = {
             "citizen_id": current_user["_id"],
             "description": description.strip(),
+            "category": category,
+            "department": department,
+            "region": complaint_region,
+            "priority": "Medium",
             "location": {
                 "address": address.strip(),
                 "latitude": latitude,
@@ -192,6 +236,9 @@ async def create_complaint(
             "image_id": image_id,
             "complaint_code": complaint_code,
             "status": "Pending",
+            "assigned_officer_id": None,
+            "assignment_status": "unassigned",
+            "assignment_reason": assignment_reason,
             "created_at": created_at,
         }
         result = complaints_collection.insert_one(complaint)

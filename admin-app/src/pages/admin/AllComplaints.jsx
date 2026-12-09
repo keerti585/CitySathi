@@ -13,7 +13,11 @@ import {
   priorityClass,
   statusClass,
 } from "../../data/complaintsData";
-import { useComplaints, useUrgentComplaints } from "../../data/complaintStore";
+import {
+  useAdminData,
+  useComplaints,
+  useUrgentComplaints,
+} from "../../data/complaintStore";
 import { getSettings } from "../../data/settingsStore";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
@@ -46,7 +50,7 @@ function AllComplaints() {
 
   const resultsRef = useRef(null);
 
-  // Same shared in-memory store the dashboard uses. Replace with an API request later.
+  const { loading: complaintsLoading, error: complaintsError } = useAdminData();
   const complaints = useComplaints();
   const urgentComplaints = useUrgentComplaints();
   const categoryOptions = useMemo(
@@ -156,6 +160,8 @@ function AllComplaints() {
         />
 
         <main className="ad-content">
+          {complaintsError && <p role="alert">{complaintsError}</p>}
+          {complaintsLoading && <p role="status">Loading complaints...</p>}
           {/* ---------- Search + filters ---------- */}
           <section className="ad-card" aria-labelledby="ac-filter-title">
             <div className="ad-card-head">
