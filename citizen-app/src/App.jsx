@@ -11,6 +11,7 @@ import Register from "./pages/Register";
 import VerifyOTP from "./pages/verifyotp";
 import ResetPassword from "./pages/ResetPassword";
 import ForgotPassword from "./pages/ForgotPassword";
+import LandingPage from "./pages/Landing";
 
 import Dashboard from "./pages/Dashboard";
 import Complaint from "./pages/Complaint";
@@ -27,11 +28,8 @@ function App() {
     <BrowserRouter>
       <Routes>
 
-        {/* Default route */}
-        <Route
-          path="/"
-          element={<Navigate to="/login" replace />}
-        />
+        {/* Public landing page */}
+<Route path="/" element={<LandingPage />} />
 
         {/* Authentication routes */}
         <Route path="/login" element={<Login />} />
