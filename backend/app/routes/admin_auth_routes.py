@@ -134,6 +134,46 @@ def _invalid_credentials() -> HTTPException:
     )
 
 
+def _administrator_profile(administrator: dict) -> tuple[str, str]:
+    profile = administrator.get("profile")
+    profile = profile if isinstance(profile, dict) else {}
+    settings = administrator.get("settings")
+    settings_profile = settings.get("profile") if isinstance(settings, dict) else {}
+    settings_profile = settings_profile if isinstance(settings_profile, dict) else {}
+
+    names = (
+        administrator.get("name"),
+        profile.get("name"),
+        administrator.get("display_name"),
+        administrator.get("full_name"),
+        settings_profile.get("name"),
+    )
+    valid_names = [
+        value.strip()
+        for value in names
+        if isinstance(value, str) and value.strip()
+    ]
+    name = next(
+        (value for value in valid_names if value.casefold() != "administrator"),
+        valid_names[0] if valid_names else "Administrator",
+    )
+
+    phone = next(
+        (
+            value.strip()
+            for value in (
+                administrator.get("phone"),
+                administrator.get("contact_number"),
+                profile.get("phone"),
+                settings_profile.get("phone"),
+            )
+            if isinstance(value, str) and value.strip()
+        ),
+        "",
+    )
+    return name, phone
+
+
 # ---------------------------------------------------------------------------
 # Login
 # ---------------------------------------------------------------------------
@@ -244,16 +284,19 @@ def get_current_admin(
         ) from exc
 
     if (
-    not administrator
-    or administrator.get("role") != "admin"
-    or not isinstance(administrator.get("email"), str)
-    or not administrator["email"].strip()
-   ):
-      raise _invalid_token()
+        not administrator
+        or administrator.get("role") != "admin"
+        or not isinstance(administrator.get("email"), str)
+        or not administrator["email"].strip()
+    ):
+        raise _invalid_token()
+    name, phone = _administrator_profile(administrator)
     return {
         "id": str(administrator["_id"]),
         "email": administrator["email"],
         "role": "admin",
+        "name": name,
+        "phone": phone,
     }
 
 
@@ -262,4 +305,6 @@ def administrator_me(admin: dict = Depends(get_current_admin)):
     return {
         "email": admin["email"],
         "role": admin["role"],
+        "name": admin["name"],
+        "phone": admin["phone"],
     }

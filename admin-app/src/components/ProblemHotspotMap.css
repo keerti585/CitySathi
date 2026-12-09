@@ -12,22 +12,49 @@
   font: inherit;
 }
 
-.problem-hotspot-map-empty {
-  position: absolute;
-  z-index: 1000;
-  top: 10px;
-  left: 50%;
-  max-width: calc(100% - 24px);
-  padding: 6px 10px;
-  transform: translateX(-50%);
-  border: 1px solid rgba(23, 78, 61, 0.18);
-  border-radius: 6px;
-  background: rgba(255, 255, 255, 0.94);
-  color: #23362d;
-  font-size: 12px;
-  line-height: 1.4;
-  text-align: center;
-  pointer-events: none;
+.complaint-marker-icon {
+  border: 0;
+  background: transparent;
+}
+
+.complaint-marker-icon svg {
+  display: block;
+  width: 44px;
+  height: 54px;
+  overflow: visible;
+}
+
+.complaint-marker-cluster {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border: 2px solid #fff;
+  border-radius: 50%;
+  background: #fdfdf7;
+  box-shadow: 0 2px 8px rgba(24, 55, 37, 0.35), 0 0 0 1px #245b3e;
+}
+
+.complaint-marker-cluster-count {
+  color: #174e3d;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.complaint-marker-cluster-colors {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 7px;
+}
+
+.complaint-marker-cluster-colors i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--cluster-color);
 }
 
 .hotspot-popup {
@@ -54,7 +81,7 @@
 
 .ad-root .ad-hotspot-filters {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
   gap: 8px;
   margin-bottom: 12px;
 }
@@ -80,7 +107,7 @@
   color: var(--ad-text);
 }
 
-.hotspot-legend {
+.problem-hotspot-legend {
   display: flex;
   flex-wrap: wrap;
   gap: 14px;
@@ -89,32 +116,25 @@
   font-size: 11px;
 }
 
-.hotspot-legend span {
+.problem-hotspot-legend span {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 7px;
 }
 
-.hotspot-legend i {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
+.problem-hotspot-legend .problem-hotspot-legend-icon {
+  display: inline-flex;
+  width: 20px;
+  height: 24px;
+  align-items: center;
+  justify-content: center;
+  font-style: normal;
 }
 
-.hotspot-low {
-  background: #22c55e;
-}
-
-.hotspot-medium {
-  background: #eab308;
-}
-
-.hotspot-high {
-  background: #f97316;
-}
-
-.hotspot-critical {
-  background: #dc2626;
+.problem-hotspot-legend-icon svg {
+  display: block;
+  width: 20px;
+  height: 24px;
 }
 
 .ac-hotspot-note,

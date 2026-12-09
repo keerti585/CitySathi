@@ -1,18 +1,10 @@
 import { useSyncExternalStore } from "react";
 
 /* ------------------------------------------------------------------ */
-/* Administrator settings, kept in this browser only.                  */
-/*                                                                     */
-/* There is no backend yet, so settings are saved in localStorage.     */
-/* They are NOT stored on a server and do not follow the administrator */
-/* to another browser or device.                                       */
-/*                                                                     */
-/* Only non-secret values are stored here: display name, contact       */
-/* details and interface preferences. Passwords, tokens and API keys   */
-/* must never be written to this store.                                */
+/* In-memory view of settings persisted by the authenticated API.      */
+/* Passwords, tokens and API keys are never stored here.               */
 /* ------------------------------------------------------------------ */
 
-export const SETTINGS_KEY = "civicconnect.admin.settings.v1";
 const SESSION_KEY = "civicconnect.admin.session-started";
 
 /* The header already shows these labels, so they are the defaults. */
@@ -118,29 +110,9 @@ export function sanitizeSettings(raw) {
   };
 }
 
-function loadSettings() {
-  try {
-    const text = window.localStorage.getItem(SETTINGS_KEY);
-    if (!text) return createDefaultSettings();
-    return sanitizeSettings(JSON.parse(text));
-  } catch {
-    /* Storage blocked, or the stored text is not valid JSON. */
-    return createDefaultSettings();
-  }
-}
-
-function persist(settings) {
-  try {
-    window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
-    return true;
-  } catch {
-    return false; // private mode, blocked storage or quota exceeded
-  }
-}
-
 /* ---------------- Store ---------------- */
 
-let settings = loadSettings();
+let settings = createDefaultSettings();
 const listeners = new Set();
 
 /* Table density is applied to the whole app through an attribute on <html>,
@@ -159,13 +131,6 @@ function emit(next) {
 
 applyDensity();
 
-/* Keep several open tabs in step. */
-if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
-  window.addEventListener("storage", (event) => {
-    if (event.key === null || event.key === SETTINGS_KEY) emit(loadSettings());
-  });
-}
-
 function subscribe(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -179,14 +144,17 @@ export function useSettings() {
   return useSyncExternalStore(subscribe, getSettings, getSettings);
 }
 
-/* Saves one section ("profile", "notifications" or "dashboard").
-   `persisted` is false when the browser would not store the data: the change
-   still applies until the page is refreshed. */
+export function hydrateSettings(raw) {
+  const next = sanitizeSettings(raw);
+  emit(next);
+  return next;
+}
+
+/* Update the in-memory view only after the backend confirms a successful save. */
 export function saveSection(section, values) {
   const next = sanitizeSettings({ ...settings, [section]: { ...settings[section], ...values } });
-  const persisted = persist(next);
   emit(next);
-  return { ok: true, persisted };
+  return { ok: true };
 }
 
 export function resetSection(section) {
@@ -194,14 +162,8 @@ export function resetSection(section) {
 }
 
 export function resetAllSettings() {
-  let persisted = true;
-  try {
-    window.localStorage.removeItem(SETTINGS_KEY);
-  } catch {
-    persisted = false;
-  }
   emit(createDefaultSettings());
-  return { ok: true, persisted };
+  return { ok: true };
 }
 
 /* ---------------- Landing page: "first admin page of this login" ---------------- */

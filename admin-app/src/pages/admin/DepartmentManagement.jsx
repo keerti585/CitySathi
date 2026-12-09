@@ -247,8 +247,8 @@ function DepartmentFormModal({
 
         {renamed && (
           <p className="dm-form-note">
-            Officers and complaints stay linked to this department through its original data name â€œ
-            {department.dataKey}â€. Officer Management continues to use that name for linked records.
+            Officers and complaints stay linked to this department through its original data name “
+            {department.dataKey}”. Officer Management continues to use that name for linked records.
           </p>
         )}
 
@@ -367,7 +367,7 @@ function DepartmentDetailsModal({ department, metrics, onClose, onEdit }) {
                 <li key={complaint.id}>
                   <strong>{complaint.id}</strong>
                   <span className="dm-list-text">
-                    {complaint.type} Â· {complaint.location}
+                    {complaint.type} · {complaint.location}
                   </span>
                   <span className={statusClass(complaint.status)}>{complaint.status}</span>
                 </li>
@@ -785,7 +785,7 @@ function DepartmentManagement() {
                   {departments.length === 0
                     ? "No department records are available yet."
                     : searchText.trim() !== ""
-                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
+                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
                     : "No departments match your search."}{" "}
                   {departments.length > 0 && "Try a different search or clear the filters."}
                 </p>
@@ -831,7 +831,7 @@ function DepartmentManagement() {
                             <strong>{entry.officers.length}</strong>
                             <span>
                               {entry.officers.length === 1 ? "officer" : "officers"}
-                              {entry.officers.length > 0 && ` Â· ${entry.activeOfficers} active`}
+                              {entry.officers.length > 0 && ` · ${entry.activeOfficers} active`}
                             </span>
                           </p>
                           <p className="dm-metric">

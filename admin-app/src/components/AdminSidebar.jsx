@@ -15,6 +15,7 @@ import {
   Map as MapIcon,
   TrendingUp,
   Settings,
+  Bell,
   LogOut,
   X,
 } from "lucide-react";
@@ -62,6 +63,12 @@ const NAV_ITEMS = [
     label: "Reports & Analytics",
     icon: TrendingUp,
     path: "/admin/reports",
+  },
+  {
+    key: "notifications",
+    label: "Notifications",
+    icon: Bell,
+    path: "/admin/notifications",
   },
   {
     key: "settings",

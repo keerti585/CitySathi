@@ -105,6 +105,14 @@ def _string(value, fallback=""):
     return value if isinstance(value, str) else fallback
 
 
+def _complaint_code(document):
+    for field in ("complaint_code", "complaint_id", "id"):
+        value = document.get(field)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return ""
+
+
 def _safe_history(history):
     if not isinstance(history, list):
         return []
@@ -131,11 +139,78 @@ def _photo_data_uri(document):
     return f"data:{content_type};base64,{encoded}"
 
 
-def serialize_complaint(document, include_image=False):
+def _department_id(document):
+    for key in ("assigned_department_id", "department_id"):
+        value = document.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    for key in ("assigned_department", "department"):
+        value = document.get(key)
+        if isinstance(value, dict):
+            department_id = value.get("department_id") or value.get("id")
+            if isinstance(department_id, str) and department_id.strip():
+                return department_id.strip()
+        elif isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
+def _department_name(document, department_names=None):
+    for key in ("assigned_department_name", "department_name"):
+        value = document.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    for key in ("assigned_department", "department"):
+        value = document.get(key)
+        if isinstance(value, dict):
+            name = value.get("department_name") or value.get("name")
+            if isinstance(name, str) and name.strip():
+                return name.strip()
+
+    department_id = _department_id(document)
+    if department_id:
+        if department_names is not None:
+            name = department_names.get(department_id)
+        else:
+            department = departments_collection.find_one(
+                {"department_id": department_id},
+                {"_id": 0, "department_name": 1},
+            )
+            name = department.get("department_name") if department else None
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+
+    for key in ("assigned_department", "department"):
+        value = document.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return department_id
+
+
+def _department_names_for_documents(documents):
+    department_ids = {
+        department_id
+        for document in documents
+        if (department_id := _department_id(document))
+    }
+    if not department_ids:
+        return {}
+    return {
+        document["department_id"]: document.get("department_name")
+        for document in departments_collection.find(
+            {"department_id": {"$in": list(department_ids)}},
+            {"_id": 0, "department_id": 1, "department_name": 1},
+        )
+        if isinstance(document.get("department_id"), str)
+    }
+
+
+def serialize_complaint(document, include_image=False, department_names=None):
     complaint_id = _string(
         document.get("complaint_id") or document.get("id") or document.get("_id")
     )
     location = document.get("location")
+    location_object = location if isinstance(location, dict) else {}
     if isinstance(location, dict):
         location = (
             location.get("address")
@@ -160,16 +235,18 @@ def serialize_complaint(document, include_image=False):
         or document.get("type")
         or "Uncategorized"
     )
-    department_id = (
-        document.get("assigned_department_id")
-        or document.get("department_id")
-    )
-    department_name = (
-        document.get("assigned_department_name")
-        or document.get("department_name")
-        or document.get("department")
-        or document.get("assigned_department")
-    )
+    department_id = _department_id(document)
+    department_name = _department_name(document, department_names)
+    latitude = document.get("latitude")
+    longitude = document.get("longitude")
+    if latitude is None:
+        latitude = document.get("lat")
+    if longitude is None:
+        longitude = document.get("lng")
+    if latitude is None:
+        latitude = location_object.get("latitude", location_object.get("lat"))
+    if longitude is None:
+        longitude = location_object.get("longitude", location_object.get("lng"))
     result = {
         "id": complaint_id,
         "complaint_id": complaint_id,
@@ -178,8 +255,8 @@ def serialize_complaint(document, include_image=False):
         "title": _string(document.get("title")),
         "description": _string(document.get("description")),
         "location": location,
-        "latitude": document.get("latitude", document.get("lat")),
-        "longitude": document.get("longitude", document.get("lng")),
+        "latitude": latitude,
+        "longitude": longitude,
         "region_id": document.get("region_id"),
         "region": document.get("region"),
         "gps_accuracy": document.get("gps_accuracy", document.get("gpsAccuracy")),
@@ -201,6 +278,15 @@ def serialize_complaint(document, include_image=False):
     if include_image:
         result["image_data_uri"] = _photo_data_uri(document)
         result["photo_name"] = _string(document.get("photo_name")) or None
+    return result
+
+
+def serialize_admin_complaint(document, include_image=False, department_names=None):
+    result = serialize_complaint(document, include_image, department_names)
+    complaint_code = _complaint_code(document)
+    result["id"] = complaint_code
+    result["complaint_id"] = complaint_code
+    result["complaint_code"] = complaint_code
     return result
 
 
@@ -308,19 +394,44 @@ def _find_complaint(complaint_id):
     )
 
 
+def _valid_admin_complaint_id(value):
+    if (
+        not isinstance(value, str)
+        or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{1,79}", value.strip())
+    ):
+        raise InvalidComplaintIdError("Complaint ID is invalid.")
+    return value.strip()
+
+
+def _find_admin_complaint(complaint_id):
+    normalized = _valid_admin_complaint_id(complaint_id)
+    return complaints_collection.find_one(
+        {
+            "$or": [
+                {"complaint_code": normalized},
+                {"complaint_id": normalized},
+                {"id": normalized},
+            ]
+        }
+    )
+
+
 def get_admin_complaint(complaint_id):
-    document = _find_complaint(complaint_id)
+    document = _find_admin_complaint(complaint_id)
     if document is None:
         raise ComplaintNotFoundError("Complaint not found.")
-    return serialize_complaint(document, include_image=True)
+    department_names = _department_names_for_documents([document])
+    return serialize_admin_complaint(
+        document, include_image=True, department_names=department_names
+    )
 
 
 def get_complaint_history(complaint_id):
-    document = _find_complaint(complaint_id)
+    document = _find_admin_complaint(complaint_id)
     if document is None:
         raise ComplaintNotFoundError("Complaint not found.")
     return {
-        "complaint_id": document.get("complaint_id") or document.get("id"),
+        "complaint_id": _complaint_code(document),
         "assignment_history": _safe_history(document.get("assignment_history")),
         "status_history": _safe_history(document.get("status_history")),
     }
@@ -376,12 +487,14 @@ def build_complaint_query(
         clauses.append(
             {
                 "$or": [
+                    {"complaint_code": {"$regex": escaped, "$options": "i"}},
                     {"complaint_id": {"$regex": escaped, "$options": "i"}},
                     {"id": {"$regex": escaped, "$options": "i"}},
                     {"category": {"$regex": escaped, "$options": "i"}},
                     {"type": {"$regex": escaped, "$options": "i"}},
                     {"issue_type": {"$regex": escaped, "$options": "i"}},
                     {"location": {"$regex": escaped, "$options": "i"}},
+                    {"location.address": {"$regex": escaped, "$options": "i"}},
                     {"locationName": {"$regex": escaped, "$options": "i"}},
                 ]
             }
@@ -512,9 +625,11 @@ def list_admin_complaints(
     direction = DESCENDING if sort == "newest" else ASCENDING
     cursor = complaints_collection.find(query, {"photo": 0}).sort("created_at", direction)
     total = complaints_collection.count_documents(query)
+    documents = list(cursor.skip((page - 1) * page_size).limit(page_size))
+    department_names = _department_names_for_documents(documents)
     records = [
-        serialize_complaint(document)
-        for document in cursor.skip((page - 1) * page_size).limit(page_size)
+        serialize_admin_complaint(document, department_names=department_names)
+        for document in documents
     ]
     return {
         "items": records,
@@ -533,7 +648,7 @@ def _officer_is_active(officer):
 
 
 def assign_complaint(complaint_id, department_id, officer_id, admin_id):
-    document = _find_complaint(complaint_id)
+    document = _find_admin_complaint(complaint_id)
     if document is None:
         raise ComplaintNotFoundError("Complaint not found.")
     if document.get("status") == "Resolved":
@@ -608,7 +723,7 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
             "$push": {"assignment_history": event},
         },
     )
-    return get_admin_complaint(document.get("complaint_id") or document.get("id"))
+    return get_admin_complaint(_complaint_code(document))
 
 
 STATUS_TRANSITIONS = {
@@ -619,7 +734,7 @@ STATUS_TRANSITIONS = {
 
 
 def update_complaint_status(complaint_id, next_status, admin_id):
-    document = _find_complaint(complaint_id)
+    document = _find_admin_complaint(complaint_id)
     if document is None:
         raise ComplaintNotFoundError("Complaint not found.")
     current_status = document.get("status", "Pending")
@@ -647,7 +762,7 @@ def update_complaint_status(complaint_id, next_status, admin_id):
             },
         },
     )
-    return get_admin_complaint(document.get("complaint_id") or document.get("id"))
+    return get_admin_complaint(_complaint_code(document))
 
 
 def _dashboard_pipeline():
@@ -755,7 +870,7 @@ def dashboard_summary():
     ]
     assignments = {item.get("_id"): item.get("count", 0) for item in facets.get("assignments", [])}
     recent = [
-        serialize_complaint(document)
+        serialize_admin_complaint(document)
         for document in facets.get("recent", [])
     ]
     return {
@@ -828,8 +943,8 @@ def _hotspot_pipeline(
         {"$match": match},
         {
             "$addFields": {
-                "__lat": {"$convert": {"input": {"$ifNull": ["$latitude", "$lat"]}, "to": "double", "onError": None, "onNull": None}},
-                "__lng": {"$convert": {"input": {"$ifNull": ["$longitude", "$lng"]}, "to": "double", "onError": None, "onNull": None}},
+                "__lat": {"$convert": {"input": {"$ifNull": ["$location.latitude", {"$ifNull": ["$latitude", "$lat"]}]}, "to": "double", "onError": None, "onNull": None}},
+                "__lng": {"$convert": {"input": {"$ifNull": ["$location.longitude", {"$ifNull": ["$longitude", "$lng"]}]}, "to": "double", "onError": None, "onNull": None}},
             }
         },
         {
@@ -842,6 +957,12 @@ def _hotspot_pipeline(
                         {"$lte": ["$__lat", 90]},
                         {"$gte": ["$__lng", -180]},
                         {"$lte": ["$__lng", 180]},
+                        {
+                            "$or": [
+                                {"$ne": ["$__lat", 0]},
+                                {"$ne": ["$__lng", 0]},
+                            ]
+                        },
                     ]
                 }
             }
@@ -850,8 +971,8 @@ def _hotspot_pipeline(
             "$project": {
                 "complaint_id": {
                     "$ifNull": [
-                        "$complaint_id",
-                        {"$ifNull": ["$id", {"$toString": "$_id"}]},
+                        "$complaint_code",
+                        {"$ifNull": ["$complaint_id", "$id"]},
                     ]
                 },
                 "category": {"$ifNull": ["$category", {"$ifNull": ["$issue_type", {"$ifNull": ["$issueType", {"$ifNull": ["$type", "Uncategorized"]}]}]}]},
@@ -947,11 +1068,13 @@ def problem_hotspots(
                 ],
                 "location": location_counts.most_common(1)[0][0] if location_counts else None,
                 "complaint_ids": [
-                    entry.get("id") for entry in entries if isinstance(entry.get("id"), str)
+                    entry.get("id")
+                    for entry in entries
+                    if isinstance(entry.get("id"), str) and entry["id"]
                 ],
                 "complaints": [
                     {
-                        "id": _string(entry.get("id"), "Unknown complaint"),
+                        "id": _string(entry.get("id")),
                         "category": _string(entry.get("category"), "Uncategorized"),
                         "status": _string(entry.get("status"), "Pending"),
                         "priority": _string(entry.get("priority"), "Medium"),

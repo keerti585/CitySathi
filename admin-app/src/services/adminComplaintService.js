@@ -82,7 +82,7 @@ function normalizeComplaint(complaint) {
   const parsedDate = createdAt ? new Date(createdAt) : null;
   return {
     ...complaint,
-    id: complaint.complaint_id || complaint.id || "",
+    id: complaint.complaint_code || complaint.complaint_id || complaint.id || "",
     type: complaint.category || complaint.type || "Uncategorized",
     location:
       typeof complaint.location === "string"
@@ -98,6 +98,8 @@ function normalizeComplaint(complaint) {
       complaint.assigned_department ||
       complaint.department_name ||
       complaint.department ||
+      complaint.department_id ||
+      complaint.assigned_department_id ||
       "Unassigned",
     imageData: complaint.image_data_uri || null,
   };
@@ -153,6 +155,24 @@ export async function getAdminComplaints(filters = {}) {
   return { ...data, items: data.items.map(normalizeComplaint) };
 }
 
+export async function getAllAdminComplaints(filters = {}) {
+  const firstPage = await getAdminComplaints({
+    ...filters,
+    page: 1,
+    pageSize: 100,
+  });
+  const items = [...firstPage.items];
+  for (let page = 2; page <= firstPage.total_pages; page += 1) {
+    const result = await getAdminComplaints({
+      ...filters,
+      page,
+      pageSize: 100,
+    });
+    items.push(...result.items);
+  }
+  return items;
+}
+
 export async function getUrgentComplaints() {
   const response = await getAdminComplaints({
     page: 1,
@@ -167,7 +187,7 @@ export async function getAdminComplaint(complaintId) {
   const data = await request(
     `${COMPLAINTS_PATH}/${encodeURIComponent(complaintId)}`
   );
-  if (!data || (data.complaint_id || data.id) !== complaintId) {
+  if (!data || (data.complaint_code || data.complaint_id || data.id) !== complaintId) {
     throw new Error("The server returned invalid complaint details.");
   }
   return normalizeComplaint(data);

@@ -7,6 +7,11 @@ from app.db.mongodb import check_database_connection
 from app.routes.otp_routes import router as otp_router
 from app.routes.auth_routes import router as auth_router
 from app.routes.admin_auth_routes import router as admin_auth_router
+from app.routes.admin_portal_routes import (
+    notifications_router as admin_notifications_router,
+    reports_router as admin_reports_router,
+    settings_router as admin_settings_router,
+)
 from app.routes.admin_department_routes import router as admin_department_router
 from app.routes.admin_region_routes import router as admin_region_router
 from app.routes.admin_officer_routes import router as admin_officer_router
@@ -39,6 +44,9 @@ app.add_middleware(
 app.include_router(otp_router)
 app.include_router(auth_router)
 app.include_router(admin_auth_router)
+app.include_router(admin_settings_router)
+app.include_router(admin_reports_router)
+app.include_router(admin_notifications_router)
 app.include_router(admin_department_router)
 app.include_router(admin_region_router)
 app.include_router(admin_officer_router)

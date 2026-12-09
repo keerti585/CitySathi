@@ -803,7 +803,7 @@ function OfficerDetailsModal({
                 <li key={complaint.id}>
                   <strong>{complaint.id}</strong>
                   <span className="om-assigned-text">
-                    {complaint.type} Â· {complaint.location}
+                    {complaint.type} · {complaint.location}
                   </span>
                   <span className={statusClass(complaint.status)}>{complaint.status}</span>
                 </li>
@@ -1549,7 +1549,7 @@ function OfficerManagement() {
                   {officers.length === 0
                     ? "No officer records are available yet."
                     : searchText.trim() !== ""
-                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
+                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
                     : "No officers match the selected filters."}{" "}
                   {officers.length > 0 && "Try a different search or clear the filters."}
                 </p>

@@ -17,7 +17,7 @@ os.environ.setdefault("OTP_HASH_SECRET", "complaint-test-hmac-secret-at-least-32
 from app.main import app
 from app.routes.admin_auth_routes import get_current_admin
 from app.routes.citizen_complaint_routes import get_current_citizen
-from app.services import complaint_service
+from app.services import admin_portal_service, complaint_service
 
 
 def _matches(document, query):
@@ -120,15 +120,23 @@ class FakeCollection:
     def count_documents(self, query):
         return sum(1 for document in self.documents if _matches(document, query))
 
-    def update_one(self, query, update):
+    def update_one(self, query, update, upsert=False):
         with self.lock:
             for document in self.documents:
                 if not _matches(document, query):
                     continue
                 document.update(deepcopy(update.get("$set", {})))
+                if "$setOnInsert" in update:
+                    document.update(deepcopy(update["$setOnInsert"]))
                 for key, value in update.get("$push", {}).items():
                     document.setdefault(key, []).append(deepcopy(value))
                 return SimpleNamespace(matched_count=1, modified_count=1)
+            if upsert:
+                document = deepcopy(query)
+                document.update(deepcopy(update.get("$setOnInsert", {})))
+                document["_id"] = ObjectId()
+                self.documents.append(document)
+                return SimpleNamespace(matched_count=0, modified_count=1)
         return SimpleNamespace(matched_count=0, modified_count=0)
 
     def insert_one(self, document):
@@ -193,6 +201,8 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.original_departments = complaint_service.departments_collection
         self.original_officers = complaint_service.officers_collection
         self.original_indexes_ready = complaint_service._indexes_ready
+        self.original_notifications = admin_portal_service.notifications_collection
+        self.original_notification_indexes = admin_portal_service._notification_indexes_ready
         now = datetime.now(timezone.utc)
         self.complaint_id = "CMP-TEST-1001"
         self.complaints = FakeCollection(
@@ -281,6 +291,8 @@ class AdminComplaintAPITests(unittest.TestCase):
         complaint_service.departments_collection = self.departments
         complaint_service.officers_collection = self.officers
         complaint_service._indexes_ready = False
+        admin_portal_service.notifications_collection = FakeCollection()
+        admin_portal_service._notification_indexes_ready = False
         self.admin = {"id": "admin-1", "email": "admin@example.test", "role": "admin"}
         app.dependency_overrides[get_current_admin] = lambda: self.admin
 
@@ -289,6 +301,8 @@ class AdminComplaintAPITests(unittest.TestCase):
         complaint_service.departments_collection = self.original_departments
         complaint_service.officers_collection = self.original_officers
         complaint_service._indexes_ready = self.original_indexes_ready
+        admin_portal_service.notifications_collection = self.original_notifications
+        admin_portal_service._notification_indexes_ready = self.original_notification_indexes
         app.dependency_overrides.clear()
 
     def test_dashboard_summary_uses_complaint_aggregation_and_status_counts(self):
@@ -335,6 +349,37 @@ class AdminComplaintAPITests(unittest.TestCase):
             {"pending": 0, "in_progress": 0, "resolved": 0, "other": 0},
         )
 
+    def test_admin_uses_complaint_code_for_dashboard_list_and_details(self):
+        document = {
+            "_id": ObjectId(),
+            "complaint_code": "CI000123",
+            "category": "Pothole",
+            "location": "North Road",
+            "status": "Pending",
+            "priority": "Medium",
+            "created_at": datetime.now(timezone.utc),
+        }
+        self.complaints.documents.append(document)
+
+        status_code, listing = request(
+            "GET", "/admin/complaints?page=1&page_size=10&search=CI000123"
+        )
+        self.assertEqual(status_code, 200)
+        self.assertEqual(listing["items"][0]["id"], "CI000123")
+        self.assertEqual(listing["items"][0]["complaint_id"], "CI000123")
+        self.assertEqual(listing["items"][0]["complaint_code"], "CI000123")
+        self.assertNotEqual(listing["items"][0]["id"], str(document["_id"]))
+
+        status_code, details = request("GET", "/admin/complaints/CI000123")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(details["id"], "CI000123")
+        self.assertEqual(details["location"], "North Road")
+
+        self.complaints.aggregate_result = [{"recent": [document]}]
+        status_code, summary = request("GET", "/admin/dashboard/summary")
+        self.assertEqual(status_code, 200)
+        self.assertEqual(summary["recent"][0]["id"], "CI000123")
+
     def test_complaint_listing_filters_and_paginates(self):
         status_code, result = request(
             "GET",
@@ -353,6 +398,24 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(result["latitude"], 19.1)
         self.assertNotIn("password_hash", result)
         self.assertNotIn("setup_code_hash", result)
+
+    def test_admin_serialization_reads_nested_coordinates_and_department_name(self):
+        complaint = complaint_service.serialize_admin_complaint(
+            {
+                "complaint_id": "CMP-NESTED-1",
+                "category": "Water Leakage",
+                "location": {
+                    "address": "Central Road",
+                    "latitude": 16.25,
+                    "longitude": 75.72,
+                },
+                "department_id": "DEP1001",
+            }
+        )
+        self.assertEqual(complaint["latitude"], 16.25)
+        self.assertEqual(complaint["longitude"], 75.72)
+        self.assertEqual(complaint["department_name"], "Public Works")
+        self.assertEqual(complaint["assigned_department"], "Public Works")
 
     def test_missing_complaint_returns_not_found_and_invalid_id_returns_bad_request(self):
         self.assertEqual(request("GET", "/admin/complaints/CMP-MISSING")[0], 404)
@@ -481,7 +544,11 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(hotspots[0]["complaints"][0]["latitude"], 19.1)
         pipeline = self.complaints.aggregate_calls[0]
         self.assertIn("$convert", pipeline[1]["$addFields"]["__lat"])
+        self.assertIn("$location.latitude", str(pipeline[1]["$addFields"]["__lat"]))
         self.assertIn("$gte", pipeline[2]["$match"]["$expr"]["$and"][2])
+        project = next(stage["$project"] for stage in pipeline if "$project" in stage)
+        self.assertIn("$complaint_code", str(project["complaint_id"]))
+        self.assertNotIn("$toString", str(project["complaint_id"]))
 
     def test_hotspots_return_empty_when_no_valid_coordinate_groups_exist(self):
         status_code, hotspots = request("GET", "/admin/complaints/hotspots")
