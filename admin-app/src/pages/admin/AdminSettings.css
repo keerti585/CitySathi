@@ -108,12 +108,6 @@
   line-height: 1.55;
 }
 
-.st-note-warn {
-  border-color: #e2c98a;
-  background: #fdf6dd;
-  color: #6f5d16;
-}
-
 .st-note-info {
   border-color: #b9d5c3;
   background: #eef7ef;
@@ -140,8 +134,7 @@
   min-width: 0;
 }
 
-.st-field label,
-.st-fieldset legend {
+.st-field label {
   font-size: 11px;
   font-weight: 600;
   color: var(--ad-muted);
@@ -375,102 +368,6 @@
   cursor: not-allowed;
 }
 
-/* ---------------- Density radios ---------------- */
-
-.st-fieldset {
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-
-.st-fieldset legend {
-  padding: 0;
-  margin-bottom: 4px;
-}
-
-.st-radio-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
-  margin-top: 8px;
-}
-
-.st-radio {
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  background: #fff;
-  border: 1px solid var(--ad-border);
-  border-radius: 10px;
-  cursor: pointer;
-  font-size: 13px;
-  transition: border-color 0.15s ease, background 0.15s ease;
-}
-
-.st-radio:hover {
-  border-color: #c4d3b4;
-}
-
-.st-radio-on {
-  border-color: var(--ad-gold);
-  background: #fdf9e8;
-}
-
-.st-radio:focus-within {
-  outline: 2px solid var(--ad-gold);
-  outline-offset: 1px;
-}
-
-.st-radio input {
-  margin-top: 3px;
-  accent-color: #1d6b43;
-}
-
-.st-radio span {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.st-radio small {
-  font-size: 11px;
-  color: var(--ad-muted);
-}
-
-/* ---------------- About + danger zone ---------------- */
-
-.st-about {
-  margin-top: 14px;
-}
-
-.ad-modal .st-dd-wide,
-.st-about .st-dd-wide {
-  grid-column: 1 / -1;
-}
-
-.st-danger-zone {
-  margin-top: 20px;
-  padding: 14px;
-  border: 1px solid #efc1bb;
-  border-radius: 10px;
-  background: #fffafa;
-}
-
-.st-danger-zone h3 {
-  margin: 0 0 4px;
-  font-size: 13px;
-  color: #8f2c24;
-}
-
-.st-danger-zone p {
-  margin-bottom: 10px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--ad-muted);
-}
-
 .ad-root .st-danger-btn,
 .st-danger-btn {
   padding: 8px 16px;
@@ -525,7 +422,6 @@
 
 @media (max-width: 640px) {
   .st-form-grid,
-  .st-radio-row,
   .st-rules {
     grid-template-columns: minmax(0, 1fr);
   }

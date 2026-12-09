@@ -1,4 +1,4 @@
-﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, stat cards, badges, buttons */
+﻿import "./AdministratorDashboard.css";
 import "./ReportsAnalytics.css";
 import { useEffect, useMemo, useState } from "react";
 import { Activity, BadgeCheck, Ban, ClipboardList, Clock, Download, Percent } from "lucide-react";
@@ -6,321 +6,130 @@ import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
-import { STATUS_OPTIONS } from "../../data/complaintsData";
-import { useComplaints, useUrgentComplaints } from "../../data/complaintStore";
-import { getComplaintDepartment } from "../../data/departmentsData";
+import { getAdminComplaint, getUrgentComplaints } from "../../services/adminComplaintService";
+import { getReportAnalytics } from "../../services/adminReportService";
 
-/* ------------------------------------------------------------------ */
-/* Constants                                                           */
-/* ------------------------------------------------------------------ */
-
-const MONTH_LABELS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-const MONTH_INDEX = Object.fromEntries(MONTH_LABELS.map((label, index) => [label.toLowerCase(), index]));
-
-const STATUS_ORDER = [...STATUS_OPTIONS, "Rejected"];
 const STATUS_COLORS = {
   Pending: "#d4a62a",
   "In Progress": "#3f8f8a",
   Resolved: "#2f8f5b",
   Rejected: "#b23a30",
+  Other: "#8a9a90",
 };
 const FALLBACK_COLOR = "#8a9a90";
-const UNKNOWN_STATUS = "Unknown";
-
-const CSV_HEADERS = [
-  "Department",
-  "Total Complaints",
-  "Pending",
-  "In Progress",
-  "Resolved",
-  "Resolution Rate (%)",
-];
-
-function statusColor(status) {
-  return STATUS_COLORS[status] || FALLBACK_COLOR;
-}
-
-/* ------------------------------------------------------------------ */
-/* Date helpers                                                        */
-/* ------------------------------------------------------------------ */
-
-function buildDate(year, monthIndex, day) {
-  const date = new Date(year, monthIndex, day);
-  const valid =
-    date.getFullYear() === year && date.getMonth() === monthIndex && date.getDate() === day;
-  return valid ? date : null;
-}
-
-/* Understands "17 Oct 2026" (the format used by complaintsData.js), ISO
-   "2026-10-17" and Date objects. Anything else returns null. */
-function parseReportedOn(value) {
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) return null;
-    return new Date(value.getFullYear(), value.getMonth(), value.getDate());
-  }
-  if (typeof value !== "string") return null;
-  const text = value.trim();
-
-  let match = /^(\d{1,2})\s+([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(text);
-  if (match) {
-    const monthIndex = MONTH_INDEX[match[2].slice(0, 3).toLowerCase()];
-    if (monthIndex === undefined) return null;
-    return buildDate(Number(match[3]), monthIndex, Number(match[1]));
-  }
-
-  match = /^(\d{4})-(\d{2})-(\d{2})/.exec(text);
-  if (match) return buildDate(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-
-  return null;
-}
-
-/* Value of <input type="date"> ("2026-10-17") -> local Date, or null. */
-function parseInputDate(value) {
-  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value || "");
-  if (!match) return null;
-  return buildDate(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
-}
-
-function toInputValue(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}-${String(
-    date.getDate()
-  ).padStart(2, "0")}`;
-}
-
-function formatDate(date) {
-  return `${String(date.getDate()).padStart(2, "0")} ${MONTH_LABELS[date.getMonth()]} ${date.getFullYear()}`;
-}
-
-/* ------------------------------------------------------------------ */
-/* Prepared records (built once from the shared complaints data)       */
-/* ------------------------------------------------------------------ */
-
-/* Skips duplicate complaint IDs so nothing is counted twice, and tolerates
-   missing status, department or date. The shared records are never modified. */
-function prepareRecords(complaints) {
-  const seen = new Set();
-  const records = [];
-  complaints.forEach((complaint) => {
-    if (!complaint) return;
-    if (complaint.id !== undefined && complaint.id !== null) {
-      if (seen.has(complaint.id)) return;
-      seen.add(complaint.id);
-    }
-    const date = parseReportedOn(complaint.reportedOn);
-    records.push({
-      id: complaint.id,
-      status:
-        typeof complaint.status === "string" && complaint.status.trim() !== ""
-          ? complaint.status.trim()
-          : UNKNOWN_STATUS,
-      department: getComplaintDepartment(complaint),
-      date,
-      time: date ? date.getTime() : null,
-    });
-  });
-  return records;
-}
-
-/* Everything the page needs from one snapshot of the shared complaints. */
-function buildDataset(complaints) {
-  const records = prepareRecords(complaints);
-
-  const presentStatuses = new Set(records.map((record) => record.status));
-  const statusList = [
-    ...STATUS_ORDER.filter((status) => presentStatuses.has(status)),
-    ...[...presentStatuses].filter((status) => !STATUS_ORDER.includes(status)).sort(),
-  ];
-
-  const presentDepartments = new Set(records.map((record) => record.department));
-  const departmentList = [...presentDepartments].sort();
-
-  const datedTimes = records.filter((record) => record.time !== null).map((record) => record.time);
-  const dataMin = datedTimes.length > 0 ? new Date(datedTimes.reduce((a, b) => Math.min(a, b))) : null;
-  const dataMax = datedTimes.length > 0 ? new Date(datedTimes.reduce((a, b) => Math.max(a, b))) : null;
-
-  return { records, presentStatuses, statusList, departmentList, dataMin, dataMax };
-}
-
-/* ------------------------------------------------------------------ */
-/* Aggregation helpers                                                 */
-/* ------------------------------------------------------------------ */
-
-function summarize(records) {
-  const statusCounts = new Map();
-  records.forEach((record) => {
-    statusCounts.set(record.status, (statusCounts.get(record.status) || 0) + 1);
-  });
-  const get = (status) => statusCounts.get(status) || 0;
-  const total = records.length;
-  const resolved = get("Resolved");
-  return {
-    total,
-    pending: get("Pending"),
-    inProgress: get("In Progress"),
-    resolved,
-    rejected: get("Rejected"),
-    statusCounts,
-    rate: total > 0 ? (resolved / total) * 100 : null,
-  };
-}
-
-function buildDepartmentRows(records) {
-  const map = new Map();
-  records.forEach((record) => {
-    let entry = map.get(record.department);
-    if (!entry) {
-      entry = { department: record.department, total: 0, pending: 0, inProgress: 0, resolved: 0 };
-      map.set(record.department, entry);
-    }
-    entry.total += 1;
-    if (record.status === "Pending") entry.pending += 1;
-    else if (record.status === "In Progress") entry.inProgress += 1;
-    else if (record.status === "Resolved") entry.resolved += 1;
-  });
-  return [...map.values()]
-    .map((entry) => ({ ...entry, rate: entry.total > 0 ? (entry.resolved / entry.total) * 100 : 0 }))
-    .sort((a, b) => b.total - a.total || a.department.localeCompare(b.department));
-}
-
-/* One entry per calendar month between the first and last dated complaint.
-   Months in between with no complaints appear with a real count of zero. */
-function buildMonthlyTrend(records) {
-  const dated = records.filter((record) => record.date);
-  if (dated.length === 0) return [];
-
-  const byKey = new Map();
-  let minKey = Infinity;
-  let maxKey = -Infinity;
-  dated.forEach((record) => {
-    const key = record.date.getFullYear() * 12 + record.date.getMonth();
-    minKey = Math.min(minKey, key);
-    maxKey = Math.max(maxKey, key);
-    let entry = byKey.get(key);
-    if (!entry) {
-      entry = { key, total: 0, statusCounts: new Map() };
-      byKey.set(key, entry);
-    }
-    entry.total += 1;
-    entry.statusCounts.set(record.status, (entry.statusCounts.get(record.status) || 0) + 1);
-  });
-
-  const months = [];
-  for (let key = minKey; key <= maxKey; key += 1) {
-    const year = Math.floor(key / 12);
-    const month = key % 12;
-    const entry = byKey.get(key) || { key, total: 0, statusCounts: new Map() };
-    months.push({ ...entry, label: `${MONTH_LABELS[month]} ${year}` });
-  }
-  return months;
-}
 
 function formatPercent(value) {
-  return value === null || value === undefined ? "â€”" : `${value.toFixed(1)}%`;
+  return value === null || value === undefined ? "—" : `${value.toFixed(1)}%`;
 }
 
-function plural(count, singular, pluralForm) {
-  return count === 1 ? singular : pluralForm;
+function formatMonth(value) {
+  const [year, month] = value.split("-");
+  const date = new Date(Number(year), Number(month) - 1, 1);
+  return date.toLocaleDateString("en-IN", { month: "short", year: "numeric" });
 }
 
-function describeReport(summary, rows, totalRecords) {
-  if (summary.total === 0) {
-    return totalRecords === 0
-      ? "No complaint records are available yet."
-      : "No complaints match the current filters.";
-  }
-  const parts = [
-    `${summary.total} of ${totalRecords} complaints are included in this report.`,
-    `${summary.resolved} resolved, ${summary.inProgress} in progress and ${summary.pending} pending, a resolution rate of ${formatPercent(summary.rate)}.`,
+async function downloadReportPdf(rows, filters) {
+  const { jsPDF } = await import("jspdf");
+  const pdf = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
+  const margin = 10;
+  const pageWidth = pdf.internal.pageSize.getWidth();
+  const pageHeight = pdf.internal.pageSize.getHeight();
+  const generatedAt = new Date();
+  const columns = [
+    { key: "id", title: "Complaint ID", width: 30 },
+    { key: "category", title: "Category", width: 28 },
+    { key: "location", title: "Location", width: 52 },
+    { key: "department", title: "Department", width: 39 },
+    { key: "assigned_officer_name", title: "Assigned Officer", width: 39 },
+    { key: "priority", title: "Priority", width: 19 },
+    { key: "status", title: "Status", width: 24 },
+    { key: "submission_date", title: "Submission Date", width: 32 },
   ];
-  if (rows.length > 0) {
-    parts.push(`${rows[0].department} has the most complaints (${rows[0].total}).`);
+  const filterLabels = [
+    filters.department ? `Department: ${filters.department}` : "",
+    filters.status ? `Status: ${filters.status}` : "",
+    filters.dateFrom ? `From: ${filters.dateFrom}` : "",
+    filters.dateTo ? `To: ${filters.dateTo}` : "",
+  ].filter(Boolean);
+  const filterText = filterLabels.length ? filterLabels.join(" | ") : "All complaints";
+
+  function drawPageHeader() {
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(15);
+    pdf.setTextColor(28, 73, 52);
+    pdf.text("CitySathi Complaint Report", margin, 12);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(90, 103, 94);
+    pdf.text(`Generated: ${generatedAt.toLocaleString("en-IN")}`, margin, 18);
+    pdf.text(`Filters: ${filterText}`, margin, 23);
+
+    let x = margin;
+    const headerY = 28;
+    pdf.setFont("helvetica", "bold");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(255, 255, 255);
+    pdf.setDrawColor(96, 123, 103);
+    columns.forEach((column) => {
+      pdf.setFillColor(36, 91, 62);
+      pdf.rect(x, headerY, column.width, 9, "FD");
+      pdf.text(column.title, x + 2, headerY + 5.8);
+      x += column.width;
+    });
+    return headerY + 9;
   }
-  if (rows.length > 1) {
-    const byRate = [...rows].sort((a, b) => b.rate - a.rate || b.total - a.total);
-    const highest = byRate[0];
-    const lowest = byRate[byRate.length - 1];
-    if (highest.rate === lowest.rate) {
-      parts.push(`Every listed department has a resolution rate of ${formatPercent(highest.rate)}.`);
-    } else {
-      parts.push(
-        `Resolution rate ranges from ${formatPercent(lowest.rate)} (${lowest.department}) to ${formatPercent(highest.rate)} (${highest.department}).`
-      );
+
+  let y = drawPageHeader();
+  rows.forEach((row) => {
+    const values = columns.map((column) => {
+      const value = row[column.key];
+      if (column.key === "submission_date" && value) {
+        const date = new Date(value);
+        return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString("en-IN");
+      }
+      return value === null || value === undefined || value === "" ? "—" : String(value);
+    });
+    const cellLines = values.map((value, index) =>
+      pdf.splitTextToSize(value, columns[index].width - 4)
+    );
+    const lineCount = Math.max(...cellLines.map((lines) => lines.length), 1);
+    const rowHeight = Math.max(8, lineCount * 3.4 + 3);
+    if (y + rowHeight > pageHeight - 14) {
+      pdf.addPage();
+      y = drawPageHeader();
     }
+
+    let x = margin;
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(7.5);
+    pdf.setTextColor(38, 48, 41);
+    pdf.setDrawColor(196, 207, 198);
+    columns.forEach((column, index) => {
+      pdf.setFillColor(255, 255, 255);
+      pdf.rect(x, y, column.width, rowHeight, "FD");
+      pdf.text(cellLines[index], x + 2, y + 4.5);
+      x += column.width;
+    });
+    y += rowHeight;
+  });
+
+  const pageCount = pdf.internal.getNumberOfPages();
+  for (let page = 1; page <= pageCount; page += 1) {
+    pdf.setPage(page);
+    pdf.setFont("helvetica", "normal");
+    pdf.setFontSize(8);
+    pdf.setTextColor(90, 103, 94);
+    pdf.text(`Page ${page} of ${pageCount}`, pageWidth - margin, pageHeight - 6, {
+      align: "right",
+    });
   }
-  return parts.join(" ");
+  pdf.save(`citysathi-complaint-report-${generatedAt.toISOString().slice(0, 10)}.pdf`);
 }
 
-/* ------------------------------------------------------------------ */
-/* CSV export                                                          */
-/* ------------------------------------------------------------------ */
-
-function csvCell(value) {
-  let text = value === null || value === undefined ? "" : String(value);
-  /* Stop spreadsheet apps from running text such as =SUM(...) as a formula. */
-  if (typeof value === "string" && /^[=+\-@\t\r]/.test(text)) text = `'${text}`;
-  if (/[",\r\n]/.test(text)) text = `"${text.replace(/"/g, '""')}"`;
-  return text;
-}
-
-function buildCsv(rows) {
-  const lines = [
-    CSV_HEADERS,
-    ...rows.map((row) => [
-      row.department,
-      row.total,
-      row.pending,
-      row.inProgress,
-      row.resolved,
-      row.rate.toFixed(1),
-    ]),
-  ].map((cells) => cells.map(csvCell).join(","));
-  /* BOM so Excel reads UTF-8 correctly; CRLF line endings per RFC 4180. */
-  return `ï»¿${lines.join("\r\n")}\r\n`;
-}
-
-function slugify(text) {
-  return text
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-}
-
-function buildFilename({ department, status, dateFrom, dateTo }) {
-  const parts = ["civicconnect-department-performance"];
-  if (department !== "All") parts.push(slugify(department));
-  if (status !== "All") parts.push(slugify(status));
-  if (parseInputDate(dateFrom)) parts.push(`from-${dateFrom}`);
-  if (parseInputDate(dateTo)) parts.push(`to-${dateTo}`);
-  parts.push(toInputValue(new Date()));
-  return `${parts.filter(Boolean).join("_")}.csv`;
-}
-
-function downloadCsv(filename, content) {
-  const blob = new Blob([content], { type: "text/csv;charset=utf-8;" });
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement("a");
-  link.href = url;
-  link.download = filename;
-  document.body.appendChild(link);
-  link.click();
-  link.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
-}
-
-/* ------------------------------------------------------------------ */
-/* Small presentational pieces                                         */
-/* ------------------------------------------------------------------ */
-
-function StatCard({ label, value, note, icon: Icon, tone, extraClass = "" }) {
+function StatCard({ label, value, note, icon: Icon, tone }) {
   return (
-    <div
-      className={`ad-stat-card ad-tone-${tone} rs-stat-static ${extraClass}`}
-      role="group"
-      aria-label={`${label}: ${value}`}
-    >
-      <span className="ad-stat-icon">
-        <Icon size={20} aria-hidden="true" />
-      </span>
+    <div className={`ad-stat-card ad-tone-${tone} rs-stat-static`} role="group" aria-label={`${label}: ${value}`}>
+      <span className="ad-stat-icon"><Icon size={20} aria-hidden="true" /></span>
       <span className="ad-stat-body">
         <span className="ad-stat-label">{label}</span>
         <span className="ad-stat-value">{value}</span>
@@ -330,104 +139,86 @@ function StatCard({ label, value, note, icon: Icon, tone, extraClass = "" }) {
   );
 }
 
-function ChartEmpty({ children }) {
+function ChartEmpty({ children = "No complaint data is available for this selection." }) {
   return <p className="rs-chart-empty">{children}</p>;
 }
 
-/* ------------------------------------------------------------------ */
-/* Page                                                                */
-/* ------------------------------------------------------------------ */
+function Breakdown({ title, items, labelKey, color = FALLBACK_COLOR }) {
+  const max = items.reduce((largest, item) => Math.max(largest, item.count), 0);
+  return (
+    <section className="ad-card" aria-label={title}>
+      <div className="ad-card-head"><h2>{title}</h2></div>
+      {items.length === 0 ? <ChartEmpty /> : (
+        <ul className="rs-bars">
+          {items.map((item) => (
+            <li key={item[labelKey]}>
+              <span className="rs-bar-label">{item[labelKey] || "Unspecified"}</span>
+              <span className="rs-bar-track" aria-hidden="true">
+                <span
+                  className="rs-bar-fill"
+                  style={{ width: `${max ? Math.max((item.count / max) * 100, 2) : 0}%`, background: color }}
+                />
+              </span>
+              <span className="rs-bar-value">{item.count}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
 
 function ReportsAnalytics() {
   const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
-  const [notice, setNotice] = useState("");
+  const [data, setData] = useState(null);
+  const [baseData, setBaseData] = useState(null);
+  const [urgentComplaints, setUrgentComplaints] = useState([]);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
-
-  /* Shared in-memory store: the same records every admin page reads. */
-  const complaints = useComplaints();
-  const urgentComplaints = useUrgentComplaints();
-  const { records, presentStatuses, statusList, departmentList, dataMin, dataMax } = useMemo(
-    () => buildDataset(complaints),
-    [complaints]
-  );
-
-  const [departmentFilter, setDepartmentFilter] = useState("All");
-  const [statusFilter, setStatusFilter] = useState("All");
+  const [department, setDepartment] = useState("All");
+  const [status, setStatus] = useState("All");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
 
-  /* ---------- Derived data (every section reads the same filtered list) ---------- */
+  const filtersInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
+  const filtersActive = department !== "All" || status !== "All" || Boolean(dateFrom || dateTo);
 
-  const range = useMemo(() => {
-    const from = parseInputDate(dateFrom);
-    const to = parseInputDate(dateTo);
-    return {
-      from,
-      to,
-      invalid: from !== null && to !== null && from.getTime() > to.getTime(),
-    };
-  }, [dateFrom, dateTo]);
+  useEffect(() => {
+    let active = true;
+    getUrgentComplaints()
+      .then((items) => { if (active) setUrgentComplaints(items); })
+      .catch((requestError) => { if (active) setError(requestError.message || "Unable to load urgent complaints."); });
+    return () => { active = false; };
+  }, []);
 
-  const filtered = useMemo(() => {
-    if (range.invalid) return [];
-    const fromTime = range.from ? range.from.getTime() : null;
-    const toTime = range.to ? range.to.getTime() : null;
-    return records.filter((record) => {
-      if (departmentFilter !== "All" && record.department !== departmentFilter) return false;
-      if (statusFilter !== "All" && record.status !== statusFilter) return false;
-      if (fromTime !== null || toTime !== null) {
-        if (record.time === null) return false;
-        if (fromTime !== null && record.time < fromTime) return false;
-        if (toTime !== null && record.time > toTime) return false;
-      }
-      return true;
-    });
-  }, [records, departmentFilter, statusFilter, range]);
-
-  const summary = useMemo(() => summarize(filtered), [filtered]);
-  const rows = useMemo(() => buildDepartmentRows(filtered), [filtered]);
-  const trend = useMemo(() => buildMonthlyTrend(filtered), [filtered]);
-  const undatedCount = useMemo(
-    () => filtered.filter((record) => record.time === null).length,
-    [filtered]
-  );
-
-  const filtersActive =
-    departmentFilter !== "All" || statusFilter !== "All" || dateFrom !== "" || dateTo !== "";
-
-  const statusSegments = statusList.map((status) => {
-    const count = summary.statusCounts.get(status) || 0;
-    return {
-      status,
-      count,
-      color: statusColor(status),
-      percent: summary.total > 0 ? (count / summary.total) * 100 : 0,
-    };
-  }).filter((segment) => segment.count > 0);
-
-  let cursor = 0;
-  const donutBackground =
-    statusSegments.length > 0
-      ? `conic-gradient(${statusSegments
-          .map((segment) => {
-            const start = cursor;
-            cursor += segment.percent;
-            return `${segment.color} ${start}% ${cursor}%`;
-          })
-          .join(", ")})`
-      : undefined;
-
-  const maxDepartmentTotal = rows.reduce((max, row) => Math.max(max, row.total), 0);
-  const maxMonthTotal = trend.reduce((max, month) => Math.max(max, month.total), 0);
-  const otherStatusCount = summary.total - summary.pending - summary.inProgress - summary.resolved;
-
-  const chips = [];
-  if (departmentFilter !== "All") chips.push(`Department: ${departmentFilter}`);
-  if (statusFilter !== "All") chips.push(`Status: ${statusFilter}`);
-  if (range.from) chips.push(`From ${formatDate(range.from)}`);
-  if (range.to) chips.push(`To ${formatDate(range.to)}`);
-
-  /* ---------- Effects ---------- */
+  useEffect(() => {
+    if (filtersInvalid) {
+      return undefined;
+    }
+    let active = true;
+    getReportAnalytics({
+      dateFrom,
+      dateTo,
+      department: department === "All" ? undefined : department,
+      status: status === "All" ? undefined : status,
+    })
+      .then((result) => {
+        if (!active) return;
+        setData(result);
+        if (!dateFrom && !dateTo && department === "All" && status === "All") setBaseData(result);
+      })
+      .catch((requestError) => {
+        if (active) {
+          setData(null);
+          setError(requestError.message || "Unable to load complaint analytics.");
+        }
+      })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [department, status, dateFrom, dateTo, filtersInvalid]);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -435,36 +226,94 @@ function ReportsAnalytics() {
     return () => clearTimeout(timer);
   }, [notice]);
 
-  /* ---------- Handlers ---------- */
-
-  function showUnavailable(label) {
-    setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
-  }
+  const departments = useMemo(
+    () => (baseData?.departments || []).map((item) => item.department),
+    [baseData]
+  );
+  const statuses = useMemo(
+    () => Object.keys(STATUS_COLORS).filter((value) => value !== "Other" && (baseData?.statuses?.[value.toLowerCase().replace(" ", "_")] || baseData?.statuses?.other)),
+    [baseData]
+  );
+  const summary = (!filtersInvalid && data) || {
+    total: 0,
+    statuses: { pending: 0, in_progress: 0, resolved: 0, rejected: 0, other: 0 },
+    categories: [],
+    departments: [],
+    regions: [],
+    priorities: [],
+    monthly: [],
+  };
+  const statusItems = [
+    { status: "Pending", count: summary.statuses.pending || 0 },
+    { status: "In Progress", count: summary.statuses.in_progress || 0 },
+    { status: "Resolved", count: summary.statuses.resolved || 0 },
+    { status: "Rejected", count: summary.statuses.rejected || 0 },
+    { status: "Other", count: summary.statuses.other || 0 },
+  ].filter((item) => item.count > 0);
+  let chartCursor = 0;
+  const statusChart = statusItems.map((item) => {
+    const start = chartCursor;
+    chartCursor += summary.total ? (item.count / summary.total) * 100 : 0;
+    return `${STATUS_COLORS[item.status]} ${start}% ${chartCursor}%`;
+  }).join(", ");
+  const resolutionRate = summary.total ? (summary.statuses.resolved / summary.total) * 100 : null;
+  const maxMonth = summary.monthly.reduce((maximum, item) => Math.max(maximum, item.total), 0);
 
   function clearFilters() {
-    setDepartmentFilter("All");
-    setStatusFilter("All");
+    setError("");
+    setLoading(true);
+    setDepartment("All");
+    setStatus("All");
     setDateFrom("");
     setDateTo("");
   }
 
-  function handleExport() {
-    if (rows.length === 0) return;
-    const filename = buildFilename({
-      department: departmentFilter,
-      status: statusFilter,
-      dateFrom,
-      dateTo,
-    });
-    downloadCsv(filename, buildCsv(rows));
-    setNotice(
-      `Exported ${rows.length} department ${plural(rows.length, "row", "rows")} to ${filename}.`
-    );
+  function changeFilter(setter) {
+    return (event) => {
+      setError("");
+      setLoading(true);
+      setter(event.target.value);
+    };
   }
 
-  /* ---------------------------------------------------------------- */
-  /* Render                                                            */
-  /* ---------------------------------------------------------------- */
+  async function showComplaint(complaint) {
+    try {
+      setSelectedComplaint(await getAdminComplaint(complaint.id));
+    } catch (requestError) {
+      setError(requestError.message || "Unable to load complaint details.");
+    }
+  }
+
+  async function exportPdf() {
+    setExporting(true);
+    setError("");
+    try {
+      const report = await getReportAnalytics({
+        dateFrom,
+        dateTo,
+        department: department === "All" ? undefined : department,
+        status: status === "All" ? undefined : status,
+        includeComplaints: true,
+      });
+      if (!Array.isArray(report.complaints)) {
+        throw new Error("The server did not return complaint report rows.");
+      }
+      if (report.complaints.length === 0) {
+        setNotice("No complaints match the current filters.");
+        return;
+      }
+      await downloadReportPdf(report.complaints, {
+        dateFrom,
+        dateTo,
+        department: department === "All" ? "" : department,
+        status: status === "All" ? "" : status,
+      });
+    } catch (requestError) {
+      setError(requestError.message || "Unable to generate the complaint report.");
+    } finally {
+      setExporting(false);
+    }
+  }
 
   return (
     <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
@@ -472,430 +321,142 @@ function ReportsAnalytics() {
         activeKey="reports"
         isOpen={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
-        onUnavailable={showUnavailable}
+        onUnavailable={(label) => setNotice(`${label} is not available.`)}
       />
-
       <div className="ad-main">
         <AdminHeader
           title="Reports & Analytics"
-          subtitle="Complaint statistics, department performance and exportable reports."
+          subtitle="Complaint statistics and department performance from the CitySathi database."
           sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}
-          onSelectComplaint={setSelectedComplaint}
-          onUnavailable={showUnavailable}
+          onSelectComplaint={showComplaint}
         />
-
         <main className="ad-content">
-          {/* ---------- Filters and report summary ---------- */}
           <section className="ad-card" aria-labelledby="rs-filters-title">
-            <div className="ad-card-head rs-head">
-              <div className="rs-title">
-                <h2 id="rs-filters-title">Report Filters</h2>
-              </div>
-            </div>
-            <p className="rs-demo-note">
-              Reports are calculated from the complaint records currently loaded in the portal.
-            </p>
-
+            <div className="ad-card-head"><h2 id="rs-filters-title">Report Filters</h2></div>
             <div className="rs-filters">
               <div className="rs-field">
                 <label htmlFor="rs-department">Department</label>
-                <select
-                  id="rs-department"
-                  className="rs-input"
-                  value={departmentFilter}
-                  onChange={(e) => setDepartmentFilter(e.target.value)}
-                >
+                <select id="rs-department" className="rs-input" value={department} onChange={changeFilter(setDepartment)}>
                   <option value="All">All departments</option>
-                  {departmentList.map((department) => (
-                    <option key={department} value={department}>
-                      {department}
-                    </option>
-                  ))}
+                  {departments.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </div>
-
               <div className="rs-field">
                 <label htmlFor="rs-status">Status</label>
-                <select
-                  id="rs-status"
-                  className="rs-input"
-                  value={statusFilter}
-                  onChange={(e) => setStatusFilter(e.target.value)}
-                >
+                <select id="rs-status" className="rs-input" value={status} onChange={changeFilter(setStatus)}>
                   <option value="All">All statuses</option>
-                  {statusList.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
+                  {statuses.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
               </div>
-
-              {dataMin && dataMax ? (
-                <>
-                  <div className="rs-field">
-                    <label htmlFor="rs-from">From date</label>
-                    <input
-                      id="rs-from"
-                      className="rs-input"
-                      type="date"
-                      value={dateFrom}
-                      min={toInputValue(dataMin)}
-                      max={toInputValue(dataMax)}
-                      onChange={(e) => setDateFrom(e.target.value)}
-                      aria-invalid={range.invalid ? "true" : undefined}
-                    />
-                  </div>
-                  <div className="rs-field">
-                    <label htmlFor="rs-to">To date</label>
-                    <input
-                      id="rs-to"
-                      className="rs-input"
-                      type="date"
-                      value={dateTo}
-                      min={toInputValue(dataMin)}
-                      max={toInputValue(dataMax)}
-                      onChange={(e) => setDateTo(e.target.value)}
-                      aria-invalid={range.invalid ? "true" : undefined}
-                    />
-                  </div>
-                </>
-              ) : (
-                <p className="rs-hint rs-no-dates">
-                  The date filter is unavailable because the complaints have no usable dates.
-                </p>
-              )}
-
-              <button
-                type="button"
-                className="ad-link-btn rs-clear-btn"
-                onClick={clearFilters}
-                disabled={!filtersActive}
-              >
-                Clear filters
-              </button>
+              <div className="rs-field">
+                <label htmlFor="rs-from">From date</label>
+                <input id="rs-from" className="rs-input" type="date" value={dateFrom} onChange={changeFilter(setDateFrom)} />
+              </div>
+              <div className="rs-field">
+                <label htmlFor="rs-to">To date</label>
+                <input id="rs-to" className="rs-input" type="date" value={dateTo} onChange={changeFilter(setDateTo)} />
+              </div>
+              <button type="button" className="ad-link-btn rs-clear-btn" onClick={clearFilters} disabled={!filtersActive}>Clear filters</button>
             </div>
-
-            {range.invalid && (
-              <p className="rs-range-error" role="alert">
-                The start date must be on or before the end date.
-              </p>
-            )}
-
+            {filtersInvalid && <p className="rs-range-error" role="alert">The start date must be on or before the end date.</p>}
+            {loading && !filtersInvalid && <p className="rs-hint" role="status">Loading report data...</p>}
+            {error && <p className="ad-error" role="alert">{error}</p>}
             <div className="rs-summary" role="status" aria-live="polite">
               <h3>Report summary</h3>
-              <p>{describeReport(summary, rows, records.length)}</p>
-              <ul className="rs-chips" aria-label="Active filters">
-                {chips.length === 0 ? (
-                  <li className="rs-chip rs-chip-muted">No filters applied</li>
-                ) : (
-                  chips.map((chip) => (
-                    <li className="rs-chip" key={chip}>
-                      {chip}
-                    </li>
-                  ))
-                )}
-              </ul>
+              <p>{summary.total === 0 ? "No complaints match the current filters." : `${summary.total} complaints match the current filters, including ${summary.statuses.resolved || 0} resolved, ${summary.statuses.in_progress || 0} in progress and ${summary.statuses.pending || 0} pending.`}</p>
             </div>
           </section>
 
-          {/* ---------- Summary cards ---------- */}
           <section className="ad-stats rs-stats" aria-label="Complaint statistics">
-            <StatCard
-              label="Total Complaints"
-              value={summary.total}
-              note={filtersActive ? `of ${records.length} loaded complaints` : "All loaded complaints"}
-              icon={ClipboardList}
-              tone="green"
-            />
-            <StatCard
-              label="Open Complaints"
-              value={summary.pending}
-              note="Pending, not yet started"
-              icon={Clock}
-              tone="gold"
-            />
-            <StatCard
-              label="In Progress"
-              value={summary.inProgress}
-              note="Being worked on"
-              icon={Activity}
-              tone="teal"
-            />
-            <StatCard
-              label="Resolved Complaints"
-              value={summary.resolved}
-              note="Completed"
-              icon={BadgeCheck}
-              tone="leaf"
-            />
-            <StatCard
-              label="Rejected Complaints"
-              value={summary.rejected}
-              note={presentStatuses.has("Rejected") ? "Declined" : "None recorded"}
-              icon={Ban}
-              tone="gold"
-              extraClass="rs-tone-red"
-            />
-            <StatCard
-              label="Resolution Rate"
-              value={formatPercent(summary.rate)}
-              note="Resolved Ã· total complaints"
-              icon={Percent}
-              tone="green"
-            />
+            <StatCard label="Total Complaints" value={summary.total} note="Matching database records" icon={ClipboardList} tone="green" />
+            <StatCard label="Pending" value={summary.statuses.pending || 0} note="Awaiting action" icon={Clock} tone="gold" />
+            <StatCard label="In Progress" value={summary.statuses.in_progress || 0} note="Being worked on" icon={Activity} tone="teal" />
+            <StatCard label="Resolved" value={summary.statuses.resolved || 0} note="Completed" icon={BadgeCheck} tone="leaf" />
+            <StatCard label="Rejected" value={summary.statuses.rejected || 0} note="Rejected records" icon={Ban} tone="gold" />
+            <StatCard label="Resolution Rate" value={formatPercent(resolutionRate)} note="Resolved / total complaints" icon={Percent} tone="green" />
           </section>
 
-          {/* ---------- Status distribution + department chart ---------- */}
           <div className="rs-grid-2">
             <section className="ad-card" aria-labelledby="rs-status-title">
-              <div className="ad-card-head">
-                <h2 id="rs-status-title">Complaint Status Distribution</h2>
-              </div>
-              {summary.total === 0 ? (
-                <ChartEmpty>{describeReport(summary, rows, records.length)}</ChartEmpty>
-              ) : (
+              <div className="ad-card-head"><h2 id="rs-status-title">Complaint Status Distribution</h2></div>
+              {statusItems.length === 0 ? <ChartEmpty /> : (
                 <div className="rs-donut-layout">
-                  <div
-                    className="rs-donut"
-                    style={{ background: donutBackground }}
-                    role="img"
-                    aria-label={`Status distribution of ${summary.total} complaints: ${statusSegments
-                      .map((s) => `${s.status} ${s.count} (${s.percent.toFixed(1)}%)`)
-                      .join(", ")}`}
-                  >
-                    <div className="rs-donut-hole">
-                      <strong>{summary.total}</strong>
-                      <span>{plural(summary.total, "complaint", "complaints")}</span>
-                    </div>
+                  <div className="rs-donut" style={{ background: `conic-gradient(${statusChart})` }} role="img" aria-label={`${summary.total} complaints by status`}>
+                    <div className="rs-donut-hole"><strong>{summary.total}</strong><span>complaints</span></div>
                   </div>
                   <ul className="rs-legend">
-                    {statusSegments.map((segment) => (
-                      <li key={segment.status}>
-                        <span
-                          className="rs-swatch"
-                          style={{ background: segment.color }}
-                          aria-hidden="true"
-                        />
-                        <span className="rs-legend-label">{segment.status}</span>
-                        <span className="rs-legend-count">{segment.count}</span>
-                        <span className="rs-legend-percent">{segment.percent.toFixed(1)}%</span>
+                    {statusItems.map((item) => (
+                      <li key={item.status}>
+                        <span className="rs-swatch" style={{ background: STATUS_COLORS[item.status] }} aria-hidden="true" />
+                        <span className="rs-legend-label">{item.status}</span>
+                        <span className="rs-legend-count">{item.count}</span>
+                        <span className="rs-legend-percent">{((item.count / summary.total) * 100).toFixed(1)}%</span>
                       </li>
                     ))}
                   </ul>
                 </div>
               )}
             </section>
-
-            <section className="ad-card" aria-labelledby="rs-dept-chart-title">
-              <div className="ad-card-head">
-                <h2 id="rs-dept-chart-title">Complaints by Department</h2>
-              </div>
-              {rows.length === 0 ? (
-                <ChartEmpty>{describeReport(summary, rows, records.length)}</ChartEmpty>
-              ) : (
-                <ul className="rs-bars">
-                  {rows.map((row) => (
-                    <li key={row.department}>
-                      <span className="rs-bar-label">{row.department}</span>
-                      <span className="rs-bar-track" aria-hidden="true">
-                        <span
-                          className="rs-bar-fill"
-                          style={{
-                            width: `${Math.max((row.total / maxDepartmentTotal) * 100, 2)}%`,
-                            background: FALLBACK_COLOR,
-                          }}
-                        />
-                      </span>
-                      <span className="rs-bar-value">{row.total}</span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
+            <Breakdown title="Complaints by Category" items={summary.categories} labelKey="category" />
+            <Breakdown title="Complaints by Department" items={summary.departments} labelKey="department" />
+            <Breakdown title="Complaints by Region" items={summary.regions} labelKey="region" color="#3f8f8a" />
+            <Breakdown title="Complaints by Priority" items={summary.priorities} labelKey="priority" color="#d4a62a" />
           </div>
 
-          {/* ---------- Monthly trend ---------- */}
           <section className="ad-card" aria-labelledby="rs-trend-title">
-            <div className="ad-card-head">
-              <h2 id="rs-trend-title">Complaint Trends by Month</h2>
-            </div>
-            {trend.length === 0 ? (
-              <ChartEmpty>
-                {summary.total === 0
-                  ? describeReport(summary, rows, records.length)
-                  : "The matching complaints have no usable dates, so no monthly trend can be shown."}
-              </ChartEmpty>
-            ) : (
-              <>
-                <ul className="rs-trend">
-                  {trend.map((month) => {
-                    const segments = statusList.map((status) => ({
-                      status,
-                      count: month.statusCounts.get(status) || 0,
-                    })).filter((segment) => segment.count > 0);
-                    const height = month.total > 0 ? Math.max((month.total / maxMonthTotal) * 100, 3) : 0;
-                    return (
-                      <li
-                        className="rs-trend-col"
-                        key={month.key}
-                        aria-label={`${month.label}: ${month.total} ${plural(month.total, "complaint", "complaints")}`}
-                      >
-                        <span className="rs-trend-total">{month.total}</span>
-                        <div className="rs-trend-track" aria-hidden="true">
-                          <div className="rs-trend-bar" style={{ height: `${height}%` }}>
-                            {segments.map((segment) => (
-                              <span
-                                key={segment.status}
-                                className="rs-trend-seg"
-                                style={{ flex: `${segment.count} 1 0`, background: statusColor(segment.status) }}
-                                title={`${segment.status}: ${segment.count}`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-                        <span className="rs-trend-label">{month.label}</span>
-                      </li>
-                    );
-                  })}
-                </ul>
-                <ul className="rs-trend-legend" aria-label="Status colours">
-                  {statusList.map((status) => (
-                    <li key={status}>
-                      <span
-                        className="rs-swatch"
-                        style={{ background: statusColor(status) }}
-                        aria-hidden="true"
-                      />
-                      {status}
-                    </li>
-                  ))}
-                </ul>
-                <p className="rs-note">
-                  Based on the complaint records reported between {formatDate(dataMin)} and{" "}
-                  {formatDate(dataMax)}. Only months present in that data are shown, and no historical
-                  records have been added.
-                  {trend.length < 3 && " Too few months are available to show a long-term trend."}
-                  {undatedCount > 0 &&
-                    ` ${undatedCount} ${plural(undatedCount, "complaint has", "complaints have")} no usable date and ${plural(undatedCount, "is", "are")} not in this chart.`}
-                </p>
-              </>
+            <div className="ad-card-head"><h2 id="rs-trend-title">Complaint Trends by Month</h2></div>
+            {summary.monthly.length === 0 ? <ChartEmpty>There are no dated complaints in this selection.</ChartEmpty> : (
+              <ul className="rs-trend">
+                {summary.monthly.map((month) => (
+                  <li className="rs-trend-col" key={month.month} aria-label={`${formatMonth(month.month)}: ${month.total} complaints`}>
+                    <span className="rs-trend-total">{month.total}</span>
+                    <div className="rs-trend-track" aria-hidden="true">
+                      <div className="rs-trend-bar" style={{ height: `${maxMonth ? Math.max((month.total / maxMonth) * 100, 3) : 0}%` }}>
+                        {["pending", "in_progress", "resolved", "other"].map((key) => month[key] > 0 && (
+                          <span key={key} className="rs-trend-seg" style={{ flex: `${month[key]} 1 0`, background: STATUS_COLORS[key === "in_progress" ? "In Progress" : key.charAt(0).toUpperCase() + key.slice(1)] || FALLBACK_COLOR }} title={`${key}: ${month[key]}`} />
+                        ))}
+                      </div>
+                    </div>
+                    <span className="rs-trend-label">{formatMonth(month.month)}</span>
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
 
-          {/* ---------- Department performance table ---------- */}
           <section className="ad-card" aria-labelledby="rs-table-title">
-            <div className="ad-card-head rs-head">
-              <div className="rs-title">
-                <h2 id="rs-table-title">Department Performance</h2>
-              </div>
-              <button
-                type="button"
-                className="ad-primary-btn rs-export-btn"
-                onClick={handleExport}
-                disabled={rows.length === 0}
-              >
-                <Download size={15} aria-hidden="true" /> Export CSV
+            <div className="ad-card-head">
+              <h2 id="rs-table-title">Department Performance</h2>
+              <button type="button" className="ad-primary-btn rs-export-btn" onClick={exportPdf} disabled={!summary.total || exporting || loading || filtersInvalid}>
+                <Download size={15} aria-hidden="true" /> {exporting ? "Generating PDF..." : "Export PDF"}
               </button>
             </div>
-            <p className="rs-demo-note">
-              The CSV contains exactly the rows shown below, with the current filters applied.
-            </p>
-
-            {rows.length === 0 ? (
-              <div className="rs-empty">
-                <ClipboardList size={28} aria-hidden="true" />
-                <h3>{records.length === 0 ? "No complaint data available" : "No complaints match these filters"}</h3>
-                <p>
-                  {records.length === 0
-                    ? "Report details will appear when complaint records are available."
-                    : range.invalid
-                      ? "The selected date range is not valid."
-                      : "Try a different department, status or date range, or clear the filters."}
-                </p>
-                <button type="button" className="ad-secondary-btn" onClick={clearFilters}>
-                  Clear filters
-                </button>
+            {summary.departments.length === 0 ? <ChartEmpty /> : (
+              <div className="rs-table-wrap" tabIndex={0} role="region" aria-label="Department performance table, scrollable">
+                <table className="rs-table">
+                  <thead><tr><th scope="col">Department</th><th scope="col" className="rs-num">Total Complaints</th><th scope="col" className="rs-num">Pending</th><th scope="col" className="rs-num">In Progress</th><th scope="col" className="rs-num">Resolved</th><th scope="col" className="rs-rate-col">Resolution Rate</th></tr></thead>
+                  <tbody>{summary.departments.map((row) => (
+                    <tr key={row.department}>
+                      <th scope="row">{row.department}</th>
+                      <td className="rs-num">{row.total}</td>
+                      <td className="rs-num">{row.pending}</td>
+                      <td className="rs-num">{row.in_progress}</td>
+                      <td className="rs-num">{row.resolved}</td>
+                      <td className="rs-rate-col"><span className="rs-rate"><span className="rs-rate-track" aria-hidden="true"><span className="rs-rate-fill" style={{ width: `${row.rate}%` }} /></span><span className="rs-rate-text">{formatPercent(row.rate)}</span></span></td>
+                    </tr>
+                  ))}</tbody>
+                  <tfoot><tr><th scope="row">All shown departments</th><td className="rs-num">{summary.total}</td><td className="rs-num">{summary.statuses.pending || 0}</td><td className="rs-num">{summary.statuses.in_progress || 0}</td><td className="rs-num">{summary.statuses.resolved || 0}</td><td className="rs-rate-col"><span className="rs-rate-text">{formatPercent(resolutionRate)}</span></td></tr></tfoot>
+                </table>
               </div>
-            ) : (
-              <>
-                <div
-                  className="rs-table-wrap"
-                  tabIndex={0}
-                  role="region"
-                  aria-label="Department performance table, scrollable"
-                >
-                  <table className="rs-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Department</th>
-                        <th scope="col" className="rs-num">Total Complaints</th>
-                        <th scope="col" className="rs-num">Pending</th>
-                        <th scope="col" className="rs-num">In Progress</th>
-                        <th scope="col" className="rs-num">Resolved</th>
-                        <th scope="col" className="rs-rate-col">Resolution Rate</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((row) => (
-                        <tr key={row.department}>
-                          <th scope="row">{row.department}</th>
-                          <td className="rs-num">{row.total}</td>
-                          <td className="rs-num">{row.pending}</td>
-                          <td className="rs-num">{row.inProgress}</td>
-                          <td className="rs-num">{row.resolved}</td>
-                          <td className="rs-rate-col">
-                            <span className="rs-rate">
-                              <span className="rs-rate-track" aria-hidden="true">
-                                <span className="rs-rate-fill" style={{ width: `${row.rate}%` }} />
-                              </span>
-                              <span className="rs-rate-text">{formatPercent(row.rate)}</span>
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                    <tfoot>
-                      <tr>
-                        <th scope="row">All shown departments</th>
-                        <td className="rs-num">{summary.total}</td>
-                        <td className="rs-num">{summary.pending}</td>
-                        <td className="rs-num">{summary.inProgress}</td>
-                        <td className="rs-num">{summary.resolved}</td>
-                        <td className="rs-rate-col">
-                          <span className="rs-rate-text">{formatPercent(summary.rate)}</span>
-                        </td>
-                      </tr>
-                    </tfoot>
-                  </table>
-                </div>
-                {otherStatusCount > 0 && (
-                  <p className="rs-note">
-                    The totals also include {otherStatusCount} {plural(otherStatusCount, "complaint", "complaints")} with
-                    other statuses (for example Rejected), which have no column in this table.
-                  </p>
-                )}
-              </>
             )}
           </section>
         </main>
       </div>
 
-      {selectedComplaint && (
-        <ComplaintDetailsModal
-          complaint={selectedComplaint}
-          onClose={() => setSelectedComplaint(null)}
-          onOpenFullPage={() => showUnavailable("The full complaint details page")}
-        />
-      )}
-
-      {notice && (
-        <div className="ad-toast" role="status" aria-live="polite">
-          {notice}
-        </div>
-      )}
+      {selectedComplaint && <ComplaintDetailsModal complaint={selectedComplaint} onClose={() => setSelectedComplaint(null)} />}
+      {notice && <div className="ad-toast" role="status" aria-live="polite">{notice}</div>}
     </div>
   );
 }

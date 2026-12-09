@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from pymongo.errors import PyMongoError
 
 from app.routes.admin_auth_routes import get_current_admin
+from app.services import admin_portal_service
 from app.services import complaint_service
 from app.services.complaint_service import (
     ComplaintNotFoundError,
@@ -157,12 +158,26 @@ def assign_complaint(
     admin: dict = Depends(get_current_admin),
 ):
     try:
-        return complaint_service.assign_complaint(
+        complaint = complaint_service.assign_complaint(
             complaint_id=complaint_id,
             department_id=body.department_id.strip().upper(),
             officer_id=body.officer_id.strip().upper(),
             admin_id=admin["id"],
         )
+        history = complaint.get("assignment_history") or []
+        event = history[-1] if history else {}
+        assigned_at = event.get("assigned_at")
+        event_key = f"assignment:{complaint['id']}:{assigned_at or len(history)}"
+        admin_portal_service.create_admin_notification(
+            admin_id=admin["id"],
+            event_key=event_key,
+            notification_type="assignment_changed",
+            title="Complaint assignment changed",
+            message=f"{complaint['id']} was assigned to {event.get('officer_name') or 'an officer'}.",
+            complaint_id=complaint["id"],
+            created_at=assigned_at,
+        )
+        return complaint
     except InvalidComplaintIdError as exc:
         _validation_error(exc)
     except ComplaintNotFoundError as exc:
@@ -186,11 +201,25 @@ def update_complaint_status(
     admin: dict = Depends(get_current_admin),
 ):
     try:
-        return complaint_service.update_complaint_status(
+        complaint = complaint_service.update_complaint_status(
             complaint_id=complaint_id,
             next_status=body.status,
             admin_id=admin["id"],
         )
+        history = complaint.get("status_history") or []
+        event = history[-1] if history else {}
+        changed_at = event.get("changed_at")
+        event_key = f"status:{complaint['id']}:{changed_at or len(history)}"
+        admin_portal_service.create_admin_notification(
+            admin_id=admin["id"],
+            event_key=event_key,
+            notification_type="status_changed",
+            title="Complaint status changed",
+            message=f"{complaint['id']} changed from {event.get('previous_status') or 'Unknown'} to {complaint['status']}.",
+            complaint_id=complaint["id"],
+            created_at=changed_at,
+        )
+        return complaint
     except InvalidComplaintIdError as exc:
         _validation_error(exc)
     except ComplaintNotFoundError as exc:

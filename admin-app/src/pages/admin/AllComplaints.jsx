@@ -11,6 +11,7 @@ import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
   TYPE_META,
+  getAdministratorCategoryOptions,
   priorityClass,
   statusClass,
 } from "../../data/complaintsData";
@@ -23,7 +24,7 @@ import {
 } from "../../services/adminComplaintService";
 
 const PAGE_SIZE_OPTIONS = [10, 20, 50];
-const CATEGORY_OPTIONS = [...Object.keys(TYPE_META), "Uncategorized"];
+const CATEGORY_OPTIONS = getAdministratorCategoryOptions();
 
 function getPageItems(current, total) {
   if (total <= 7) return Array.from({ length: total }, (_, index) => index + 1);
@@ -374,7 +375,7 @@ function AllComplaints() {
                         <tr key={item.id}>
                           <td className="ad-id">{item.id}</td>
                           <td><span className="ac-type"><span className="ad-dot" style={{ background: TYPE_META[item.type]?.color || "#8a9a90" }} />{item.type}</span></td>
-                          <td>{item.location}</td>
+                          <td className="ac-location-cell" title={item.location}>{item.location}</td>
                           <td>{item.reportedOn}</td>
                           <td>{item.department}</td>
                           <td>{item.assigned_officer_name || "Unassigned"}</td>

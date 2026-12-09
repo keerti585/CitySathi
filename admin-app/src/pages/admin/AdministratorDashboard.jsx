@@ -16,13 +16,23 @@ import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import ProblemHotspotMap from "../../components/ProblemHotspotMap";
-import { TYPE_META, priorityClass, statusClass } from "../../data/complaintsData";
 import {
+  PRIORITY_OPTIONS,
+  STATUS_OPTIONS,
+  TYPE_META,
+  getAdministratorCategoryOptions,
+  priorityClass,
+  statusClass,
+} from "../../data/complaintsData";
+import {
+  getAllAdminComplaints,
   getAdminComplaint,
   getDashboardSummary,
   getProblemHotspots,
   getUrgentComplaints,
 } from "../../services/adminComplaintService";
+import { getDepartments } from "../../services/adminDepartmentService";
+import { getComplaintLocation } from "../../utils/complaintLocation";
 
 function AdministratorDashboard() {
   const navigate = useNavigate();
@@ -34,6 +44,12 @@ function AdministratorDashboard() {
   const [hotspots, setHotspots] = useState([]);
   const [hotspotsLoading, setHotspotsLoading] = useState(true);
   const [hotspotsError, setHotspotsError] = useState("");
+  const [mapComplaints, setMapComplaints] = useState([]);
+  const [mapComplaintsLoading, setMapComplaintsLoading] = useState(true);
+  const [mapComplaintsError, setMapComplaintsError] = useState("");
+  const [departmentOptions, setDepartmentOptions] = useState([]);
+  const [departmentsError, setDepartmentsError] = useState("");
+  const [hotspotDepartmentId, setHotspotDepartmentId] = useState("All");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [detailError, setDetailError] = useState("");
   const [searchText, setSearchText] = useState("");
@@ -94,7 +110,10 @@ function AdministratorDashboard() {
   useEffect(() => {
     let active = true;
     getProblemHotspots({
-      category: hotspotCategory,
+      category: hotspotCategory || undefined,
+      departmentId: hotspotDepartmentId === "All" ? undefined : hotspotDepartmentId,
+      status: statusFilter === "All" ? undefined : statusFilter,
+      priority: priorityFilter === "All" ? undefined : priorityFilter,
       dateFrom,
       dateTo,
     })
@@ -118,7 +137,57 @@ function AdministratorDashboard() {
     return () => {
       active = false;
     };
-  }, [hotspotCategory, dateFrom, dateTo]);
+  }, [hotspotCategory, hotspotDepartmentId, statusFilter, priorityFilter, dateFrom, dateTo]);
+
+  useEffect(() => {
+    let active = true;
+    getDepartments()
+      .then((items) => {
+        if (active) {
+          setDepartmentOptions(items);
+          setDepartmentsError("");
+        }
+      })
+      .catch((requestError) => {
+        if (active) setDepartmentsError(requestError.message || "Unable to load departments.");
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getAllAdminComplaints({
+      search: searchText.trim() || undefined,
+      category: hotspotCategory || undefined,
+      departmentId: hotspotDepartmentId === "All" ? undefined : hotspotDepartmentId,
+      status: statusFilter === "All" ? undefined : statusFilter,
+      priority: priorityFilter === "All" ? undefined : priorityFilter,
+      dateFrom,
+      dateTo,
+    })
+    .then((items) => {
+      if (active) {
+        setMapComplaints(items);
+        setMapComplaintsError("");
+      }
+    })
+      .catch((requestError) => {
+        if (active) {
+          setMapComplaints([]);
+          setMapComplaintsError(requestError.message || "Unable to load complaint locations.");
+        }
+      })
+      .finally(() => { if (active) setMapComplaintsLoading(false); });
+    return () => { active = false; };
+  }, [
+      searchText,
+      hotspotCategory,
+      hotspotDepartmentId,
+      statusFilter,
+      priorityFilter,
+      dateFrom,
+      dateTo,
+  ]);
 
   const stats = summary?.statuses || {
     pending: 0,
@@ -127,20 +196,19 @@ function AdministratorDashboard() {
   };
   const total = summary?.total || 0;
   const categoryData = useMemo(() => summary?.categories || [], [summary]);
+  const categoryOptions = useMemo(
+    () => getAdministratorCategoryOptions(categoryData),
+    [categoryData]
+  );
   const departments = summary?.departments || [];
   const regions = summary?.regions || [];
   const recent = useMemo(() => summary?.recent || [], [summary]);
+  const mappedComplaints = useMemo(
+    () => mapComplaints.filter((complaint) => getComplaintLocation(complaint).coords),
+    [mapComplaints]
+  );
+  const mapExcludedCount = mapComplaints.length - mappedComplaints.length;
   const percent = (count) => (total ? Math.round((count / total) * 100) : 0);
-  const hotspotEmptyMessage = hotspotsLoading
-    ? "Loading complaint locations..."
-    : hotspotsError
-      ? "Complaint locations are unavailable."
-      : summary === null && error
-        ? "Complaint data is unavailable."
-        : summary !== null && total === 0
-          ? "No complaints recorded yet"
-          : "No complaint coordinates match these filters. Reports without coordinates are omitted.";
-
   const filteredRecent = useMemo(() => {
     const query = searchText.trim().toLowerCase();
     return recent.filter((complaint) => {
@@ -201,6 +269,7 @@ function AdministratorDashboard() {
   }
 
   function resetFilters() {
+    setMapComplaintsLoading(true);
     setSearchText("");
     setStatusFilter("All");
     setPriorityFilter("All");
@@ -212,8 +281,30 @@ function AdministratorDashboard() {
       setHotspotsLoading(true);
       setHotspotsError("");
       setHotspots([]);
+      setMapComplaintsLoading(true);
+      setMapComplaintsError("");
       setter(event.target.value);
     };
+  }
+
+  function changeDashboardFilter(setter) {
+    return (event) => {
+      setMapComplaintsLoading(true);
+      setMapComplaintsError("");
+      setter(event.target.value);
+    };
+  }
+
+  function changeDashboardSearch(event) {
+    setMapComplaintsLoading(true);
+    setMapComplaintsError("");
+    setSearchText(event.target.value);
+  }
+
+  function selectDashboardStatus(value) {
+    setMapComplaintsLoading(true);
+    setMapComplaintsError("");
+    setStatusFilter(value);
   }
 
   return (
@@ -226,7 +317,7 @@ function AdministratorDashboard() {
       />
       <div className="ad-main">
         <AdminHeader
-          title="Welcome, Administrator"
+          title="Welcome Administrator"
           subtitle="Live complaint activity from the CitySathi database."
           sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
@@ -254,7 +345,7 @@ function AdministratorDashboard() {
                   key={card.key}
                   type="button"
                   className={`ad-stat-card ad-tone-${card.tone} ${statusFilter === card.key ? "ad-stat-selected" : ""}`}
-                  onClick={() => setStatusFilter(card.key)}
+                  onClick={() => selectDashboardStatus(card.key)}
                   aria-pressed={statusFilter === card.key}
                 >
                   <span className="ad-stat-icon"><Icon size={20} /></span>
@@ -268,7 +359,66 @@ function AdministratorDashboard() {
             })}
           </section>
 
-          <div className="ad-grid-top">
+          <section className="ad-card ad-recent-full" aria-labelledby="ad-recent-title">
+            <div className="ad-card-head">
+              <h2 id="ad-recent-title">Recent Complaints</h2>
+              <button type="button" className="ad-link-btn" onClick={() => navigate("/admin/complaints")}>View All</button>
+            </div>
+            <div className="ad-filters">
+              <label className="ad-search">
+                <Search size={14} />
+                <input type="search" value={searchText} onChange={changeDashboardSearch} placeholder="Search ID, type, location" aria-label="Search recent complaints" />
+              </label>
+              <select value={statusFilter} onChange={changeDashboardFilter(setStatusFilter)} aria-label="Filter by status">
+                <option value="All">Status: All</option>
+                <option value="Pending">Pending</option>
+                <option value="In Progress">In Progress</option>
+                <option value="Resolved">Resolved</option>
+              </select>
+              <select value={priorityFilter} onChange={changeDashboardFilter(setPriorityFilter)} aria-label="Filter by priority">
+                <option value="All">Priority: All</option>
+                <option value="High">High</option>
+                <option value="Medium">Medium</option>
+                <option value="Low">Low</option>
+              </select>
+              <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} aria-label="Filter by category">
+                <option value="All">Type: All</option>
+                {categoryOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+              </select>
+            </div>
+            {loading ? <div className="ad-empty-state" role="status">Loading recent complaints...</div> : (
+              <div className="ad-table-wrap ad-recent-wrap">
+                <table className="ad-table ad-recent-table">
+                  <colgroup>
+                    <col /><col /><col /><col /><col /><col />
+                  </colgroup>
+                  <thead><tr><th>Complaint ID</th><th>Type</th><th>Location</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead>
+                  <tbody>
+                    {filteredRecent.length === 0 ? (
+                      <tr><td colSpan="6" className="ad-empty">{recent.length ? "No recent complaints match these filters." : "No complaints available yet."}</td></tr>
+                    ) : filteredRecent.map((item) => (
+                      <tr key={item.id}>
+                        <td className="ad-id">{item.id || "ID unavailable"}</td>
+                        <td>{item.type}</td>
+                        <td>{item.location}</td>
+                        <td><span className={statusClass(item.status)}>{item.status}</span></td>
+                        <td><span className={priorityClass(item.priority)}>{item.priority}</span></td>
+                        <td><button type="button" className="ad-view-btn" onClick={() => showComplaint(item)}><Eye size={13} /> View</button></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+            <div className="ad-table-foot">
+              <span>Showing {filteredRecent.length} of {recent.length} recent complaints</span>
+              {(searchText || statusFilter !== "All" || priorityFilter !== "All" || typeFilter !== "All") && (
+                <button type="button" className="ad-link-btn" onClick={resetFilters}>Clear filters</button>
+              )}
+            </div>
+          </section>
+
+          <div className="ad-grid-analysis">
             <section className="ad-card" aria-labelledby="ad-type-title">
               <div className="ad-card-head"><h2 id="ad-type-title">Complaints by Type</h2></div>
               {loading ? <p className="ad-empty-state">Loading complaint categories...</p> : (
@@ -298,97 +448,30 @@ function AdministratorDashboard() {
                     {categoryData.length === 0 ? <li className="ad-empty-state">No complaint data available.</li> :
                       categoryData.map((item) => (
                         <li key={item.category}>
-                          <button
-                            type="button"
-                            className={`ad-legend-btn ${typeFilter === item.category ? "ad-legend-active" : ""}`}
-                            onClick={() => setTypeFilter((current) => current === item.category ? "All" : item.category)}
-                          >
-                            <span className="ad-dot" style={{ background: TYPE_META[item.category]?.color || "#8a9a90" }} />
-                            <span className="ad-legend-name">{item.category}</span>
-                            <span className="ad-legend-count">{item.count}</span>
-                            <span className="ad-legend-pct">({percent(item.count)}%)</span>
-                          </button>
+                          {item.category.trim().toLowerCase() === "pollution" ? (
+                            <div className="ad-legend-btn ad-legend-static">
+                              <span className="ad-dot" style={{ background: TYPE_META[item.category]?.color || "#8a9a90" }} />
+                              <span className="ad-legend-name">{item.category}</span>
+                              <span className="ad-legend-count">{item.count}</span>
+                              <span className="ad-legend-pct">({percent(item.count)}%)</span>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              className={`ad-legend-btn ${typeFilter === item.category ? "ad-legend-active" : ""}`}
+                              onClick={() => setTypeFilter((current) => current === item.category ? "All" : item.category)}
+                            >
+                              <span className="ad-dot" style={{ background: TYPE_META[item.category]?.color || "#8a9a90" }} />
+                              <span className="ad-legend-name">{item.category}</span>
+                              <span className="ad-legend-count">{item.count}</span>
+                              <span className="ad-legend-pct">({percent(item.count)}%)</span>
+                            </button>
+                          )}
                         </li>
                       ))}
                   </ul>
                 </div>
               )}
-            </section>
-
-            <section className="ad-card" aria-labelledby="ad-recent-title">
-              <div className="ad-card-head">
-                <h2 id="ad-recent-title">Recent Complaints</h2>
-                <button type="button" className="ad-link-btn" onClick={() => navigate("/admin/complaints")}>View All</button>
-              </div>
-              <div className="ad-filters">
-                <label className="ad-search">
-                  <Search size={14} />
-                  <input type="search" value={searchText} onChange={(event) => setSearchText(event.target.value)} placeholder="Search ID, type, location" aria-label="Search recent complaints" />
-                </label>
-                <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status">
-                  <option value="All">Status: All</option>
-                  <option value="Pending">Pending</option>
-                  <option value="In Progress">In Progress</option>
-                  <option value="Resolved">Resolved</option>
-                </select>
-                <select value={priorityFilter} onChange={(event) => setPriorityFilter(event.target.value)} aria-label="Filter by priority">
-                  <option value="All">Priority: All</option>
-                  <option value="High">High</option>
-                  <option value="Medium">Medium</option>
-                  <option value="Low">Low</option>
-                </select>
-                <select value={typeFilter} onChange={(event) => setTypeFilter(event.target.value)} aria-label="Filter by category">
-                  <option value="All">Type: All</option>
-                  {categoryData.map((item) => <option key={item.category} value={item.category}>{item.category}</option>)}
-                </select>
-              </div>
-              {loading ? <div className="ad-empty-state" role="status">Loading recent complaints...</div> : (
-                <div className="ad-table-wrap">
-                  <table className="ad-table">
-                    <thead><tr><th>Complaint ID</th><th>Type</th><th>Location</th><th>Status</th><th>Priority</th><th>Actions</th></tr></thead>
-                    <tbody>
-                      {filteredRecent.length === 0 ? (
-                        <tr><td colSpan="6" className="ad-empty">{recent.length ? "No recent complaints match these filters." : "No complaints available yet."}</td></tr>
-                      ) : filteredRecent.map((item) => (
-                        <tr key={item.id}>
-                          <td className="ad-id">{item.id}</td>
-                          <td>{item.type}</td>
-                          <td>{item.location}</td>
-                          <td><span className={statusClass(item.status)}>{item.status}</span></td>
-                          <td><span className={priorityClass(item.priority)}>{item.priority}</span></td>
-                          <td><button type="button" className="ad-view-btn" onClick={() => showComplaint(item)}><Eye size={13} /> View</button></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-              <div className="ad-table-foot">
-                <span>Showing {filteredRecent.length} of {recent.length} recent complaints</span>
-                {(searchText || statusFilter !== "All" || priorityFilter !== "All" || typeFilter !== "All") && (
-                  <button type="button" className="ad-link-btn" onClick={resetFilters}>Clear filters</button>
-                )}
-              </div>
-            </section>
-          </div>
-
-          <div className="ad-grid-bottom">
-            <section className="ad-card" aria-labelledby="ad-dept-title">
-              <div className="ad-card-head">
-                <h2 id="ad-dept-title">Department-wise Complaints</h2>
-                <button type="button" className="ad-link-btn" onClick={() => navigate("/admin/departments")}>View All</button>
-              </div>
-              <ul className="ad-dept-grid">
-                {loading ? <li className="ad-empty-state">Loading departments...</li> : departments.length === 0 ? (
-                  <li className="ad-empty-state">No department assignments recorded yet.</li>
-                ) : departments.map((department) => (
-                  <li key={department.department_id || department.department} className="ad-dept-item">
-                    <span className="ad-dept-icon" style={{ color: "var(--ad-sidebar-dark)" }}><Building2 size={20} /></span>
-                    <span className="ad-dept-name">{department.department}</span>
-                    <strong className="ad-dept-count">{department.count}</strong>
-                  </li>
-                ))}
-              </ul>
             </section>
 
             <section className="ad-card" aria-labelledby="ad-hot-title">
@@ -399,27 +482,48 @@ function AdministratorDashboard() {
               <div className="ad-filters ad-hotspot-filters">
                 <select value={hotspotCategory} onChange={changeHotspotFilter(setHotspotCategory)} aria-label="Filter hotspots by category">
                   <option value="">All categories</option>
-                  {categoryData.map((item) => <option key={item.category} value={item.category}>{item.category}</option>)}
+                  {categoryOptions.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+                <select value={hotspotDepartmentId} onChange={changeHotspotFilter(setHotspotDepartmentId)} aria-label="Filter complaints by department">
+                  <option value="All">All departments</option>
+                  {departmentOptions.map((item) => item.department_id && (
+                    <option key={item.department_id} value={item.department_id}>{item.department}</option>
+                  ))}
+                </select>
+                <select value={statusFilter} onChange={changeHotspotFilter(setStatusFilter)} aria-label="Filter complaints by status">
+                  <option value="All">All statuses</option>
+                  {STATUS_OPTIONS.map((item) => <option key={item} value={item}>{item}</option>)}
+                </select>
+                <select value={priorityFilter} onChange={changeHotspotFilter(setPriorityFilter)} aria-label="Filter complaints by priority">
+                  <option value="All">All priorities</option>
+                  {PRIORITY_OPTIONS.map((item) => <option key={item} value={item}>{item}</option>)}
                 </select>
                 <label><span>From</span><input type="date" value={dateFrom} onChange={changeHotspotFilter(setDateFrom)} /></label>
                 <label><span>To</span><input type="date" value={dateTo} onChange={changeHotspotFilter(setDateTo)} /></label>
               </div>
+              {departmentsError && <p className="ad-error" role="alert">{departmentsError}</p>}
               {hotspotsError && <p className="ad-error" role="alert">{hotspotsError}</p>}
               {hotspotsLoading && <p className="ad-empty-state" role="status">Loading hotspot data...</p>}
               <ProblemHotspotMap
-                hotspots={hotspots}
-                onOpenComplaints={openHotspot}
+                complaints={mappedComplaints}
+                onSelectComplaint={showComplaint}
+                searchText={searchText}
                 height={330}
-                emptyMessage={hotspotEmptyMessage}
               />
+              {mapComplaintsError && <p className="ad-error" role="alert">{mapComplaintsError}</p>}
+              {mapComplaintsLoading && <p className="ad-empty-state" role="status">Loading complaint locations...</p>}
+              {!mapComplaintsLoading && mapExcludedCount > 0 && (
+                <p className="ad-empty-state" role="status">
+                  {mapExcludedCount} complaint{mapExcludedCount === 1 ? "" : "s"} excluded because coordinates are missing or invalid.
+                </p>
+              )}
+              {!mapComplaintsLoading && !mapComplaintsError && mappedComplaints.length === 0 && (
+                <p className="ad-empty-state" role="status">
+                  No complaints with valid coordinates match these filters.
+                </p>
+              )}
               {!hotspotsLoading && hotspots.length > 0 && (
                 <>
-                  <div className="hotspot-legend" aria-label="Hotspot density legend">
-                    <span><i className="hotspot-low" /> Low</span>
-                    <span><i className="hotspot-medium" /> Medium</span>
-                    <span><i className="hotspot-high" /> High</span>
-                    <span><i className="hotspot-critical" /> Very high</span>
-                  </div>
                   <ol className="ad-hot-list">
                     {hotspots.slice(0, 5).map((spot) => (
                       <li key={spot.hotspot_id}>
@@ -434,6 +538,24 @@ function AdministratorDashboard() {
               )}
             </section>
           </div>
+
+          <section className="ad-card" aria-labelledby="ad-dept-title">
+            <div className="ad-card-head">
+              <h2 id="ad-dept-title">Department-wise Complaints</h2>
+              <button type="button" className="ad-link-btn" onClick={() => navigate("/admin/departments")}>View All</button>
+            </div>
+            <ul className="ad-dept-grid">
+              {loading ? <li className="ad-empty-state">Loading departments...</li> : departments.length === 0 ? (
+                <li className="ad-empty-state">No department assignments recorded yet.</li>
+              ) : departments.map((department) => (
+                <li key={department.department_id || department.department} className="ad-dept-item">
+                  <span className="ad-dept-icon" style={{ color: "var(--ad-sidebar-dark)" }}><Building2 size={20} /></span>
+                  <span className="ad-dept-name">{department.department}</span>
+                  <strong className="ad-dept-count">{department.count}</strong>
+                </li>
+              ))}
+            </ul>
+          </section>
 
           <section className="ad-card" aria-labelledby="ad-region-title">
             <div className="ad-card-head">

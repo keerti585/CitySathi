@@ -1,7 +1,7 @@
 ﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, buttons, modal */
 import "./AdminSettings.css";
 import { useEffect, useState } from "react";
-import { Bell, Eye, EyeOff, Info, LayoutDashboard, ShieldCheck, User, X } from "lucide-react";
+import { Bell, Eye, EyeOff, ShieldCheck, User, X } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
@@ -10,19 +10,15 @@ import ModalShell from "../../components/ModalShell";
 import { useUrgentComplaints } from "../../data/complaintStore";
 import {
   ADMIN_ROLE,
-  LANDING_OPTIONS,
   NAME_PATTERN,
-  ROWS_PER_PAGE_OPTIONS,
   collapseSpaces,
   createDefaultSettings,
   formatPhone,
-  isValidEmail,
   isValidPhone,
-  resetAllSettings,
-  resetSection,
-  saveSection,
+  hydrateSettings,
   useSettings,
 } from "../../data/settingsStore";
+import { getAdminSettings, saveAdminSettings } from "../../services/adminSettingsService";
 
 /* ------------------------------------------------------------------ */
 /* Constants and helpers                                               */
@@ -32,8 +28,6 @@ const TABS = [
   { key: "profile", label: "Profile", icon: User },
   { key: "security", label: "Security", icon: ShieldCheck },
   { key: "notifications", label: "Notifications", icon: Bell },
-  { key: "dashboard", label: "Dashboard Preferences", icon: LayoutDashboard },
-  { key: "about", label: "About", icon: Info },
 ];
 
 const NOTIFICATION_ITEMS = [
@@ -45,13 +39,12 @@ const NOTIFICATION_ITEMS = [
   {
     key: "assignmentUpdates",
     label: "Assignment updates",
-    description:
-      "List officer assignments and reassignments made in this browser session in the header bell.",
+    description: "Show complaint assignments and reassignments in the Administrator notification bell.",
   },
   {
     key: "statusUpdates",
     label: "Status updates",
-    description: "List complaint status changes made in this browser session in the header bell.",
+    description: "Show complaint status changes in the Administrator notification bell.",
   },
 ];
 
@@ -81,10 +74,6 @@ function validateProfile(values) {
   else if (!NAME_PATTERN.test(name)) {
     errors.name = "Use letters, spaces, dots, hyphens and apostrophes only.";
   }
-
-  const email = values.email.trim();
-  if (!email) errors.email = "Enter an email address.";
-  else if (!isValidEmail(email)) errors.email = "Enter a valid email address, for example name@example.com.";
 
   const phone = values.phone.trim();
   if (phone && !isValidPhone(phone)) {
@@ -176,14 +165,6 @@ function PasswordField({ id, label, value, onChange, onBlur, error, hint, autoCo
   );
 }
 
-function LocalNote({ children }) {
-  return (
-    <p className="st-local-note">
-      <span className="ad-sim-tag">Local setting</span> {children}
-    </p>
-  );
-}
-
 function SectionHead({ id, title, subtitle }) {
   return (
     <div className="st-section-head">
@@ -219,7 +200,7 @@ function ConfirmModal({ id, title, children, confirmLabel, onConfirm, onCancel }
 /* A. Profile                                                          */
 /* ------------------------------------------------------------------ */
 
-function ProfileSection({ profile, onSaved }) {
+function ProfileSection({ profile, onSave }) {
   const [editing, setEditing] = useState(false);
   const [values, setValues] = useState(profile);
   const [touched, setTouched] = useState({});
@@ -257,28 +238,23 @@ function ProfileSection({ profile, onSaved }) {
     setSubmitted(false);
   }
 
-  function handleSubmit(event) {
+  async function handleSubmit(event) {
     event.preventDefault();
     setSubmitted(true);
 
     if (hasErrors) {
-      const first = ["name", "email", "phone"].find((field) => errors[field]);
+      const first = ["name", "phone"].find((field) => errors[field]);
       const element = document.getElementById(`st-${first}`);
       if (element) element.focus();
       return;
     }
 
-    const result = saveSection("profile", {
+    const saved = await onSave("profile", {
       name: collapseSpaces(values.name),
       email: values.email.trim().toLowerCase(),
       phone: values.phone.trim() ? formatPhone(values.phone) : "",
-    });
-    setEditing(false);
-    onSaved(
-      result.persisted
-        ? "Profile saved in this browser."
-        : "Profile updated for this session only. Browser storage is unavailable, so it will be lost on refresh."
-    );
+    }, "Profile settings saved.");
+    if (saved) setEditing(false);
   }
 
   return (
@@ -288,9 +264,7 @@ function ProfileSection({ profile, onSaved }) {
         title="Administrator Profile"
         subtitle="How you appear in the CivicConnect admin area."
       />
-      <LocalNote>
-        Profile settings are saved in this browser and are not linked to the account used to sign in.
-      </LocalNote>
+      <p className="st-hint">Your name is used as your Administrator profile name. Contact details do not change your sign-in credentials.</p>
 
       <form onSubmit={handleSubmit} noValidate>
         {editing && submitted && hasErrors && (
@@ -325,21 +299,20 @@ function ProfileSection({ profile, onSaved }) {
             <input id="st-role" className="st-input" type="text" value={ADMIN_ROLE} disabled aria-describedby="st-role-hint" />
           </FormField>
 
-          <FormField id="st-email" label="Email" required error={showError("email")}>
+          <FormField
+            id="st-email"
+            label="Sign-in email"
+            hint="Managed by Administrator authentication and cannot be changed here."
+          >
             <input
               id="st-email"
               className="st-input"
               type="email"
               value={shown.email}
-              onChange={handleChange("email")}
-              onBlur={handleBlur("email")}
-              disabled={!editing}
-              placeholder={editing ? "name@example.com" : "Not set"}
+              disabled
+              aria-describedby="st-email-hint"
               maxLength={254}
               autoComplete="email"
-              aria-required="true"
-              aria-invalid={showError("email") ? "true" : undefined}
-              aria-describedby={describedBy("st-email", showError("email"))}
             />
           </FormField>
 
@@ -450,12 +423,6 @@ function SecuritySection() {
         subtitle="Check a new password against the password rules."
       />
 
-      <p className="st-note st-note-warn">
-        <strong>Password changes are not available here.</strong> This form checks password format only;
-        it does not verify a current password or change an account. Nothing you type here is sent, saved
-        or kept.
-      </p>
-
       {checked && (
         <p className="st-note st-note-info" role="status">
           <strong>Your entries passed the checks, but no password was changed.</strong> The fields were
@@ -499,7 +466,7 @@ function SecuritySection() {
               const ok = rule.test(values.next);
               return (
                 <li key={rule.id} className={ok ? "st-rule st-rule-ok" : "st-rule"}>
-                  <span aria-hidden="true">{ok ? "âœ“" : "â€¢"}</span> {rule.label}
+                  <span aria-hidden="true">{ok ? "✓" : "•"}</span> {rule.label}
                   <span className="st-sr-only">{ok ? " (met)" : " (not met)"}</span>
                 </li>
               );
@@ -533,18 +500,13 @@ function SecuritySection() {
 /* C. Notifications                                                    */
 /* ------------------------------------------------------------------ */
 
-function NotificationsSection({ saved, onSaved, onRequestReset }) {
+function NotificationsSection({ saved, onSave, onRequestReset }) {
   const [draft, setDraft] = useState(saved);
   const dirty = NOTIFICATION_ITEMS.some((item) => draft[item.key] !== saved[item.key]);
 
-  function handleSave(event) {
+  async function handleSave(event) {
     event.preventDefault();
-    const result = saveSection("notifications", draft);
-    onSaved(
-      result.persisted
-        ? "Notification preferences saved in this browser."
-        : "Notification preferences applied for this session only. Browser storage is unavailable."
-    );
+    await onSave("notifications", draft, "Notification preferences saved.");
   }
 
   return (
@@ -554,9 +516,7 @@ function NotificationsSection({ saved, onSaved, onRequestReset }) {
         title="Notification Preferences"
         subtitle="Choose what appears in the bell at the top of the admin pages."
       />
-      <LocalNote>
-        Saved in this browser only. Email, SMS and push delivery need a backend and are not available.
-      </LocalNote>
+      <p className="st-hint">Preferences are saved to your Administrator account. Notifications appear in the portal bell and notification page.</p>
 
       <form onSubmit={handleSave}>
         <ul className="st-switch-list">
@@ -582,12 +542,9 @@ function NotificationsSection({ saved, onSaved, onRequestReset }) {
           <li>
             <div className="st-switch-row st-switch-row-off">
               <span className="st-switch-text">
-                <strong id="st-sw-new-label">
-                  New complaint notifications <span className="st-tag">Needs backend</span>
-                </strong>
+                <strong id="st-sw-new-label">New complaint notifications</strong>
                 <small id="st-sw-new-desc">
-                  New complaint notifications are unavailable until complaint records are connected to
-                  the administrator portal.
+                  New complaint notifications require the Citizen submission service to publish a complaint-created event.
                 </small>
               </span>
               <input
@@ -621,185 +578,37 @@ function NotificationsSection({ saved, onSaved, onRequestReset }) {
 }
 
 /* ------------------------------------------------------------------ */
-/* D. Dashboard preferences                                            */
-/* ------------------------------------------------------------------ */
-
-function DashboardSection({ saved, onSaved, onRequestReset }) {
-  const [draft, setDraft] = useState(saved);
-  const dirty =
-    draft.landingPage !== saved.landingPage ||
-    draft.rowsPerPage !== saved.rowsPerPage ||
-    draft.density !== saved.density;
-
-  function handleSave(event) {
-    event.preventDefault();
-    const result = saveSection("dashboard", draft);
-    onSaved(
-      result.persisted
-        ? "Dashboard preferences saved in this browser."
-        : "Dashboard preferences applied for this session only. Browser storage is unavailable."
-    );
-  }
-
-  return (
-    <section aria-labelledby="st-dash-title">
-      <SectionHead
-        id="st-dash-title"
-        title="Dashboard Preferences"
-        subtitle="Choose how the admin pages open and how tables look."
-      />
-      <LocalNote>Saved in this browser only.</LocalNote>
-
-      <form onSubmit={handleSave}>
-        <div className="st-form-stack">
-          <FormField
-            id="st-landing"
-            label="Default landing page"
-            hint="Opens right after you log in. Clicking Dashboard in the sidebar still opens the dashboard."
-          >
-            <select
-              id="st-landing"
-              className="st-input"
-              value={draft.landingPage}
-              onChange={(event) => setDraft((current) => ({ ...current, landingPage: event.target.value }))}
-              aria-describedby="st-landing-hint"
-            >
-              {LANDING_OPTIONS.map((option) => (
-                <option key={option.path} value={option.path}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
-          </FormField>
-
-          <FormField
-            id="st-rows"
-            label="Table rows per page"
-            hint="Starting page size for All Complaints. You can still change it on that page."
-          >
-            <select
-              id="st-rows"
-              className="st-input"
-              value={draft.rowsPerPage}
-              onChange={(event) =>
-                setDraft((current) => ({ ...current, rowsPerPage: Number(event.target.value) }))
-              }
-              aria-describedby="st-rows-hint"
-            >
-              {ROWS_PER_PAGE_OPTIONS.map((size) => (
-                <option key={size} value={size}>
-                  {size} rows
-                </option>
-              ))}
-            </select>
-          </FormField>
-
-          <fieldset className="st-fieldset">
-            <legend>Table density</legend>
-            <p className="st-hint" id="st-density-hint">
-              Row spacing in the tables on the Dashboard, All Complaints and Reports pages.
-            </p>
-            <div className="st-radio-row" role="radiogroup" aria-describedby="st-density-hint">
-              {[
-                { value: "comfortable", label: "Comfortable", note: "Roomy rows (current default)" },
-                { value: "compact", label: "Compact", note: "Tighter rows, more on screen" },
-              ].map((option) => (
-                <label
-                  key={option.value}
-                  className={`st-radio ${draft.density === option.value ? "st-radio-on" : ""}`}
-                >
-                  <input
-                    type="radio"
-                    name="st-density"
-                    value={option.value}
-                    checked={draft.density === option.value}
-                    onChange={() => setDraft((current) => ({ ...current, density: option.value }))}
-                  />
-                  <span>
-                    <strong>{option.label}</strong>
-                    <small>{option.note}</small>
-                  </span>
-                </label>
-              ))}
-            </div>
-          </fieldset>
-
-          <p className="st-hint">
-            Theme: CivicConnect currently has a light theme only, so there is no theme switch.
-          </p>
-        </div>
-
-        <div className="ad-modal-actions st-actions">
-          <button type="button" className="ad-link-btn st-reset" onClick={onRequestReset}>
-            Reset to defaults
-          </button>
-          <button type="button" className="ad-secondary-btn" onClick={() => setDraft(saved)} disabled={!dirty}>
-            Discard changes
-          </button>
-          <button type="submit" className="ad-primary-btn" disabled={!dirty}>
-            Save Changes
-          </button>
-        </div>
-      </form>
-    </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
-/* E. About                                                            */
-/* ------------------------------------------------------------------ */
-
-function AboutSection({ onRequestResetAll }) {
-  return (
-    <section aria-labelledby="st-about-title">
-      <SectionHead id="st-about-title" title="About CivicConnect" />
-
-      <dl className="ad-details st-about">
-        <div className="st-dd-wide">
-          <dt>Application</dt>
-          <dd>CivicConnect</dd>
-        </div>
-        <div className="st-dd-wide">
-          <dt>Description</dt>
-          <dd>AI-based smart city complaint analysis and management system, built as a college mini-project.</dd>
-        </div>
-        <div>
-          <dt>Built with</dt>
-          <dd>React, Vite and React Router</dd>
-        </div>
-        <div>
-          <dt>Data</dt>
-          <dd>Complaint records are not loaded from a data service yet.</dd>
-        </div>
-      </dl>
-
-      <div className="st-danger-zone">
-        <h3>Reset all local settings</h3>
-        <p>
-          Clears the profile, notification and dashboard settings saved in this browser. Complaint,
-          officer and department records are not affected.
-        </p>
-        <button type="button" className="st-danger-btn" onClick={onRequestResetAll}>
-          Reset all settings
-        </button>
-      </div>
-    </section>
-  );
-}
-
-/* ------------------------------------------------------------------ */
 /* Page                                                                */
 /* ------------------------------------------------------------------ */
 
 function AdminSettings() {
   const [sidebarOpen, setSidebarOpen] = useAdminSidebar();
   const [notice, setNotice] = useState("");
+  const [settingsLoaded, setSettingsLoaded] = useState(false);
+  const [settingsError, setSettingsError] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [activeTab, setActiveTab] = useState("profile");
-  const [confirm, setConfirm] = useState(null); // null | "notifications" | "dashboard" | "all"
+  const [confirmReset, setConfirmReset] = useState(false);
 
   const settings = useSettings();
   const urgentComplaints = useUrgentComplaints();
+
+  useEffect(() => {
+    let active = true;
+    getAdminSettings()
+      .then((result) => {
+        if (!active) return;
+        hydrateSettings(result);
+        setSettingsError("");
+        setSettingsLoaded(true);
+      })
+      .catch((requestError) => {
+        if (!active) return;
+        setSettingsError(requestError.message || "Unable to load Administrator settings.");
+        setSettingsLoaded(true);
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     if (!notice) return undefined;
@@ -809,6 +618,19 @@ function AdminSettings() {
 
   function showUnavailable(label) {
     setNotice(`${label} has not been implemented yet. It will be added in a later step.`);
+  }
+
+  async function saveSectionToBackend(section, values, successMessage) {
+    try {
+      const saved = await saveAdminSettings({ ...settings, [section]: values });
+      hydrateSettings(saved);
+      setSettingsError("");
+      setNotice(successMessage);
+      return true;
+    } catch (requestError) {
+      setSettingsError(requestError.message || "Unable to save Administrator settings.");
+      return false;
+    }
   }
 
   function handleTabKeyDown(event, index) {
@@ -824,20 +646,18 @@ function AdminSettings() {
     if (element) element.focus();
   }
 
-  function handleConfirmReset() {
-    const target = confirm;
-    setConfirm(null);
-    const result = target === "all" ? resetAllSettings() : resetSection(target);
-    const label =
-      target === "all"
-        ? "All settings were reset to their defaults."
-        : target === "notifications"
-          ? "Notification preferences were reset to their defaults."
-          : "Dashboard preferences were reset to their defaults.";
-    setNotice(result.persisted ? label : `${label} Browser storage is unavailable, so this lasts for this session only.`);
+  async function handleConfirmReset() {
+    setConfirmReset(false);
+    try {
+      const defaults = createDefaultSettings();
+      const updated = { ...settings, notifications: defaults.notifications };
+      hydrateSettings(await saveAdminSettings(updated));
+      setSettingsError("");
+      setNotice("Notification preferences were reset to their defaults.");
+    } catch (requestError) {
+      setSettingsError(requestError.message || "Unable to reset Administrator settings.");
+    }
   }
-
-  const defaults = createDefaultSettings();
 
   return (
     <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
@@ -851,7 +671,7 @@ function AdminSettings() {
       <div className="ad-main">
         <AdminHeader
           title="Settings"
-          subtitle="Manage your profile, notifications and how the admin pages look."
+          subtitle="Manage your profile, security checks and notification preferences."
           sidebarOpen={sidebarOpen}
           onMenuClick={() => setSidebarOpen(true)}
           urgentAlerts={urgentComplaints}
@@ -886,17 +706,34 @@ function AdminSettings() {
             </div>
 
             <div className="ad-card st-panel">
+              {!settingsLoaded && <p className="st-hint" role="status">Loading settings...</p>}
+              {settingsError && (
+                <div className="st-form-alert" role="alert">
+                  {settingsError}
+                  <button type="button" className="ad-link-btn" onClick={() => {
+                    setSettingsLoaded(false);
+                    getAdminSettings().then((result) => {
+                      hydrateSettings(result);
+                      setSettingsError("");
+                      setSettingsLoaded(true);
+                    }).catch((requestError) => {
+                      setSettingsError(requestError.message || "Unable to load Administrator settings.");
+                      setSettingsLoaded(true);
+                    });
+                  }}>Retry</button>
+                </div>
+              )}
               {/* Panels stay mounted (just hidden) so half-typed forms survive a tab switch. */}
               <div
                 role="tabpanel"
                 id="st-panel-profile"
                 aria-labelledby="st-tab-profile"
-                hidden={activeTab !== "profile"}
+                hidden={!settingsLoaded || Boolean(settingsError) || activeTab !== "profile"}
               >
                 <ProfileSection
                   key={JSON.stringify(settings.profile)}
                   profile={settings.profile}
-                  onSaved={setNotice}
+                  onSave={saveSectionToBackend}
                 />
               </div>
 
@@ -904,7 +741,7 @@ function AdminSettings() {
                 role="tabpanel"
                 id="st-panel-security"
                 aria-labelledby="st-tab-security"
-                hidden={activeTab !== "security"}
+                hidden={!settingsLoaded || Boolean(settingsError) || activeTab !== "security"}
               >
                 <SecuritySection />
               </div>
@@ -913,64 +750,32 @@ function AdminSettings() {
                 role="tabpanel"
                 id="st-panel-notifications"
                 aria-labelledby="st-tab-notifications"
-                hidden={activeTab !== "notifications"}
+                hidden={!settingsLoaded || Boolean(settingsError) || activeTab !== "notifications"}
               >
                 <NotificationsSection
                   key={JSON.stringify(settings.notifications)}
                   saved={settings.notifications}
-                  onSaved={setNotice}
-                  onRequestReset={() => setConfirm("notifications")}
+                  onSave={saveSectionToBackend}
+                  onRequestReset={() => setConfirmReset(true)}
                 />
-              </div>
-
-              <div
-                role="tabpanel"
-                id="st-panel-dashboard"
-                aria-labelledby="st-tab-dashboard"
-                hidden={activeTab !== "dashboard"}
-              >
-                <DashboardSection
-                  key={JSON.stringify(settings.dashboard)}
-                  saved={settings.dashboard}
-                  onSaved={setNotice}
-                  onRequestReset={() => setConfirm("dashboard")}
-                />
-              </div>
-
-              <div role="tabpanel" id="st-panel-about" aria-labelledby="st-tab-about" hidden={activeTab !== "about"}>
-                <AboutSection onRequestResetAll={() => setConfirm("all")} />
               </div>
             </div>
           </div>
         </main>
       </div>
 
-      {confirm && (
+      {confirmReset && (
         <ConfirmModal
           id="st-confirm-title"
-          title={confirm === "all" ? "Reset all settings?" : "Reset to defaults?"}
-          confirmLabel={confirm === "all" ? "Reset all" : "Reset"}
+          title="Reset notification preferences?"
+          confirmLabel="Reset preferences"
           onConfirm={handleConfirmReset}
-          onCancel={() => setConfirm(null)}
+          onCancel={() => setConfirmReset(false)}
         >
-          {confirm === "notifications" && (
-            <p>
-              Notification preferences will return to their defaults (all on). Your profile and other
-              preferences are not changed.
-            </p>
-          )}
-          {confirm === "dashboard" && (
-            <p>
-              Landing page, rows per page and table density will return to {defaults.dashboard.rowsPerPage}{" "}
-              rows, comfortable density and the Dashboard.
-            </p>
-          )}
-          {confirm === "all" && (
-            <p>
-              Your profile, notification preferences and dashboard preferences saved in this browser will be
-              cleared and replaced by the defaults.
-            </p>
-          )}
+          <p>
+            Notification preferences will return to their defaults (all on). Your profile and other
+            settings will not change.
+          </p>
         </ConfirmModal>
       )}
 

@@ -11,6 +11,7 @@ import RegionManagement from "./pages/admin/RegionManagement";
 import ReportsAnalytics from "./pages/admin/ReportsAnalytics";
 import AdminSettings from "./pages/admin/AdminSettings";
 import ComplaintMap from "./pages/admin/ComplaintMap";
+import AdminNotifications from "./pages/admin/AdminNotifications";
 
 import OfficerLogin from "./pages/officer/OfficerLogin";
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
@@ -51,6 +52,7 @@ function App() {
           <Route path="reports" element={<ReportsAnalytics />} />
           <Route path="settings" element={<AdminSettings />} />
           <Route path="map" element={<ComplaintMap />} />
+          <Route path="notifications" element={<AdminNotifications />} />
         </Route>
 
         {/* Officer */}
