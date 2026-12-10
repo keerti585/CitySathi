@@ -64,7 +64,7 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
           <h1>AI Worker Monitoring</h1>
 
           <p>
-            Monitor work automatically assigned to workers by CivicConnect AI.
+            Monitor work automatically assigned to workers by CitySathi AI.
           </p>
 
         </div>
@@ -211,7 +211,7 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
           </strong>
 
           <p>
-            CivicConnect AI selects the appropriate worker based on complaint
+            CitySathi AI selects the appropriate worker based on complaint
             type, department, location, priority and worker availability.
             Officers do not manually assign workers. They only monitor the
             assigned work and verify completion.
@@ -505,7 +505,7 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
 
             <p>
               The officer monitors the process. Worker selection is handled by
-              CivicConnect AI.
+              CitySathi AI.
             </p>
 
           </div>

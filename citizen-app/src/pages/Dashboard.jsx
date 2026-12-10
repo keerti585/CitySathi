@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
+import { translateKnownMessage } from "../i18n";
 import "./Dashboard.css";
 
 const API_URL = (
@@ -16,40 +18,42 @@ function normalizeStatus(status) {
     .replace(/[_-]+/g, " ");
 }
 
-function getLocation(complaint) {
+function getLocation(complaint, t) {
   if (complaint.address) return complaint.address;
 
   if (typeof complaint.location === "string") {
-    return complaint.location || "Location not specified";
+    return complaint.location || t("common.locationNotSpecified");
   }
 
-  return complaint.location?.address || "Location not specified";
+  return complaint.location?.address || t("common.locationNotSpecified");
 }
 
-function formatDate(value) {
-  if (!value) return "Date not available";
+function formatDate(value, locale, t) {
+  if (!value) return t("common.dateUnavailable");
 
   const date = new Date(value);
 
   return Number.isNaN(date.getTime())
-    ? "Date not available"
-    : date.toLocaleDateString("en-IN", {
+    ? t("common.dateUnavailable")
+    : date.toLocaleDateString(locale, {
         day: "2-digit",
         month: "short",
         year: "numeric",
       });
 }
 
-function getPublicComplaintCode(complaint) {
+function getPublicComplaintCode(complaint, t) {
   const code = complaint?.complaint_code;
 
   return typeof code === "string" && code.trim()
     ? code
-    : "Not assigned";
+    : t("common.notAssigned");
 }
 
 function Dashboard() {
   const navigate = useNavigate();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language === "kn" ? "kn-IN" : "en-IN";
 
   const [complaints, setComplaints] = useState([]);
   const [complaintImages, setComplaintImages] = useState({});
@@ -258,11 +262,11 @@ function Dashboard() {
       {/* Dashboard Header */}
       <header className="dashboard-header">
         <div>
-          <p className="eyebrow">CITIZEN PORTAL</p>
-          <h1>Welcome to CitySathi</h1>
+          <p className="eyebrow">{t("dashboard.citizenPortal")}</p>
+          <h1>{t("dashboard.welcome")}</h1>
 
           <p className="header-subtitle">
-            Together, let's make our community a better place.
+            {t("dashboard.welcomeSubtitle")}
           </p>
         </div>
 
@@ -273,7 +277,7 @@ function Dashboard() {
           onClick={() => navigate("/emergency")}
         >
           <AlertTriangle size={21} strokeWidth={2.5} />
-          <span>Emergency</span>
+          <span>{t("dashboard.emergency")}</span>
         </button>
       </header>
 
@@ -281,18 +285,18 @@ function Dashboard() {
       <section className="dashboard-hero">
         <div className="hero-overlay">
           <p className="eyebrow">
-            SMART CITY. BETTER TOMORROW.
+            {t("dashboard.smartCityEyebrow")}
           </p>
 
           <h2>
-            Smart City.
-            <span>Green City.</span>
+            {t("dashboard.smartCity")}
+            <span>{t("dashboard.greenCity")}</span>
           </h2>
 
           <p className="hero-description">
-            Report issues, build a cleaner
+            {t("dashboard.heroDescriptionLine1")}
             <br />
-            and brighter tomorrow.
+            {t("dashboard.heroDescriptionLine2")}
           </p>
 
           <button
@@ -300,7 +304,7 @@ function Dashboard() {
             className="hero-report-button"
             onClick={() => navigate("/complaint")}
           >
-            <span>＋</span> Report New Issue <span>→</span>
+            <span>＋</span> {t("dashboard.reportNewIssue")} <span>→</span>
           </button>
         </div>
       </section>
@@ -309,8 +313,8 @@ function Dashboard() {
       <section className="stats-section">
         <div className="section-heading">
           <div>
-            <p className="eyebrow">YOUR ACTIVITY</p>
-            <h2>Your complaint overview</h2>
+            <p className="eyebrow">{t("dashboard.yourActivity")}</p>
+            <h2>{t("dashboard.overview")}</h2>
           </div>
         </div>
 
@@ -319,11 +323,11 @@ function Dashboard() {
             <div className="stat-icon total-icon">▤</div>
 
             <div>
-              <p>Total Complaints</p>
+              <p>{t("dashboard.totalComplaints")}</p>
               <h3>
                 {statsUnavailable ? "—" : complaints.length}
               </h3>
-              <span>Submitted by you</span>
+              <span>{t("dashboard.submittedByYou")}</span>
             </div>
           </div>
 
@@ -331,11 +335,11 @@ function Dashboard() {
             <div className="stat-icon pending-icon">◷</div>
 
             <div>
-              <p>Pending</p>
+              <p>{t("dashboard.pending")}</p>
               <h3>
                 {statsUnavailable ? "—" : pendingCount}
               </h3>
-              <span>Awaiting action</span>
+              <span>{t("dashboard.awaitingAction")}</span>
             </div>
           </div>
 
@@ -343,11 +347,11 @@ function Dashboard() {
             <div className="stat-icon progress-icon">◷</div>
 
             <div>
-              <p>In Progress</p>
+              <p>{t("dashboard.inProgress")}</p>
               <h3>
                 {statsUnavailable ? "—" : inProgressCount}
               </h3>
-              <span>Being addressed</span>
+              <span>{t("dashboard.beingAddressed")}</span>
             </div>
           </div>
 
@@ -355,21 +359,21 @@ function Dashboard() {
             <div className="stat-icon resolved-icon">✓</div>
 
             <div>
-              <p>Resolved</p>
+              <p>{t("dashboard.resolved")}</p>
               <h3>
                 {statsUnavailable ? "—" : resolvedCount}
               </h3>
-              <span>Successfully completed</span>
+              <span>{t("dashboard.successfullyCompleted")}</span>
             </div>
           </div>
         </div>
 
         <p className="stats-note">
           {isLoading
-            ? "Loading your complaint summary..."
+            ? t("dashboard.loadingSummary")
             : error
-              ? "Your complaint summary is unavailable."
-              : "Statistics are based on your submitted complaints."}
+              ? t("dashboard.summaryUnavailable")
+              : t("dashboard.statisticsNote")}
         </p>
       </section>
 
@@ -377,10 +381,10 @@ function Dashboard() {
       <section className="recent-complaints-section">
         <div className="section-heading recent-heading">
           <div>
-            <p className="eyebrow">KEEP TRACK</p>
-            <h2>Recent complaints</h2>
+            <p className="eyebrow">{t("dashboard.keepTrack")}</p>
+            <h2>{t("dashboard.recentComplaints")}</h2>
             <p>
-              Follow the status of issues you have reported.
+              {t("dashboard.recentDescription")}
             </p>
           </div>
 
@@ -389,20 +393,20 @@ function Dashboard() {
             className="text-button"
             onClick={() => navigate("/my-reports")}
           >
-            View all <span>→</span>
+            {t("dashboard.viewAll")} <span>→</span>
           </button>
         </div>
 
         {isLoading ? (
           <div className="dashboard-message" role="status">
-            Loading your complaints...
+            {t("dashboard.loadingComplaints")}
           </div>
         ) : error ? (
           <div
             className="dashboard-message dashboard-error"
             role="alert"
           >
-            <p>{error}</p>
+            <p>{translateKnownMessage(error, t)}</p>
 
             <button
               type="button"
@@ -411,24 +415,24 @@ function Dashboard() {
                 loadComplaints(controller.signal);
               }}
             >
-              Try again
+              {t("dashboard.tryAgain")}
             </button>
           </div>
         ) : recentComplaints.length === 0 ? (
           <div className="empty-complaints">
             <div className="empty-icon">▤</div>
 
-            <h3>No complaints to display yet</h3>
+            <h3>{t("dashboard.noComplaints")}</h3>
 
             <p>
-              When you report an issue, you can track it here.
+              {t("dashboard.noComplaintsDescription")}
             </p>
 
             <button
               type="button"
               onClick={() => navigate("/complaint")}
             >
-              Report your first issue
+              {t("dashboard.reportFirstIssue")}
             </button>
           </div>
         ) : (
@@ -460,31 +464,31 @@ function Dashboard() {
 
                 <div className="recent-complaint-details">
                   <h3>
-                    {complaint.category ||
-                      complaint.issueType ||
-                      "General Issue"}
+                    {                    complaint.category ||
+                    complaint.issueType ||
+                    t("dashboard.generalIssue")}
                   </h3>
 
                   <p>
                     {complaint.complaint_id ||
                       complaint.id ||
-                      "Complaint"}
+                      t("dashboard.complaint")}
                   </p>
 
                   <p>
-                    Complaint ID:{" "}
-                    {getPublicComplaintCode(complaint)}
+                    {t("dashboard.complaintId")}:{" "}
+                    {getPublicComplaintCode(complaint, t)}
                   </p>
 
                   <p>
                     {complaint.description ||
-                      "No description provided."}
+                      t("dashboard.noDescription")}
                   </p>
 
-                  <p>{getLocation(complaint)}</p>
+                  <p>{getLocation(complaint, t)}</p>
 
                   <p>
-                    Submitted: {formatDate(complaint.created_at)}
+                    {t("dashboard.submitted")}: {formatDate(complaint.created_at, locale, t)}
                   </p>
                 </div>
 
@@ -496,7 +500,7 @@ function Dashboard() {
                       .replace(/\s+/g, "-")
                   }
                 >
-                  {complaint.status || "Pending"}
+                  {complaint.status || t("dashboard.pending")}
                 </span>
               </div>
             ))}
@@ -506,8 +510,8 @@ function Dashboard() {
 
       {/* Footer */}
       <footer className="dashboard-footer">
-        <strong>CivicConnect</strong>
-        <span>Report · Track · Transform</span>
+        <strong>CitySathi</strong>
+        <span>{t("dashboard.footer")}</span>
       </footer>
 
     </main>

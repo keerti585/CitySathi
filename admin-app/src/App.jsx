@@ -1,22 +1,23 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
+import { lazy, Suspense } from "react";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 
-import PortalSelection from "./pages/PortalSelection";
+const PortalSelection = lazy(() => import("./pages/PortalSelection"));
 
-import AdministratorLogin from "./pages/admin/AdministratorLogin";
-import AdministratorDashboard from "./pages/admin/AdministratorDashboard";
-import AllComplaints from "./pages/admin/AllComplaints";
-import OfficerManagement from "./pages/admin/OfficerManagement";
-import DepartmentManagement from "./pages/admin/DepartmentManagement";
-import RegionManagement from "./pages/admin/RegionManagement";
-import ReportsAnalytics from "./pages/admin/ReportsAnalytics";
-import AdminSettings from "./pages/admin/AdminSettings";
-import ComplaintMap from "./pages/admin/ComplaintMap";
-import AdminNotifications from "./pages/admin/AdminNotifications";
+const AdministratorLogin = lazy(() => import("./pages/admin/AdministratorLogin"));
+const AdministratorDashboard = lazy(() => import("./pages/admin/AdministratorDashboard"));
+const AllComplaints = lazy(() => import("./pages/admin/AllComplaints"));
+const OfficerManagement = lazy(() => import("./pages/admin/OfficerManagement"));
+const DepartmentManagement = lazy(() => import("./pages/admin/DepartmentManagement"));
+const RegionManagement = lazy(() => import("./pages/admin/RegionManagement"));
+const ReportsAnalytics = lazy(() => import("./pages/admin/ReportsAnalytics"));
+const AdminSettings = lazy(() => import("./pages/admin/AdminSettings"));
+const ComplaintMap = lazy(() => import("./pages/admin/ComplaintMap"));
+const AdminNotifications = lazy(() => import("./pages/admin/AdminNotifications"));
 
-import OfficerLogin from "./pages/officer/OfficerLogin";
-import OfficerRegister from "./pages/officer/OfficerRegister";
-import OfficerPasswordSetup from "./pages/officer/OfficerPasswordSetup";
-import OfficerDashboard from "./pages/officer/OfficerDashboard";
+const OfficerLogin = lazy(() => import("./pages/officer/OfficerLogin"));
+const OfficerRegister = lazy(() => import("./pages/officer/OfficerRegister"));
+const OfficerPasswordSetup = lazy(() => import("./pages/officer/OfficerPasswordSetup"));
+const OfficerDashboard = lazy(() => import("./pages/officer/OfficerDashboard"));
 
 import LandingGate from "./components/LandingGate";
 import ProtectedRoute from "./components/ProtectedRoute";
@@ -26,7 +27,8 @@ import { AdminComplaintDataProvider } from "./components/AdminComplaintDataProvi
 function App() {
   return (
     <BrowserRouter>
-      <Routes>
+      <Suspense fallback={<p role="status">Loading portal...</p>}>
+        <Routes>
         {/* Portal Selection */}
         <Route path="/" element={<PortalSelection />} />
 
@@ -35,6 +37,7 @@ function App() {
 
         {/* Protected Administrator Routes */}
         <Route path="/admin" element={<ProtectedRoute />}>
+          <Route index element={<Navigate to="/admin/dashboard" replace />} />
           <Route element={<AdminComplaintDataProvider />}>
             <Route
               path="dashboard"
@@ -73,7 +76,8 @@ function App() {
             </OfficerAuthGate>
           }
         />
-      </Routes>
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

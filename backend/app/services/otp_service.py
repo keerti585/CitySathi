@@ -1,5 +1,5 @@
 """
-OTP service for CivicConnect.
+OTP service for CitySathi.
 
 Responsibilities:
 - Generate secure 6-digit OTPs.

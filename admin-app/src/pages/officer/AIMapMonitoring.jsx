@@ -250,7 +250,7 @@ function AIMapMonitoring({
           </strong>
 
           <p>
-            CivicConnect AI assigns complaints to the
+            CitySathi AI assigns complaints to the
             appropriate officer and automatically selects
             the suitable worker. This map allows the officer
             to monitor the assigned complaint and worker.
@@ -582,7 +582,7 @@ function AIMapMonitoring({
 
           <p>
             Worker assignments are controlled by
-            CivicConnect AI. Officers can monitor
+            CitySathi AI. Officers can monitor
             worker locations, complaint progress,
             and task status but cannot manually
             assign workers.

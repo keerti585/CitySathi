@@ -1,14 +1,17 @@
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { Eye, EyeOff, Mail, LockKeyhole } from "lucide-react";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import BackToHome from "../components/BackToHome";
 import logo from "../assets/civicconnect-logo.jpeg";
+import { translateKnownMessage } from "../i18n";
 import "./Login.css";
 
 function Login() {
     const navigate = useNavigate();
+    const { t } = useTranslation();
 
     const [showPassword, setShowPassword] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -73,15 +76,15 @@ function Login() {
                 <BackToHome />
                 <img
                     src={logo}
-                    alt="CivicConnect Logo"
+                    alt="CitySathi Logo"
                     className="login-logo"
                 />
 
-                <h1 className="login-title">Welcome Back</h1>
+                <h1 className="login-title">{t("auth.loginWelcomeBack")}</h1>
 
                 <p className="login-subtitle">
-                    Sign in to continue to CivicConnect
-                </p>
+                        {t("auth.loginSubtitle")}
+                    </p>
 
                 <form className="login-form" onSubmit={handleSubmit}>
                     <div className="login-input-wrap">
@@ -91,9 +94,9 @@ function Login() {
                             id="loginEmail"
                             name="email"
                             type="email"
-                            placeholder="Email Address"
+                            placeholder={t("auth.emailPlaceholder")}
                             autoComplete="email"
-                            aria-label="Email Address"
+                            aria-label={t("auth.emailPlaceholder")}
                             required
                         />
                     </div>
@@ -108,9 +111,9 @@ function Login() {
                             id="loginPassword"
                             name="password"
                             type={showPassword ? "text" : "password"}
-                            placeholder="Password"
+                            placeholder={t("auth.password")}
                             autoComplete="current-password"
-                            aria-label="Password"
+                            aria-label={t("auth.password")}
                             required
                         />
 
@@ -120,8 +123,8 @@ function Login() {
                             onClick={() => setShowPassword(!showPassword)}
                             aria-label={
                                 showPassword
-                                    ? "Hide password"
-                                    : "Show password"
+                                    ? t("auth.hidePassword")
+                                    : t("auth.showPassword")
                             }
                         >
                             {showPassword
@@ -133,13 +136,13 @@ function Login() {
 
                     <div className="login-forgot">
                         <Link to="/forgot-password">
-                            Forgot password?
+                            {t("auth.forgotPassword")}
                         </Link>
                     </div>
 
                     {error && (
                         <p className="login-error" role="alert">
-                            {error}
+                            {translateKnownMessage(error, t)}
                         </p>
                     )}
 
@@ -148,20 +151,20 @@ function Login() {
                         type="submit"
                         disabled={loading}
                     >
-                        {loading ? "Logging in..." : "Log In"}
+                        {loading ? t("auth.loggingIn") : t("auth.logIn")}
                     </button>
                 </form>
 
                 <div className="login-divider">
-                    <span>or continue with</span>
+                    <span>{t("auth.orContinueWith")}</span>
                 </div>
 
                 {/* Google Sign-In */}
                 <GoogleAuthButton onError={setError} variant="standard" />
 
                 <p className="login-switch">
-                    New to CivicConnect?{" "}
-                    <Link to="/register">Create an account</Link>
+                    {t("auth.newToCitySathi")}{" "}
+                    <Link to="/register">{t("auth.createAccount")}</Link>
                 </p>
             </div>
         </div>

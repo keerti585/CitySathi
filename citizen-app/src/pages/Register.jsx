@@ -1,6 +1,7 @@
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
     Eye,
     EyeOff,
@@ -12,12 +13,14 @@ import {
 import AuthLayout from "./AuthLayout";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import BackToHome from "../components/BackToHome";
+import { translateKnownMessage } from "../i18n";
 
 
 const API_URL = "http://127.0.0.1:8000";
 
 function Register() {
     const navigate = useNavigate();
+    const { t } = useTranslation();
 
     const [showPassword, setShowPassword] = useState(false);
     const [showConfirmPassword, setShowConfirmPassword] = useState(false);
@@ -93,22 +96,22 @@ function Register() {
     return (
         <AuthLayout mode="register">
             <BackToHome />
-            <h2 className="auth-heading">Create Your Account</h2>
+            <h2 className="auth-heading">{t("auth.createYourAccount")}</h2>
 
             <p className="card-description">
-                Be a part of the change. Register to track and manage civic issues.
+                {t("auth.registerDescription")}
             </p>
 
             <form className="auth-form" onSubmit={handleSubmit}>
                 <div className="field">
-                    <label htmlFor="fullName">Full Name *</label>
+                    <label htmlFor="fullName">{t("auth.fullName")} *</label>
                     <div className="input-wrap">
                         <UserRound className="input-icon" size={19} />
                         <input
                             id="fullName"
                             name="fullName"
                             type="text"
-                            placeholder="Enter your full name"
+                            placeholder={t("auth.enterFullName")}
                             autoComplete="name"
                             maxLength={100}
                             required
@@ -117,14 +120,14 @@ function Register() {
                 </div>
 
                 <div className="field">
-                    <label htmlFor="registerEmail">Email Address *</label>
+                    <label htmlFor="registerEmail">{t("common.emailAddress")} *</label>
                     <div className="input-wrap">
                         <Mail className="input-icon" size={19} />
                         <input
                             id="registerEmail"
                             name="email"
                             type="email"
-                            placeholder="Enter your email address"
+                            placeholder={t("auth.enterEmail")}
                             autoComplete="email"
                             required
                         />
@@ -132,31 +135,31 @@ function Register() {
                 </div>
 
                 <div className="field">
-                    <label htmlFor="phone">Phone Number *</label>
+                    <label htmlFor="phone">{t("common.phoneNumber")} *</label>
                     <div className="input-wrap">
                         <Phone className="input-icon" size={19} />
                         <input
                             id="phone"
                             name="phone"
                             type="tel"
-                            placeholder="Enter your phone number"
+                            placeholder={t("auth.enterPhone")}
                             autoComplete="tel"
                             pattern="[0-9]{10}"
-                            title="Enter a 10-digit phone number"
+                            title={t("auth.phoneValidation")}
                             required
                         />
                     </div>
                 </div>
 
                 <div className="field">
-                    <label htmlFor="registerPassword">Password *</label>
+                    <label htmlFor="registerPassword">{t("auth.password")} *</label>
                     <div className="input-wrap">
                         <LockKeyhole className="input-icon" size={19} />
                         <input
                             id="registerPassword"
                             name="password"
                             type={showPassword ? "text" : "password"}
-                            placeholder="Create a password"
+                            placeholder={t("auth.createPassword")}
                             autoComplete="new-password"
                             minLength={8}
                             maxLength={128}
@@ -170,7 +173,7 @@ function Register() {
                                 setShowPassword(!showPassword)
                             }
                             aria-label={
-                                showPassword ? "Hide password" : "Show password"
+                                showPassword ? t("auth.hidePassword") : t("auth.showPassword")
                             }
                         >
                             {showPassword ? (
@@ -183,14 +186,14 @@ function Register() {
                 </div>
 
                 <div className="field">
-                    <label htmlFor="confirmPassword">Confirm Password *</label>
+                    <label htmlFor="confirmPassword">{t("auth.confirmPassword")} *</label>
                     <div className="input-wrap">
                         <LockKeyhole className="input-icon" size={19} />
                         <input
                             id="confirmPassword"
                             name="confirmPassword"
                             type={showConfirmPassword ? "text" : "password"}
-                            placeholder="Confirm your password"
+                            placeholder={t("auth.confirmYourPassword")}
                             autoComplete="new-password"
                             minLength={8}
                             maxLength={128}
@@ -205,8 +208,8 @@ function Register() {
                             }
                             aria-label={
                                 showConfirmPassword
-                                    ? "Hide confirm password"
-                                    : "Show confirm password"
+                                    ? t("auth.hideConfirmPassword")
+                                    : t("auth.showPassword")
                             }
                         >
                             {showConfirmPassword ? (
@@ -221,20 +224,20 @@ function Register() {
                 <label className="terms-option">
                     <input type="checkbox" required />
                     <span>
-                        I agree to the{" "}
+                        {t("auth.termsAgreement")}{" "}
                         <a className="text-link" href="#terms">
-                            Terms of Service
+                            {t("auth.termsOfService")}
                         </a>{" "}
-                        and{" "}
+                        {t("auth.and")}{" "}
                         <a className="text-link" href="#privacy">
-                            Privacy Policy
+                            {t("auth.privacyPolicy")}
                         </a>.
                     </span>
                 </label>
 
                 {error && (
                     <p className="form-error" role="alert">
-                        {error}
+                        {translateKnownMessage(error, t)}
                     </p>
                 )}
 
@@ -243,12 +246,12 @@ function Register() {
                     type="submit"
                     disabled={loading}
                 >
-                    {loading ? "Sending OTP..." : "Register"}
+                    {loading ? t("auth.sendingOtp") : t("auth.register")}
                     {!loading && <span>→</span>}
                 </button>
 
                 <div className="divider">
-                    <span>or</span>
+                    <span>{t("auth.or")}</span>
                 </div>
 
                 {/* Google Sign-In */}
@@ -256,7 +259,7 @@ function Register() {
             </form>
 
             <p className="auth-switch">
-                Already have an account? <Link to="/login">Login</Link>
+                {t("auth.alreadyHaveAccount")} <Link to="/login">{t("auth.login")}</Link>
             </p>
         </AuthLayout>
     );

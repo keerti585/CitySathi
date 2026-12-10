@@ -1,34 +1,39 @@
+import { lazy, Suspense } from "react";
 import {
   BrowserRouter,
   Routes,
   Route,
   Navigate
 } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 
-import Login from "./pages/Login";
-import Register from "./pages/Register";
-import VerifyOTP from "./pages/verifyotp";
-import ResetPassword from "./pages/ResetPassword";
-import ForgotPassword from "./pages/ForgotPassword";
-import LandingPage from "./pages/Landing";
+const Login = lazy(() => import("./pages/Login"));
+const Register = lazy(() => import("./pages/Register"));
+const VerifyOTP = lazy(() => import("./pages/verifyotp"));
+const ResetPassword = lazy(() => import("./pages/ResetPassword"));
+const ForgotPassword = lazy(() => import("./pages/ForgotPassword"));
+const LandingPage = lazy(() => import("./pages/Landing"));
 
-import Dashboard from "./pages/Dashboard";
-import Complaint from "./pages/Complaint";
-import ReviewComplaint from "./pages/ReviewComplaint";
-import MyReports from "./pages/MyReports";
-import TrackComplaint from "./pages/TrackComplaint";
-import Notifications from "./pages/Notifications";
-import Profile from "./pages/Profile";
-import Emergency from "./pages/Emergency";
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const Complaint = lazy(() => import("./pages/Complaint"));
+const ReviewComplaint = lazy(() => import("./pages/ReviewComplaint"));
+const MyReports = lazy(() => import("./pages/MyReports"));
+const TrackComplaint = lazy(() => import("./pages/TrackComplaint"));
+const Notifications = lazy(() => import("./pages/Notifications"));
+const Profile = lazy(() => import("./pages/Profile"));
+const Emergency = lazy(() => import("./pages/Emergency"));
 
 import CitizenLayout from "./components/CitizenLayout";
 import { ComplaintDraftProvider } from "./components/ComplaintDraftProvider";
 import ProtectedRoute from "./components/ProtectedRoute";
 
 function App() {
+  const { t } = useTranslation();
+
   return (
     <BrowserRouter>
-      <Routes>
+      <Suspense fallback={<p role="status">{t("common.loading")}</p>}>
+        <Routes>
 
         {/* Public landing page */}
         <Route path="/" element={<LandingPage />} />
@@ -137,7 +142,8 @@ function App() {
           element={<Navigate to="/login" replace />}
         />
 
-      </Routes>
+        </Routes>
+      </Suspense>
     </BrowserRouter>
   );
 }

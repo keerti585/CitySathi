@@ -62,7 +62,7 @@ function OfficerLogin() {
         <a href="/" className="brand">
           <img
             src="/images/civicconnect-logo.png"
-            alt="CivicConnect"
+            alt="CitySathi"
             className="brand-logo"
           />
         </a>
@@ -183,7 +183,7 @@ function OfficerLogin() {
           </form>
 
           <p className="card-description">
-            First time here? <a href="/officer/setup">Set up your Officer account</a>.
+            First time here? <Link to="/officer/register">Set up your Officer account</Link>.
           </p>
 
           <div className="security-notice">
@@ -206,7 +206,7 @@ function OfficerLogin() {
           </button>
 
           <footer className="login-footer">
-            CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
+            CitySathi <span>•</span> Safe Cities <span>•</span> Stronger
             Communities
           </footer>
         </section>

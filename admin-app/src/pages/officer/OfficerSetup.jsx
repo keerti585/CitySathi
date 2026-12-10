@@ -70,7 +70,7 @@ function OfficerSetup() {
         <a href="/" className="brand">
           <img
             src="/images/civicconnect-logo.png"
-            alt="CivicConnect"
+            alt="CitySathi"
             className="brand-logo"
           />
         </a>
@@ -202,7 +202,7 @@ function OfficerSetup() {
             <span>Back to Officer Login</span>
           </button>
           <footer className="login-footer">
-            CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
+            CitySathi <span>•</span> Safe Cities <span>•</span> Stronger
             Communities
           </footer>
         </section>

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react";
+import { useTranslation } from "react-i18next";
 import {
   MapContainer,
   TileLayer,
@@ -10,6 +11,7 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { reverseGeocode } from "../services/locationService";
+import { translateKnownMessage } from "../i18n";
 import "./LocationPicker.css";
 
 // Fix default Leaflet marker icons in Vite.
@@ -53,6 +55,7 @@ function MapClickHandler({ onSelect }) {
 }
 
 function LocationPicker({ onLocationSelect, initialLocation = null }) {
+  const { t } = useTranslation();
   const [searchText, setSearchText] = useState("");
   const [searchResults, setSearchResults] = useState([]);
 
@@ -276,12 +279,12 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
               type="text"
               value={searchText}
               onChange={(event) => setSearchText(event.target.value)}
-              placeholder="Search street, area or landmark..."
-              aria-label="Search complaint location"
+              placeholder={t("locationPicker.searchPlaceholder")}
+              aria-label={t("locationPicker.searchComplaintLocation")}
             />
 
             <button type="submit" disabled={loading}>
-              {loading ? "Please wait..." : "Search"}
+              {loading ? t("locationPicker.pleaseWait") : t("locationPicker.search")}
             </button>
           </form>
 
@@ -309,8 +312,8 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
             disabled={loading}
           >
             {loading
-              ? "Fetching Location..."
-              : "⌖ Use My Current Location"}
+              ? t("locationPicker.fetchingLocation")
+              : `⌖ ${t("locationPicker.useCurrentLocation")}`}
           </button>
 
           {/* Status */}
@@ -326,7 +329,7 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
               }`}
               role="status"
             >
-              {status}
+              {translateKnownMessage(status, t)}
             </p>
           )}
 
@@ -335,33 +338,33 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
             <div className="selected-map-location">
               <div className="detected-heading">
                 <span>📍</span>
-                <strong>Detected Location</strong>
+                <strong>{t("locationPicker.detectedLocation")}</strong>
               </div>
 
               <p className="detected-address">
-                {address || "Address unavailable"}
+                {address || t("locationPicker.addressUnavailable")}
               </p>
 
               <div className="detected-coordinates">
                 <p>
-                  Latitude: {position[0].toFixed(6)}
+                  {t("locationPicker.latitude")}: {position[0].toFixed(6)}
                 </p>
 
                 <p>
-                  Longitude: {position[1].toFixed(6)}
+                  {t("locationPicker.longitude")}: {position[1].toFixed(6)}
                 </p>
 
                 {gpsAccuracy !== null && (
                   <p>
-                    GPS accuracy: approximately ±
-                    {Math.round(gpsAccuracy)} metres
+                    {t("locationPicker.gpsAccuracy", {
+                      accuracy: Math.round(gpsAccuracy),
+                    })}
                   </p>
                 )}
               </div>
 
               <p className="detected-hint">
-                Verify that this is the actual location of the issue.
-                You can search again or select another point on the map.
+                {t("locationPicker.selectedLocationHint")}
               </p>
             </div>
           )}
@@ -370,7 +373,7 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
             <div className="location-empty-state">
               <span>📍</span>
               <p>
-                Your selected address and coordinates will appear here.
+                {t("locationPicker.selectedAddressCoordinates")}
               </p>
             </div>
           )}
@@ -380,8 +383,7 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
         {/* RIGHT SIDE: Interactive map */}
         <div className="location-map-section">
           <p className="map-instruction">
-            Click anywhere on the map or drag the marker to select
-            the exact issue location.
+            {t("locationPicker.mapInstruction")}
           </p>
 
           <div className="location-map">
@@ -408,7 +410,7 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
                       dragend: handleMarkerDrag,
                     }}
                   >
-                    <Popup>Complaint location</Popup>
+                    <Popup>{t("locationPicker.complaintLocation")}</Popup>
                   </Marker>
                 </>
               )}

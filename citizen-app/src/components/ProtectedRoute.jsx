@@ -1,9 +1,11 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 
 const API_URL = "http://127.0.0.1:8000";
 
 function ProtectedRoute({ children }) {
+  const { t } = useTranslation();
   const token =
     localStorage.getItem("access_token") ||
     localStorage.getItem("token");
@@ -62,15 +64,15 @@ function ProtectedRoute({ children }) {
       : "checking";
 
   if (status === "checking") {
-    return <p role="status">Verifying your session...</p>;
+    return <p role="status">{t("protected.verifyingSession")}</p>;
   }
 
   if (status === "error") {
     return (
       <div role="alert">
-        <p>Unable to verify your session. Check your connection and try again.</p>
+        <p>{t("protected.verifyFailed")}</p>
         <button onClick={() => setRetryCount((count) => count + 1)}>
-          Try Again
+          {t("common.tryAgain")}
         </button>
       </div>
     );

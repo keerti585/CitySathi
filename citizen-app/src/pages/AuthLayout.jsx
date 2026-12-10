@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
 import { Megaphone, MapPin, Users } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import logo from "../assets/civicconnect-logo.jpeg";
 import heroImage from "../assets/hero.jpeg";
 import "./AuthLayout.css";
 
 function AuthLayout({ mode, children }) {
     const isRegister = mode === "register";
+    const { t } = useTranslation();
 
     return (
         <div className="auth-page">
@@ -13,7 +15,7 @@ function AuthLayout({ mode, children }) {
                 <Link to="/login" className="brand">
                     <img
                         src={logo}
-                        alt="CivicConnect Logo"
+                        alt="CitySathi Logo"
                         className="brand-logo"
                     />
                 </Link>
@@ -24,21 +26,21 @@ function AuthLayout({ mode, children }) {
                     <div className="hero-copy">
                         <h1>
                             {isRegister
-                                ? "Together for a Cleaner, Safer and Smarter City."
-                                : "Welcome Back!"}
+                                ? t("auth.togetherCity")
+                                : t("auth.welcomeBack")}
                         </h1>
 
                         <p>
                             {isRegister
-                                ? "Join CivicConnect and be a part of a smarter, cleaner and safer community."
-                                : "Log in to your CivicConnect account and continue making a difference."}
+                                ? t("auth.registerHero")
+                                : t("auth.loginHero")}
                         </p>
                     </div>
 
                     <div className="hero-visual">
                         <img
                             src={heroImage}
-                            alt="Green city skyline, trees and lake"
+                            alt={t("auth.heroImageAlt")}
                             className="auth-hero-image"
                         />
 
@@ -47,21 +49,21 @@ function AuthLayout({ mode, children }) {
                                 <span className="feature-icon">
                                     <Megaphone size={24} />
                                 </span>
-                                <span>Report<br />Issues</span>
+                                <span>{t("auth.report")}<br />{t("auth.issues")}</span>
                             </div>
 
                             <div className="feature">
                                 <span className="feature-icon">
                                     <MapPin size={24} />
                                 </span>
-                                <span>Track<br />Progress</span>
+                                <span>{t("auth.track")}<br />{t("auth.progress")}</span>
                             </div>
 
                             <div className="feature">
                                 <span className="feature-icon">
                                     <Users size={24} />
                                 </span>
-                                <span>Build<br />Community</span>
+                                <span>{t("auth.build")}<br />{t("auth.community")}</span>
                             </div>
                         </div>
                     </div>

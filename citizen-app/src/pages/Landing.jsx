@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import {
     Activity,
     ArrowRight,
@@ -21,52 +22,52 @@ import citySathiLogo from "../assets/civicconnect-logo.jpeg";
 import "./Landing.css";
 
 const navigation = [
-    { label: "Home", href: "#home" },
-    { label: "About us", href: "#about" },
-    { label: "Features", href: "#features" },
-    { label: "How it Works", href: "#how-it-works" },
-    { label: "Contact", href: "#contact" },
+    { labelKey: "landing.home", href: "#home" },
+    { labelKey: "landing.aboutUs", href: "#about" },
+    { labelKey: "landing.features", href: "#features" },
+    { labelKey: "landing.howItWorksNav", href: "#how-it-works" },
+    { labelKey: "landing.contact", href: "#contact" },
 ];
 
 const featureCards = [
     {
-        title: "AI-Based Issue Detection",
-        description: "Identify common civic issues from a submitted photo.",
+        titleKey: "landing.aiDetectionTitle",
+        descriptionKey: "landing.aiDetectionDescription",
         icon: BrainCircuit,
     },
     {
-        title: "GPS-Based Location Identification",
-        description: "Pinpoint where an issue needs attention.",
+        titleKey: "landing.gpsTitle",
+        descriptionKey: "landing.gpsDescription",
         icon: MapPin,
     },
     {
-        title: "Complaint Tracking",
-        description: "Follow each report from submission to resolution.",
+        titleKey: "landing.complaintTrackingTitle",
+        descriptionKey: "landing.complaintTrackingDescription",
         icon: Activity,
     },
     {
-        title: "Severity-Based Prioritization",
-        description: "Help teams focus on issues that need faster action.",
+        titleKey: "landing.severityTitle",
+        descriptionKey: "landing.severityDescription",
         icon: AlertTriangle,
     },
     {
-        title: "Hotspot Identification",
-        description: "Make recurring concerns easier to identify.",
+        titleKey: "landing.hotspotTitle",
+        descriptionKey: "landing.hotspotDescription",
         icon: Map,
     },
     {
-        title: "Emergency Issue Reporting",
-        description: "Flag urgent civic concerns for prompt attention.",
+        titleKey: "landing.emergencyReportingTitle",
+        descriptionKey: "landing.emergencyReportingDescription",
         icon: Siren,
     },
 ];
 
 const workflowSteps = [
-    { title: "Capture or upload an issue photo", icon: Camera },
-    { title: "AI identifies the civic issue", icon: BrainCircuit },
-    { title: "Confirm the location", icon: MapPin },
-    { title: "Complaint gets assigned", icon: ClipboardCheck },
-    { title: "Track complaint progress", icon: Activity },
+    { titleKey: "landing.capturePhoto", icon: Camera },
+    { titleKey: "landing.aiIdentify", icon: BrainCircuit },
+    { titleKey: "landing.confirmLocation", icon: MapPin },
+    { titleKey: "landing.complaintAssigned", icon: ClipboardCheck },
+    { titleKey: "landing.trackProgressStep", icon: Activity },
 ];
 
 function RevealSection({ id, className, children }) {
@@ -109,6 +110,7 @@ function RevealSection({ id, className, children }) {
 function Landing() {
     const [menuOpen, setMenuOpen] = useState(false);
     const [activeSection, setActiveSection] = useState("home");
+    const { t } = useTranslation();
 
     return (
         <main className="landing-page">
@@ -116,29 +118,29 @@ function Landing() {
                 <div
                     className="landing-city-art"
                     role="group"
-                    aria-label="Sustainable city illustration and citizen features"
+                    aria-label={t("landing.sustainableCityAlt")}
                 >
                     <img
                         className="landing-city-image"
                         src={cityscape}
-                        alt="Green city with buildings, streetlights, a road, and the Smart City – Greener Tomorrow board"
+                        alt={t("landing.cityImageAlt")}
                     />
                     <article className="landing-art-card landing-art-card--progress">
                         <MapPin aria-hidden="true" />
-                        <span>Track<br />Progress</span>
+                        <span>{t("landing.track")}<br />{t("landing.progress")}</span>
                     </article>
                     <article className="landing-art-card landing-art-card--report">
                         <FileWarning aria-hidden="true" />
-                        <span>Report<br />Issues</span>
+                        <span>{t("landing.report")}<br />{t("landing.issues")}</span>
                     </article>
                     <article className="landing-art-card landing-art-card--better">
                         <Leaf aria-hidden="true" />
-                        <span>Build a<br />Better City</span>
+                        <span>{t("landing.build")}<br />{t("landing.better")}</span>
                     </article>
                 </div>
 
                 <header className="landing-header">
-                    <a className="landing-brand" href="#home" aria-label="CitySathi home">
+                    <a className="landing-brand" href="#home" aria-label={t("landing.citySathiHome")}>
                         <img className="landing-logo" src={citySathiLogo} alt="CitySathi logo" />
                         <span className="landing-brand-name">
                             <span>City</span><span>Sathi</span>
@@ -148,7 +150,7 @@ function Landing() {
                     <button
                         className="landing-menu-toggle"
                         type="button"
-                        aria-label={menuOpen ? "Close navigation" : "Open navigation"}
+                        aria-label={menuOpen ? t("landing.closeNavigation") : t("landing.openNavigation")}
                         aria-expanded={menuOpen}
                         aria-controls="landing-navigation"
                         onClick={() => setMenuOpen(!menuOpen)}
@@ -159,7 +161,7 @@ function Landing() {
                     <nav
                         id="landing-navigation"
                         className={`landing-nav${menuOpen ? " is-open" : ""}`}
-                        aria-label="Main navigation"
+                        aria-label={t("landing.mainNavigation")}
                     >
                         {navigation.map((item) => (
                             <a
@@ -171,38 +173,38 @@ function Landing() {
                                     setMenuOpen(false);
                                 }}
                             >
-                                {item.label}
+                                {t(item.labelKey)}
                             </a>
                         ))}
                     </nav>
 
                     <Link className="landing-login" to="/login">
                         <UserRound size={23} strokeWidth={2.8} />
-                        <span>Login</span>
+                        <span>{t("landing.login")}</span>
                     </Link>
                 </header>
 
                 <div className="landing-copy">
                     <p className="landing-eyebrow">
-                        <span>Smart City <i>•</i> Smart Solutions</span>
+                        <span>{t("landing.smartSolutions")}</span>
                         <span className="eyebrow-rule" aria-hidden="true" />
                         <span className="eyebrow-rays" aria-hidden="true"></span>
                     </p>
 
                     <h1>
-                        <span>Our Smart City</span>
-                        <span>Our <em>Responsibility</em></span>
+                        <span>{t("landing.ourSmartCity")}</span>
+                        <span>{t("landing.ourResponsibility")}</span>
                     </h1>
 
                     <p className="landing-description"><br/>
-    Join CitySathi and be a part of a cleaner,
-    <br className="desktop-break" /> greener and safer city.
+    {t("landing.descriptionFirst")}
+    <br className="desktop-break" /> {t("landing.descriptionSecond")}
 
-    <br className="desktop-break" /> <br/>Together, let's make our city a better place for everyone.
+    <br className="desktop-break" /> <br/>{t("landing.descriptionClosing")}
 </p>
 
                     <Link className="landing-cta" to="/register">
-                        <span>Join CitySathi</span>
+                        <span>{t("landing.joinCitySathi")}</span>
                         <ArrowRight size={35} strokeWidth={2.2} />
                     </Link>
                 </div>
@@ -237,33 +239,29 @@ function Landing() {
         fill="#75A947"
         strokeWidth={1.5}
     />
-    <span>Together for a Smarter Tomorrow</span>
+    <span>{t("landing.smarterTomorrow")}</span>
 </div>
 </section>
 
             <RevealSection className="landing-info landing-about" id="about">
-                <span className="landing-section-kicker">Our shared city</span>
-                <h2>A better city starts with us.</h2>
+                <span className="landing-section-kicker">{t("landing.ourSharedCity")}</span>
+                <h2>{t("landing.betterCity")}</h2>
                 <p>
-                    CitySathi helps citizens report civic issues, confirm where
-                    they are happening, and track each complaint as it moves
-                    toward resolution. Clear updates connect neighbourhoods
-                    with the teams working to make the city cleaner, greener,
-                    and safer.
+                    {t("landing.aboutDescription")}
                 </p>
             </RevealSection>
 
             <RevealSection className="landing-info landing-features" id="features">
-                <span className="landing-section-kicker">Made for citizens</span>
-                <h2>Small actions. Lasting change.</h2>
+                <span className="landing-section-kicker">{t("landing.madeForCitizens")}</span>
+                <h2>{t("landing.smallActions")}</h2>
                 <div className="landing-feature-list">
                     {featureCards.map((feature) => {
                         const Icon = feature.icon;
                         return (
-                            <article key={feature.title}>
+                            <article key={feature.titleKey}>
                                 <Icon aria-hidden="true" />
-                                <h3>{feature.title}</h3>
-                                <p>{feature.description}</p>
+                                <h3>{t(feature.titleKey)}</h3>
+                                <p>{t(feature.descriptionKey)}</p>
                             </article>
                         );
                     })}
@@ -271,16 +269,16 @@ function Landing() {
             </RevealSection>
 
             <RevealSection className="landing-info landing-how" id="how-it-works">
-                <span className="landing-section-kicker">How it works</span>
-                <h2>Your voice, in five simple steps.</h2>
+                <span className="landing-section-kicker">{t("landing.howItWorksSection")}</span>
+                <h2>{t("landing.fiveSteps")}</h2>
                 <ol className="landing-workflow">
                     {workflowSteps.map((step, index) => {
                         const Icon = step.icon;
                         return (
-                            <li key={step.title}>
+                            <li key={step.titleKey}>
                                 <span className="workflow-number">{`0${index + 1}`}</span>
                                 <Icon aria-hidden="true" />
-                                <h3>{step.title}</h3>
+                                <h3>{t(step.titleKey)}</h3>
                             </li>
                         );
                     })}
@@ -289,15 +287,15 @@ function Landing() {
 
             <RevealSection className="landing-contact" id="contact">
                 <div>
-                    <span className="landing-section-kicker">Let’s make it better</span>
-                    <h2>Together for a smarter tomorrow.</h2>
+                    <span className="landing-section-kicker">{t("landing.letsMakeItBetter")}</span>
+                    <h2>{t("landing.togetherSmarterTomorrow")}</h2>
                 </div>
                 <div className="landing-contact-details">
-                    <p><span>Email</span><strong>sudha@gmail.com</strong></p>
-                    <p><span>Phone</span><strong>+91 9036523437</strong></p>
+                    <p><span>{t("landing.email")}</span><strong>sudha@gmail.com</strong></p>
+                    <p><span>{t("landing.phone")}</span><strong>+91 9036523437</strong></p>
                 </div>
                 <Link to="/register" className="landing-footer-link">
-                    Join CitySathi <ArrowRight size={20} />
+                    {t("landing.joinCitySathi")} <ArrowRight size={20} />
                 </Link>
             </RevealSection>
         </main>

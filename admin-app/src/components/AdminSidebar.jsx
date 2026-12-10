@@ -152,11 +152,11 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
         <div className="ad-sidebar-top">
           <div className="ad-brand">
             {logoFailed ? (
-              <span className="ad-brand-text">CivicConnect</span>
+              <span className="ad-brand-text">CitySathi</span>
             ) : (
               <img
                 src="/images/civicconnect-logo.png"
-                alt="CivicConnect"
+                alt="CitySathi"
                 className="ad-brand-logo"
                 height="44"
                 onError={() => setLogoFailed(true)}

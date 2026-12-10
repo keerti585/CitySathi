@@ -7,6 +7,9 @@
 }
 
 .emergency-header {
+  display: flex;
+  justify-content: flex-start;
+  align-items: flex-start;
   background: #174e3d;
   color: white;
   padding: 32px;

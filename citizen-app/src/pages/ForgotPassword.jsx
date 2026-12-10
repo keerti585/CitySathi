@@ -1,11 +1,14 @@
 
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import AuthLayout from "./AuthLayout";
+import { translateKnownMessage } from "../i18n";
 
 const API_URL = "http://127.0.0.1:8000";
 
 function ForgotPassword() {
+    const { t } = useTranslation();
     const [email, setEmail] = useState("");
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -64,21 +67,20 @@ function ForgotPassword() {
 
     return (
         <AuthLayout mode="login">
-            <h2 className="auth-heading">Forgot Password?</h2>
+            <h2 className="auth-heading">{t("auth.forgotPasswordTitle")}</h2>
 
             <p className="card-description">
-                Don't worry! Enter your registered email address.
-                We'll send you a 6-digit code to reset your password.
+                {t("auth.forgotPasswordDescription")}
             </p>
 
             <form className="auth-form" onSubmit={handleSubmit}>
                 <div className="field">
-                    <label htmlFor="email">Email Address *</label>
+                    <label htmlFor="email">{t("common.emailAddress")} *</label>
 
                     <input
                         id="email"
                         type="email"
-                        placeholder="Enter your registered email"
+                        placeholder={t("auth.enterRegisteredEmail")}
                         value={email}
                         onChange={(event) => setEmail(event.target.value)}
                         required
@@ -87,7 +89,7 @@ function ForgotPassword() {
 
                 {error && (
                     <p className="form-error" role="alert">
-                        {error}
+                        {translateKnownMessage(error, t)}
                     </p>
                 )}
 
@@ -96,13 +98,13 @@ function ForgotPassword() {
                     type="submit"
                     disabled={loading}
                 >
-                    {loading ? "Sending..." : "Send Verification Code"}
+                    {loading ? t("auth.sending") : t("auth.sendVerificationCode")}
                     {!loading && <span>→</span>}
                 </button>
             </form>
 
             <p className="auth-switch">
-                Remember your password? <Link to="/login">Login</Link>
+                {t("auth.rememberPassword")} <Link to="/login">{t("auth.login")}</Link>
             </p>
         </AuthLayout>
     );

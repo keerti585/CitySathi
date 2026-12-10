@@ -77,7 +77,7 @@ function AdministratorLogin() {
         <a href="/" className="admin-login-brand">
           <img
             src="/images/civicconnect-logo.png"
-            alt="CivicConnect"
+            alt="CitySathi"
             className="admin-login-logo"
           />
         </a>
@@ -234,7 +234,7 @@ function AdministratorLogin() {
 
             <div>
               <h3>Authorized Administrator Only</h3>
-              <p>Secure access to the CivicConnect administration portal.</p>
+              <p>Secure access to the CitySathi administration portal.</p>
             </div>
           </div>
 
@@ -248,7 +248,7 @@ function AdministratorLogin() {
           </button>
 
           <footer className="admin-login-footer">
-            CivicConnect <span>•</span> Safe Cities <span>•</span> Stronger
+            CitySathi <span>•</span> Safe Cities <span>•</span> Stronger
             Communities
           </footer>
         </section>

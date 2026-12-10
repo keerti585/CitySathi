@@ -1,11 +1,14 @@
 
 import { useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import AuthLayout from "./AuthLayout";
+import { translateKnownMessage } from "../i18n";
 
 const API_URL = "http://127.0.0.1:8000";
 
 function VerifyOTP() {
+    const { t } = useTranslation();
     const [otp, setOtp] = useState(["", "", "", "", "", ""]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -237,25 +240,25 @@ function VerifyOTP() {
         }
 
         // Existing registration resend behavior
-        alert("Resend OTP integration will be added next.");
+        alert(t("auth.resendOtpComingSoon"));
     }
 
     return (
         <AuthLayout mode="register">
             <h2 className="auth-heading">
-                {isForgotPassword ? "Verify Your Identity" : "Verify Your Email"}
+                {isForgotPassword ? t("auth.verifyingIdentity") : t("auth.verifyEmail")}
             </h2>
 
             <p className="card-description">
                 {isForgotPassword
-                    ? "We've sent a password-reset code to your email address. Enter the 6-digit code below to continue."
-                    : "We've sent a 6-digit verification code to your email address. Enter the code below to continue creating your account."
+                    ? t("auth.forgotOtpDescription")
+                    : t("auth.registerOtpDescription")
                 }
             </p>
 
             <form className="auth-form" onSubmit={handleSubmit}>
                 <div className="field">
-                    <label>Verification Code *</label>
+                    <label>{t("auth.verificationCode")} *</label>
 
                     <div className="otp-inputs">
                         {otp.map((digit, index) => (
@@ -275,7 +278,7 @@ function VerifyOTP() {
                                     handleKeyDown(event, index)
                                 }
                                 onFocus={(event) => event.target.select()}
-                                aria-label={`OTP digit ${index + 1}`}
+                                aria-label={t("auth.otpDigit", { number: index + 1 })}
                                 required
                             />
                         ))}
@@ -284,7 +287,7 @@ function VerifyOTP() {
 
                 {error && (
                     <p className="form-error" role="alert">
-                        {error}
+                        {translateKnownMessage(error, t)}
                     </p>
                 )}
 
@@ -294,29 +297,29 @@ function VerifyOTP() {
                     disabled={loading}
                 >
                     {loading
-                        ? "Verifying..."
+                        ? t("auth.verifying")
                         : isForgotPassword
-                            ? "Verify Code"
-                            : "Verify OTP"
+                            ? t("auth.verifyCode")
+                            : t("auth.verifyOtp")
                     }
                     {!loading && <span>→</span>}
                 </button>
 
                 <p className="resend-text">
-                    Didn't receive the code?{" "}
+                    {t("auth.didNotReceiveCode")}{" "}
                     <button
                         type="button"
                         className="resend-button"
                         onClick={handleResendOTP}
                         disabled={loading}
                     >
-                        Resend OTP
+                        {t("auth.resendOtp")}
                     </button>
                 </p>
             </form>
 
             <p className="auth-switch">
-                Already have an account? <Link to="/login">Login</Link>
+                {t("auth.alreadyHaveAccount")} <Link to="/login">{t("auth.login")}</Link>
             </p>
         </AuthLayout>
     );

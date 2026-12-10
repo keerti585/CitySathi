@@ -16,21 +16,21 @@ def send_otp_email(receiver_email: str, otp: str):
         raise ValueError("Email settings are missing from .env")
 
     message = EmailMessage()
-    message["Subject"] = "CivicConnect Email Verification"
+    message["Subject"] = "CitySathi Email Verification"
     message["From"] = sender_email
     message["To"] = receiver_email
 
     message.set_content(
         f"""Hello,
 
-Your CivicConnect email verification code is: {otp}
+Your CitySathi email verification code is: {otp}
 
 This code expires in 5 minutes.
 
 If you did not request this code, you can ignore this email.
 
 Regards,
-CivicConnect Team
+CitySathi Team
 """
     )
 
@@ -48,14 +48,14 @@ def send_password_reset_email(receiver_email: str, otp: str):
         raise ValueError("Email settings are missing from .env")
 
     message = EmailMessage()
-    message["Subject"] = "CivicConnect Password Reset"
+    message["Subject"] = "CitySathi Password Reset"
     message["From"] = sender_email
     message["To"] = receiver_email
 
     message.set_content(
         f"""Hello,
 
-We received a request to reset your CivicConnect account password.
+We received a request to reset your CitySathi account password.
 
 Your password reset verification code is: {otp}
 
@@ -65,7 +65,7 @@ If you did not request a password reset, you can ignore this email.
 Your existing password will remain unchanged.
 
 Regards,
-CivicConnect Team
+CitySathi Team
 """
     )
 

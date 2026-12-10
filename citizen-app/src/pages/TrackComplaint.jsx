@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import Sidebar from "../components/Sidebar";
+import { translateKnownMessage } from "../i18n";
 import "./TrackComplaint.css";
 
 const API_URL = (
@@ -47,6 +49,8 @@ function getLegacyComplaintImage(complaint) {
 
 function TrackComplaint() {
   const navigate = useNavigate();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language === "kn" ? "kn-IN" : "en-IN";
   const { complaintId: routeComplaintId } = useParams();
 
   const [complaintId, setComplaintId] = useState(routeComplaintId || "");
@@ -176,7 +180,7 @@ function TrackComplaint() {
       complaint?.category ??
       complaint?.issue_type ??
       complaint?.issueType ??
-      "General Issue"
+      t("common.generalIssue")
     );
   }
 
@@ -192,7 +196,7 @@ function TrackComplaint() {
     const location = complaint?.location;
 
     if (typeof location === "string") {
-      return location || "Not provided";
+      return location ||       t("common.notProvided");
     }
 
     if (location && typeof location === "object") {
@@ -200,11 +204,11 @@ function TrackComplaint() {
         location.address ??
         location.name ??
         location.formatted_address ??
-        "Location provided"
+        t("common.locationProvided")
       );
     }
 
-    return complaint?.address ?? "Not provided";
+    return complaint?.address ?? t("common.notProvided");
   }
 
   function getDepartment() {
@@ -213,7 +217,7 @@ function TrackComplaint() {
       complaint?.department_name ??
       complaint?.department ??
       complaint?.assignedDepartment ??
-      "Not assigned yet"
+      t("tracking.notAssigned")
     );
   }
 
@@ -299,7 +303,7 @@ function TrackComplaint() {
 
     return Number.isNaN(date.getTime())
       ? "—"
-      : date.toLocaleString("en-IN", {
+      : date.toLocaleString(locale, {
           day: "2-digit",
           month: "short",
           year: "numeric",
@@ -313,38 +317,37 @@ function TrackComplaint() {
 
   const steps = [
     {
-      title: "Complaint Submitted",
-      description: "Your complaint has been successfully registered.",
+      title: t("tracking.complaintSubmitted"),
+      description: t("tracking.submittedDescription"),
       statuses: [
         "submitted",
       ],
     },
     {
-      title: "Under Review",
-      description: "Your complaint is being reviewed by the administration.",
+      title: t("tracking.underReview"),
+      description: t("tracking.reviewDescription"),
       statuses: [
         "pending",
         "under review",
       ],
     },
     {
-      title: "Assigned",
-      description:
-        "Your complaint has been assigned to the concerned department.",
+      title: t("tracking.assigned"),
+      description: t("tracking.assignedDescription"),
       statuses: [
         "assigned",
       ],
     },
     {
-      title: "In Progress",
-      description: "The assigned officer is working to resolve the issue.",
+      title: t("tracking.inProgress"),
+      description: t("tracking.inProgressDescription"),
       statuses: [
         "in progress",
       ],
     },
     {
-      title: "Complaint Resolved",
-      description: "The complaint has been successfully resolved.",
+      title: t("tracking.resolved"),
+      description: t("tracking.resolvedDescription"),
       statuses: ["resolved"],
     },
   ];
@@ -365,15 +368,15 @@ function TrackComplaint() {
       <main className="citizen-reports-main track-main">
         <header className="track-topbar">
           <div>
-            <h1>Track Complaint</h1>
-            <p>Follow the progress of your reported civic issue.</p>
+            <h1>{t("tracking.title")}</h1>
+            <p>{t("tracking.subtitle")}</p>
           </div>
 
           <div className="track-profile">
             <div className="track-avatar">C</div>
             <div>
-              <strong>Citizen Portal</strong>
-              <span>My Account</span>
+              <strong>{t("common.citizenPortal")}</strong>
+              <span>{t("common.myAccount")}</span>
             </div>
           </div>
         </header>
@@ -383,28 +386,27 @@ function TrackComplaint() {
             <div className="track-search-heading">
               <div>
                 <span className="track-eyebrow">
-                  COMPLAINT TRACKING
+                  {t("tracking.eyebrow")}
                 </span>
 
-                <h2>Find Your Complaint</h2>
+                <h2>{t("tracking.findComplaint")}</h2>
 
                 <p>
-                  Enter your complaint ID to check the latest status
-                  of your submitted report.
+                  {t("tracking.enterIdDescription")}
                 </p>
               </div>
             </div>
 
             <form onSubmit={handleTrack}>
               <label htmlFor="complaintId">
-                Complaint ID
+                {t("tracking.complaintId")}
               </label>
 
               <div className="track-search-row">
                 <input
                   id="complaintId"
                   type="text"
-                  placeholder="Enter your complaint ID"
+                  placeholder={t("tracking.enterId")}
                   value={complaintId}
                   onChange={(event) =>
                     setComplaintId(event.target.value)
@@ -417,14 +419,14 @@ function TrackComplaint() {
                   type="submit"
                   disabled={loading}
                 >
-                  {loading ? "Searching..." : "⌕  Track Complaint"}
+                  {loading ? t("tracking.searching") : `⌕  ${t("tracking.trackButton")}`}
                 </button>
               </div>
             </form>
 
             {error && (
               <div className="track-error" role="alert">
-                {error}
+                {translateKnownMessage(error, t)}
               </div>
             )}
           </section>
@@ -433,9 +435,9 @@ function TrackComplaint() {
             <>
               <div className="track-success">
                 <span className="track-success-icon">✓</span>
-                <strong>Complaint found!</strong>
+                <strong>{t("tracking.found")}</strong>
                 <span>
-                  Your complaint details are displayed below.
+                  {t("tracking.detailsDisplayed")}
                 </span>
               </div>
 
@@ -443,13 +445,13 @@ function TrackComplaint() {
                 <div className="track-overview-heading">
                   <div>
                     <span className="track-eyebrow">
-                      COMPLAINT DETAILS
+                      {t("tracking.details")}
                     </span>
 
                     <h2>{getIssue()}</h2>
 
                     <p>
-                      Complaint ID:{" "}
+                      {t("tracking.complaintId")}:{" "}
                       <strong>{String(getComplaintId())}</strong>
                     </p>
                   </div>
@@ -460,7 +462,7 @@ function TrackComplaint() {
                       "-"
                     )}`}
                   >
-                    {complaint.status || "Pending"}
+                    {complaint.status || t("tracking.pending")}
                   </span>
                 </div>
 
@@ -468,56 +470,56 @@ function TrackComplaint() {
                   <div className="track-details-left">
                     <div className="track-detail-grid">
                       <div>
-                        <span>Issue Type</span>
+                        <span>{t("tracking.issueType")}</span>
                         <strong>{getIssue()}</strong>
                       </div>
 
                       {complaint.detected_issue && (
                         <div>
-                          <span>AI-detected issue</span>
+                          <span>{t("tracking.aiDetectedIssue")}</span>
                           <strong>{complaint.detected_issue}</strong>
                         </div>
                       )}
 
                       <div>
-                        <span>Priority</span>
+                        <span>{t("tracking.priority")}</span>
                         <strong className="track-priority">
-                          {complaint.priority || "Not specified"}
+                          {complaint.priority || t("common.notSpecified")}
                         </strong>
                       </div>
 
                       <div>
-                        <span>Date Submitted</span>
+                        <span>{t("tracking.dateSubmitted")}</span>
                         <strong>{formatDate(getDate())}</strong>
                       </div>
 
                       <div>
-                        <span>Location</span>
+                        <span>{t("tracking.location")}</span>
                         <strong>{getLocation()}</strong>
                       </div>
                     </div>
 
                     {complaint.description && (
                       <div className="track-description">
-                        <h3>Problem Description</h3>
+                        <h3>{t("tracking.problemDescription")}</h3>
                         <p>{complaint.description}</p>
                       </div>
                     )}
                   </div>
 
                   <div className="track-photo-section">
-                    <h3>Complaint Photo</h3>
+                    <h3>{t("tracking.complaintPhoto")}</h3>
 
                     {complaintImage ? (
                       <img
                         src={complaintImage}
-                        alt="Submitted complaint"
+                        alt={t("tracking.complaintPhoto")}
                         className="track-complaint-image"
                       />
                     ) : (
                       <div className="track-no-image">
                         <span>▧</span>
-                        <p>No complaint photo available</p>
+                        <p>{t("tracking.photoUnavailable")}</p>
                       </div>
                     )}
                   </div>
@@ -528,13 +530,13 @@ function TrackComplaint() {
                 <div className="track-timeline-heading">
                   <div>
                     <span className="track-eyebrow">
-                      STATUS UPDATES
+                      {t("tracking.statusUpdates")}
                     </span>
 
-                    <h2>Complaint Progress</h2>
+                    <h2>{t("tracking.progress")}</h2>
 
                     <p>
-                      Follow the different stages of your complaint.
+                      {t("tracking.progressDescription")}
                     </p>
                   </div>
                 </div>
@@ -544,11 +546,9 @@ function TrackComplaint() {
                     <span className="track-timeline-icon">!</span>
 
                     <div>
-                      <h3>Complaint Rejected</h3>
+                      <h3>{t("tracking.rejected")}</h3>
                       <p>
-                        This complaint has been marked as rejected.
-                        Please contact the concerned department if
-                        you need clarification.
+                        {t("tracking.rejectedDescription")}
                       </p>
                     </div>
                   </div>
@@ -585,7 +585,7 @@ function TrackComplaint() {
 
                               {active && (
                                 <span className="track-current-label">
-                                  Current stage
+                                  {t("tracking.currentStage")}
                                 </span>
                               )}
                             </div>
@@ -598,12 +598,12 @@ function TrackComplaint() {
                       <div className="track-assignment-icon">▦</div>
 
                       <div>
-                        <span>Assigned Department</span>
+                        <span>{t("tracking.assignedDepartment")}</span>
                         <strong>{getDepartment()}</strong>
                       </div>
 
                       <div>
-                        <span>Assignment status</span>
+                        <span>{t("tracking.assignmentStatus")}</span>
                         <strong>{getAssignmentStatus()}</strong>
                         {complaint.assignment_reason && (
                           <p>{complaint.assignment_reason}</p>
@@ -612,13 +612,13 @@ function TrackComplaint() {
 
                       {complaint.assigned_officer_name && (
                         <div>
-                          <span>Assigned Officer</span>
+                          <span>{t("tracking.assignedOfficer")}</span>
                           <strong>{complaint.assigned_officer_name}</strong>
                         </div>
                       )}
 
                       <div className="track-current-status">
-                        <span>Current Status</span>
+                        <span>{t("tracking.currentStatus")}</span>
 
                         <strong
                           className={`track-status-badge status-${currentStatus.replace(
@@ -626,7 +626,7 @@ function TrackComplaint() {
                             "-"
                           )}`}
                         >
-                          {complaint.status || "Pending"}
+                          {complaint.status || t("tracking.pending")}
                         </strong>
                       </div>
                     </aside>
@@ -636,11 +636,11 @@ function TrackComplaint() {
                 {Array.isArray(complaint.status_history) &&
                   complaint.status_history.length > 0 && (
                     <div className="track-description">
-                      <h3>Status updates</h3>
+                      <h3>{t("tracking.statusUpdatesTitle")}</h3>
                       <ul>
                         {complaint.status_history.map((update, index) => (
                           <li key={`${update.created_at || update.status}-${index}`}>
-                            <strong>{update.status || "Status updated"}</strong>
+                            <strong>{update.status || t("tracking.statusUpdated")}</strong>
                             {update.created_at && (
                               <span> · {formatDate(update.created_at)}</span>
                             )}
@@ -657,14 +657,14 @@ function TrackComplaint() {
                   className="track-secondary-btn"
                   onClick={() => navigate("/my-reports")}
                 >
-                  ← Back to My Reports
+                  ← {t("tracking.backToReports")}
                 </button>
 
                 <button
                   className="track-primary-btn"
                   onClick={() => navigate("/complaint")}
                 >
-                  + Report Another Issue
+                  + {t("tracking.reportAnother")}
                 </button>
               </div>
             </>

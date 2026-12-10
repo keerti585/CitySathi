@@ -1,4 +1,4 @@
-/* ============ CivicConnect Administrator Dashboard ============ */
+/* ============ CitySathi Administrator Dashboard ============ */
 
 /* Neutralise leftover Vite template rules (#root max-width, centered text)
    only while this page is mounted. Does not touch App.css or index.css. */
@@ -1264,7 +1264,7 @@
 
 
 /* ==========================================================================
-   CivicConnect Administrator Dashboard: hover & interaction polish
+   CitySathi Administrator Dashboard: hover & interaction polish
    --------------------------------------------------------------------------
    PASTE THIS BLOCK AT THE VERY END of AdministratorDashboard.css.
    It only adds/overrides interaction styles (hover, active, focus, transition).

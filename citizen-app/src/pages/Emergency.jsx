@@ -1,48 +1,56 @@
 
 import { useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
+import { translateKnownMessage } from "../i18n";
 import { reverseGeocode } from "../services/locationService";
 import "./Emergency.css";
 
 const emergencyContacts = [
   {
     id: 1,
-    title: "Fire & Rescue Services",
-    description: "For building fires, vehicle fires and fire-related emergencies.",
+    titleKey: "emergency.fireTitle",
+    descriptionKey: "emergency.fireDescription",
     number: "101",
     type: "Fire Emergency",
+    typeKey: "emergency.fireType",
     icon: "🔥",
     color: "fire",
   },
   {
     id: 2,
-    title: "Ambulance Service",
-    description: "For road accidents, injuries and medical emergencies.",
+    titleKey: "emergency.ambulanceTitle",
+    descriptionKey: "emergency.ambulanceDescription",
     number: "108",
     type: "Accident Emergency",
+    typeKey: "emergency.accidentType",
     icon: "🚑",
     color: "ambulance",
   },
   {
     id: 3,
-    title: "National Emergency",
-    description: "For immediate assistance during any serious emergency.",
+    titleKey: "emergency.nationalTitle",
+    descriptionKey: "emergency.nationalDescription",
     number: "112",
     type: "All Emergencies",
+    typeKey: "emergency.allEmergencies",
     icon: "🆘",
     color: "national",
   },
   {
     id: 4,
-    title: "Police Emergency",
-    description: "For crimes, public safety and police assistance.",
+    titleKey: "emergency.policeTitle",
+    descriptionKey: "emergency.policeDescription",
     number: "100",
     type: "Police",
+    typeKey: "emergency.policeType",
     icon: "🚔",
     color: "police",
   },
 ];
 
 function Emergency() {
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language === "kn" ? "kn-IN" : "en-IN";
   const [locationStates, setLocationStates] = useState({});
   const pendingRequests = useRef(new Map());
 
@@ -215,11 +223,10 @@ function Emergency() {
     <div className="emergency-page">
       <div className="emergency-header">
         <div>
-          <span className="emergency-label">CIVICCONNECT SERVICES</span>
-          <h1>Emergency Contacts</h1>
+          <span className="emergency-label">{t("emergency.services")}</span>
+          <h1>{t("emergency.title")}</h1>
           <p>
-            Quick access to essential emergency services.
-            Get help with just one call.
+            {t("emergency.subtitle")}
           </p>
         </div>
       </div>
@@ -227,18 +234,17 @@ function Emergency() {
       <div className="emergency-warning">
         <span className="warning-icon">⚠️</span>
         <div>
-          <h3>Need immediate help?</h3>
+          <h3>{t("emergency.needHelp")}</h3>
           <p>
-            Select the appropriate emergency service and
-            tap Call Now to contact them directly.
+            {t("emergency.selectService")}
           </p>
         </div>
       </div>
 
       <div className="emergency-section">
-        <h2>Emergency Helplines</h2>
+        <h2>{t("emergency.helplines")}</h2>
         <p className="section-description">
-          Choose a service to make an emergency call.
+          {t("emergency.chooseService")}
         </p>
 
         <div className="emergency-grid">
@@ -252,13 +258,13 @@ function Emergency() {
               </div>
 
               <span className="emergency-type">
-                {contact.type}
+                {t(contact.typeKey)}
               </span>
 
-              <h3>{contact.title}</h3>
+              <h3>{t(contact.titleKey)}</h3>
 
               <p className="emergency-description">
-                {contact.description}
+                {t(contact.descriptionKey)}
               </p>
 
               <div className="emergency-number">
@@ -268,7 +274,10 @@ function Emergency() {
               <a
                 href={`tel:${contact.number}`}
                 className="call-button"
-                aria-label={`Call ${contact.title} at ${contact.number}`}
+                aria-label={t("emergency.callService", {
+                  title: t(contact.titleKey),
+                  number: contact.number,
+                })}
                 onClick={
                   contact.type === "Fire Emergency" ||
                   contact.type === "Accident Emergency"
@@ -277,7 +286,7 @@ function Emergency() {
                 }
               >
                 <span>📞</span>
-                Call Now
+                {t("emergency.callNow")}
               </a>
 
               {locationStates[contact.type] && (
@@ -286,45 +295,50 @@ function Emergency() {
                   role="status"
                   aria-live="polite"
                 >
-                  <p>{locationStates[contact.type].message}</p>
+                  <p>
+                    {translateKnownMessage(
+                      locationStates[contact.type].message,
+                      t
+                    )}
+                  </p>
                   {locationStates[contact.type].details.latitude !== null && (
                     <dl>
                       <div>
-                        <dt>Emergency type</dt>
-                        <dd>{locationStates[contact.type].details.emergencyType}</dd>
+                        <dt>{t("emergency.emergencyType")}</dt>
+                        <dd>{t(contact.typeKey)}</dd>
                       </div>
                       <div>
-                        <dt>Address</dt>
+                        <dt>{t("emergency.address")}</dt>
                         <dd>
                           {locationStates[contact.type].details.address ||
-                            "Address unavailable"}
+                            t("common.addressUnavailable")}
                         </dd>
                       </div>
                       <div>
-                        <dt>Latitude / longitude</dt>
+                        <dt>{t("emergency.latitudeLongitude")}</dt>
                         <dd>
                           {locationStates[contact.type].details.latitude.toFixed(6)},{" "}
                           {locationStates[contact.type].details.longitude.toFixed(6)}
                         </dd>
                       </div>
                       <div>
-                        <dt>GPS accuracy</dt>
+                        <dt>{t("emergency.gpsAccuracy")}</dt>
                         <dd>
-                          ±{Math.round(locationStates[contact.type].details.accuracy)} metres
+                          ±{Math.round(locationStates[contact.type].details.accuracy)} {t("review.metres")}
                         </dd>
                       </div>
                       <div>
-                        <dt>Captured at</dt>
+                        <dt>{t("emergency.capturedAt")}</dt>
                         <dd>
                           {new Date(
                             locationStates[contact.type].details.timestamp
-                          ).toLocaleString()}
+                          ).toLocaleString(locale)}
                         </dd>
                       </div>
                     </dl>
                   )}
                   <small>
-                    Location is prepared in this page only; it has not been sent to CitySathi.
+                    {t("emergency.locationNotSent")}
                   </small>
                 </div>
               )}
@@ -335,9 +349,8 @@ function Emergency() {
 
       <div className="emergency-footer">
         <p>
-          <strong>Important:</strong> Calls are placed through
-          your device's calling application. Please verify the
-          number and confirm the call on your device.
+          <strong>{t("emergency.important")}</strong>{" "}
+          {t("emergency.callNotice")}
         </p>
       </div>
     </div>

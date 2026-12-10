@@ -2,11 +2,14 @@
 import { useState, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { Eye, EyeOff } from "lucide-react";
+import { useTranslation } from "react-i18next";
 import AuthLayout from "./AuthLayout";
+import { translateKnownMessage } from "../i18n";
 
 const API_URL = "http://127.0.0.1:8000";
 
 function ResetPassword() {
+    const { t } = useTranslation();
     const [password, setPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
 
@@ -80,7 +83,7 @@ function ResetPassword() {
                     replace: true,
                     state: {
                         message:
-                            "Password reset successfully! Please log in with your new password.",
+                            t("auth.passwordResetSuccessLogin"),
                     },
                 });
             }, 3000);
@@ -100,22 +103,22 @@ function ResetPassword() {
 
     return (
         <AuthLayout mode="login">
-            <h2 className="auth-heading">Reset Password</h2>
+            <h2 className="auth-heading">{t("auth.resetPasswordTitle")}</h2>
 
             <p className="card-description">
-                Create a new password for your CivicConnect account.
+                {t("auth.resetPasswordDescription")}
             </p>
 
             <form className="auth-form" onSubmit={handleSubmit}>
                 {/* New Password */}
                 <div className="field">
-                    <label htmlFor="password">New Password *</label>
+                    <label htmlFor="password">{t("auth.newPassword")} *</label>
 
                     <div className="input-wrap">
                         <input
                             id="password"
                             type={showPassword ? "text" : "password"}
-                            placeholder="Enter new password"
+                            placeholder={t("auth.enterNewPassword")}
                             value={password}
                             onChange={(event) =>
                                 setPassword(event.target.value)
@@ -131,7 +134,7 @@ function ResetPassword() {
                                 setShowPassword(!showPassword)
                             }
                             aria-label={
-                                showPassword ? "Hide password" : "Show password"
+                                showPassword ? t("auth.hidePassword") : t("auth.showPassword")
                             }
                         >
                             {showPassword ? <EyeOff /> : <Eye />}
@@ -142,14 +145,14 @@ function ResetPassword() {
                 {/* Confirm Password */}
                 <div className="field">
                     <label htmlFor="confirmPassword">
-                        Confirm New Password *
+                        {t("auth.confirmNewPassword")} *
                     </label>
 
                     <div className="input-wrap">
                         <input
                             id="confirmPassword"
                             type={showConfirmPassword ? "text" : "password"}
-                            placeholder="Confirm new password"
+                            placeholder={t("auth.confirmNewPasswordPlaceholder")}
                             value={confirmPassword}
                             onChange={(event) =>
                                 setConfirmPassword(event.target.value)
@@ -166,8 +169,8 @@ function ResetPassword() {
                             }
                             aria-label={
                                 showConfirmPassword
-                                    ? "Hide password"
-                                    : "Show password"
+                                    ? t("auth.hidePassword")
+                                    : t("auth.showPassword")
                             }
                         >
                             {showConfirmPassword ? <EyeOff /> : <Eye />}
@@ -177,13 +180,13 @@ function ResetPassword() {
 
                 {error && (
                     <p className="form-error" role="alert">
-                        {error}
+                        {translateKnownMessage(error, t)}
                     </p>
                 )}
 
                 {success && (
                     <p className="form-success" role="status">
-                        {success}
+                        {translateKnownMessage(success, t)}
                     </p>
                 )}
 
@@ -192,13 +195,13 @@ function ResetPassword() {
                     type="submit"
                     disabled={loading || !!success}
                 >
-                    {loading ? "Resetting..." : "Reset Password"}
+                    {loading ? t("auth.resetting") : t("auth.resetPassword")}
                     {!loading && <span>→</span>}
                 </button>
             </form>
 
             <p className="auth-switch">
-                Remember your password? <Link to="/login">Login</Link>
+                {t("auth.rememberPassword")} <Link to="/login">{t("auth.login")}</Link>
             </p>
         </AuthLayout>
     );

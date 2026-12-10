@@ -1,5 +1,11 @@
 
 import { useEffect, useState } from "react";
+import { useTranslation } from "react-i18next";
+import {
+  changeCitizenLanguage,
+  getCitizenLanguageName,
+  translateKnownMessage,
+} from "../i18n";
 import "./Profile.css";
 
 const API = "http://127.0.0.1:8000";
@@ -39,6 +45,7 @@ function syncStoredUserName(name) {
 }
 
 function Profile() {
+  const { t } = useTranslation();
   const token =
     localStorage.getItem("access_token") ||
     localStorage.getItem("token");
@@ -58,7 +65,7 @@ function Profile() {
     in_app_notifications: true
   });
 
-  const [language, setLanguage] = useState("English");
+  const [language, setLanguage] = useState(getCitizenLanguageName);
   const [editing, setEditing] = useState(false);
   const [loading, setLoading] = useState(Boolean(token));
   const [saving, setSaving] = useState(false);
@@ -107,7 +114,6 @@ function Profile() {
               data.preferences.in_app_notifications ?? true
           });
 
-          setLanguage(data.preferences.language || "English");
         }
       } catch (error) {
         if (!controller.signal.aborted) {
@@ -236,6 +242,12 @@ function Profile() {
     }
   };
 
+  const handleLanguageChange = (event) => {
+    const selectedLanguage = event.target.value;
+    setLanguage(selectedLanguage);
+    changeCitizenLanguage(selectedLanguage);
+  };
+
   // Handle password input
   const handlePasswordChange = (e) => {
     const { name, value } = e.target;
@@ -291,7 +303,7 @@ function Profile() {
   if (loading) {
     return (
       <div className="citizen-profile-main">
-        <p>Loading profile...</p>
+        <p>{t("profile.loading")}</p>
       </div>
     );
   }
@@ -302,9 +314,9 @@ function Profile() {
       {/* Page Header */}
       <div className="profile-page-header">
         <div>
-          <h1>Profile & Settings</h1>
+          <h1>{t("profile.title")}</h1>
           <p>
-            Manage your personal information and account preferences.
+            {t("profile.subtitle")}
           </p>
         </div>
       </div>
@@ -312,10 +324,10 @@ function Profile() {
       {/* Status Message */}
       {message && (
         <div className="profile-message" role="status">
-          {message}
+          {translateKnownMessage(message, t)}
           <button
             onClick={() => setMessage("")}
-            aria-label="Dismiss"
+            aria-label={t("common.dismiss")}
           >
             ×
           </button>
@@ -333,11 +345,11 @@ function Profile() {
         </div>
 
         <div className="profile-overview-info">
-          <h2>{profile.full_name || "Citizen"}</h2>
-          <p>{profile.email || "No email available"}</p>
+          <h2>{profile.full_name || t("profile.citizen")}</h2>
+          <p>{profile.email || t("profile.noEmail")}</p>
           <span className="profile-status">
             <span className="status-dot"></span>
-            Citizen Account
+            {t("profile.citizenAccount")}
           </span>
         </div>
       </section>
@@ -346,8 +358,8 @@ function Profile() {
       <section className="profile-section">
         <div className="profile-section-header">
           <div>
-            <h2>Personal Information</h2>
-            <p>Update your basic account information.</p>
+            <h2>{t("profile.personalInformation")}</h2>
+            <p>{t("profile.updateBasicInfo")}</p>
           </div>
 
           {!editing && (
@@ -356,14 +368,14 @@ function Profile() {
               onClick={() => setEditing(true)}
             >
               <i className="fa-solid fa-pen"></i>
-              Edit Profile
+              {t("profile.editProfile")}
             </button>
           )}
         </div>
 
         <div className="profile-form-grid">
           <div className="profile-field">
-            <label>Full Name</label>
+            <label>{t("profile.fullName")}</label>
             <input
               type="text"
               name="full_name"
@@ -371,22 +383,22 @@ function Profile() {
               onChange={handleProfileChange}
               disabled={!editing}
               maxLength={100}
-              placeholder="Enter your full name"
+              placeholder={t("profile.enterFullName")}
             />
           </div>
 
           <div className="profile-field">
-            <label>Email Address</label>
+            <label>{t("profile.emailAddress")}</label>
             <input
               type="email"
               value={profile.email}
               disabled
             />
-            <small>Email cannot be changed here.</small>
+            <small>{t("profile.emailCannotChange")}</small>
           </div>
 
           <div className="profile-field">
-            <label>Phone Number</label>
+            <label>{t("profile.phoneNumber")}</label>
             <input
               type="tel"
               name="phone"
@@ -395,12 +407,12 @@ function Profile() {
               disabled={!editing}
               maxLength={10}
               inputMode="numeric"
-              placeholder="Enter phone number"
+              placeholder={t("profile.enterPhone")}
             />
           </div>
 
           <div className="profile-field">
-            <label>Address</label>
+            <label>{t("profile.address")}</label>
             <input
               type="text"
               name="address"
@@ -408,7 +420,7 @@ function Profile() {
               onChange={handleProfileChange}
               disabled={!editing}
               maxLength={300}
-              placeholder="Enter your address"
+              placeholder={t("profile.enterAddress")}
             />
           </div>
         </div>
@@ -420,7 +432,7 @@ function Profile() {
               onClick={handleCancelProfileEdit}
               disabled={saving}
             >
-              Cancel
+              {t("profile.cancel")}
             </button>
 
             <button
@@ -428,7 +440,7 @@ function Profile() {
               onClick={handleSaveProfile}
               disabled={saving}
             >
-              {saving ? "Saving..." : "Save Changes"}
+              {saving ? t("profile.saving") : t("profile.saveChanges")}
             </button>
           </div>
         )}
@@ -502,8 +514,8 @@ function Profile() {
       <section className="profile-section">
         <div className="profile-section-header">
           <div>
-            <h2>Notification Preferences</h2>
-            <p>Choose which updates you want to receive.</p>
+            <h2>{t("profile.notificationPreferences")}</h2>
+            <p>{t("profile.notificationInstructions")}</p>
           </div>
         </div>
 
@@ -527,8 +539,8 @@ function Profile() {
 
           <div className="notification-setting">
             <div>
-              <h3>Email Notifications</h3>
-              <p>Receive important updates through email.</p>
+              <h3>{t("profile.emailNotifications")}</h3>
+              <p>{t("profile.emailUpdates")}</p>
             </div>
 
             <label className="profile-switch">
@@ -544,8 +556,8 @@ function Profile() {
 
           <div className="notification-setting">
             <div>
-              <h3>In-App Notifications</h3>
-              <p>Receive alerts inside CivicConnect.</p>
+              <h3>{t("profile.inAppNotifications")}</h3>
+              <p>{t("profile.inAppAlerts")}</p>
             </div>
 
             <label className="profile-switch">
@@ -564,7 +576,7 @@ function Profile() {
           className="profile-save-btn preference-save"
           onClick={handleSavePreferences}
         >
-          Save Preferences
+          {t("profile.savePreferences")}
         </button>
       </section>
 
@@ -572,21 +584,20 @@ function Profile() {
       <section className="profile-section">
         <div className="profile-section-header">
           <div>
-            <h2>Preferences</h2>
-            <p>Customize your CivicConnect experience.</p>
+            <h2>{t("profile.preferences")}</h2>
+            <p>{t("profile.customizeExperience")}</p>
           </div>
         </div>
 
         <div className="profile-field language-field">
-          <label>Preferred Language</label>
+          <label>{t("profile.preferredLanguage")}</label>
 
           <select
             value={language}
-            onChange={(e) => setLanguage(e.target.value)}
+            onChange={handleLanguageChange}
           >
-            <option value="English">English</option>
-            <option value="Kannada">Kannada</option>
-            <option value="Hindi">Hindi</option>
+            <option value="English">{t("profile.english")}</option>
+            <option value="Kannada">{t("profile.kannadaOption")}</option>
           </select>
         </div>
       </section>

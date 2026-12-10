@@ -262,7 +262,7 @@ function ProfileSection({ profile, onSave }) {
       <SectionHead
         id="st-profile-title"
         title="Administrator Profile"
-        subtitle="How you appear in the CivicConnect admin area."
+        subtitle="How you appear in the CitySathi admin area."
       />
       <p className="st-hint">Your name is used as your Administrator profile name. Contact details do not change your sign-in credentials.</p>
 

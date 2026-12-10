@@ -1,26 +1,29 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useComplaintDraft } from "../components/complaintDraftContext";
+import { translateKnownMessage } from "../i18n";
 import "./ReviewComplaint.css";
 
 const API_URL = (
   import.meta.env.VITE_API_URL || "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
-const CATEGORY_LABELS = {
-  pothole: "Pothole",
-  garbage: "Garbage",
-  water_issue: "Water Issue",
-  water_leakage: "Water Issue",
-  streetlight: "Broken / Damaged Streetlight",
-  streetlight_fault: "Broken / Damaged Streetlight",
+const CATEGORY_TRANSLATION_KEYS = {
+  pothole: "review.categories.pothole",
+  garbage: "review.categories.garbage",
+  water_issue: "review.categories.waterIssue",
+  water_leakage: "review.categories.waterIssue",
+  streetlight: "review.categories.streetlight",
+  streetlight_fault: "review.categories.streetlight",
 };
-const SUPPORTED_CATEGORIES = new Set(Object.keys(CATEGORY_LABELS));
+const SUPPORTED_CATEGORIES = new Set(Object.keys(CATEGORY_TRANSLATION_KEYS));
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 function ReviewComplaint() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
 
   const { draft, clearDraft } = useComplaintDraft();
 
@@ -36,6 +39,8 @@ function ReviewComplaint() {
 
   const [submitting, setSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [submitted, setSubmitted] = useState(false);
+  const submissionInProgress = useRef(false);
 
   const category =
     typeof aiDetection?.category === "string"
@@ -62,8 +67,11 @@ function ReviewComplaint() {
     confidence >= 0 &&
     confidence <= 1;
 
-  const displayCategory =
-    CATEGORY_LABELS[category.toLowerCase()] || category;
+  const displayCategoryKey =
+    CATEGORY_TRANSLATION_KEYS[category.toLowerCase()];
+  const displayCategory = displayCategoryKey
+    ? t(displayCategoryKey)
+    : category;
 
   // Extract coordinates from the selected location.
   const latitude =
@@ -80,6 +88,8 @@ function ReviewComplaint() {
   // Submit the complaint to the backend.
   async function handleConfirmComplaint() {
     setErrorMessage("");
+
+    if (submissionInProgress.current || submitted) return;
 
     if (!photo) {
       setErrorMessage("Please upload a complaint photo.");
@@ -108,8 +118,6 @@ function ReviewComplaint() {
       return;
     }
 
-    if (submitting) return;
-
     const token =
       localStorage.getItem("access_token") ||
       localStorage.getItem("token");
@@ -119,6 +127,7 @@ function ReviewComplaint() {
       return;
     }
 
+    submissionInProgress.current = true;
     setSubmitting(true);
 
     try {
@@ -170,20 +179,13 @@ function ReviewComplaint() {
         );
       }
 
-      // Clear the complaint draft after successful submission.
-      if (typeof clearDraft === "function") {
-        clearDraft();
-      }
-
-      // Navigate to the citizen's submitted complaints.
-      navigate("/my-reports", {
-        replace: true,
-        state: {
-          successMessage:
-            result?.message || "Your complaint was submitted successfully.",
-          complaint: result,
-        },
-      });
+      setSubmitted(true);
+      window.setTimeout(() => {
+        if (typeof clearDraft === "function") {
+          clearDraft();
+        }
+        navigate("/dashboard", { replace: true });
+      }, 2000);
     } catch (error) {
       console.error("Complaint submission error:", error);
 
@@ -193,6 +195,7 @@ function ReviewComplaint() {
           : "Something went wrong while submitting your complaint."
       );
     } finally {
+      submissionInProgress.current = false;
       setSubmitting(false);
     }
   }
@@ -202,11 +205,10 @@ function ReviewComplaint() {
     return (
       <div className="review-page">
         <div className="review-card">
-          <h2>Complaint Details Unavailable</h2>
+          <h2>{t("review.detailsUnavailable")}</h2>
 
           <p>
-            Please upload a complaint photo and complete AI detection
-            before reviewing your complaint.
+            {t("review.uploadAndDetect")}
           </p>
 
           <button
@@ -214,7 +216,7 @@ function ReviewComplaint() {
             className="edit-btn"
             onClick={() => navigate("/complaint")}
           >
-            Go Back to Complaint
+            {t("review.goBackToComplaint")}
           </button>
         </div>
       </div>
@@ -233,133 +235,144 @@ function ReviewComplaint() {
             onClick={handleEdit}
             disabled={submitting}
           >
-            ← Back
+            ← {t("review.back")}
           </button>
 
-          <h1>Review Your Complaint</h1>
+          <h1>{t("review.title")}</h1>
 
           <p>
-            Please verify the complaint details before submitting.
+            {t("review.verifyDetails")}
           </p>
         </div>
 
-        {/* Uploaded Photo */}
-        <section className="review-section">
-          <h2>Uploaded Photo</h2>
+        <div className="review-content-grid">
+          <section className="review-photo-panel">
+            <h2>{t("review.uploadedPhoto")}</h2>
+            {photoPreview && (
+              <div className="review-photo">
+                <img
+                  src={photoPreview}
+                  alt={t("review.uploadedIssueAlt")}
+                />
+              </div>
+            )}
+          </section>
 
-          {photoPreview && (
-            <div className="review-photo">
-              <img
-                src={photoPreview}
-                alt="Uploaded civic issue"
-              />
+          <div className="review-details">
+            <p className="review-file-name">
+              <strong>{t("review.fileName")}</strong> {photo.name}
+            </p>
+
+            {/* AI Detection Details */}
+            <section className="review-section">
+              <h2>{t("review.aiResults")}</h2>
+
+              <div className="review-detail">
+                <p>
+                  <strong>{t("review.detectedIssue")}</strong> {detectedIssue}
+                </p>
+
+                <p>
+                  <strong>{t("review.complaintCategory")}</strong> {displayCategory}
+                </p>
+
+                <p>
+                  <strong>{t("review.aiConfidence")}</strong>{" "}
+                  {(confidence * 100).toFixed(2)}%
+                </p>
+              </div>
+
+              <p className="review-info">
+                {t("review.aiIdentifiedCategory")}
+              </p>
+            </section>
+
+            {/* Location Details */}
+            <section className="review-section">
+              <h2>{t("review.location")}</h2>
+
+              <p>
+                <strong>{t("review.address")}</strong>{" "}
+                {location || t("review.notProvided")}
+              </p>
+
+              {latitude !== null && latitude !== undefined && (
+                <p>
+                  <strong>{t("review.latitude")}</strong> {latitude}
+                </p>
+              )}
+
+              {longitude !== null && longitude !== undefined && (
+                <p>
+                  <strong>{t("review.longitude")}</strong> {longitude}
+                </p>
+              )}
+
+              {selectedLocation?.source && (
+                <p>
+                  <strong>{t("review.locationSource")}</strong>{" "}
+                  {["gps", "map", "search"].includes(selectedLocation.source)
+                    ? t(`review.sources.${selectedLocation.source}`)
+                    : selectedLocation.source}
+                </p>
+              )}
+
+              {selectedLocation?.accuracy !== undefined && (
+                <p>
+                  <strong>{t("review.locationAccuracy")}</strong>{" "}
+                  {selectedLocation.accuracy} {t("review.metres")}
+                </p>
+              )}
+            </section>
+
+            {/* Description */}
+            <section className="review-section">
+              <h2>{t("review.description")}</h2>
+
+              <p>
+                {description?.trim()
+                  ? description
+                  : t("review.noDescription")}
+              </p>
+            </section>
+
+            {/* Submission Error */}
+            {errorMessage && (
+              <div className="review-error" role="alert">
+                {translateKnownMessage(errorMessage, t)}
+              </div>
+            )}
+
+            {/* Action Buttons */}
+            <div className="review-actions">
+              <button
+                type="button"
+                className="edit-btn"
+                onClick={handleEdit}
+                disabled={submitting || submitted}
+              >
+                {t("review.editComplaint")}
+              </button>
+
+              <button
+                type="button"
+                className="confirm-btn"
+                onClick={handleConfirmComplaint}
+                disabled={submitting || submitted}
+              >
+                {submitting
+                  ? t("review.submitting")
+                  : t("review.confirmSubmit")}
+              </button>
             </div>
-          )}
 
-          <p>
-            <strong>File Name:</strong> {photo.name}
-          </p>
-        </section>
-
-        {/* AI Detection Details */}
-        <section className="review-section">
-          <h2>AI Detection Results</h2>
-
-          <div className="review-detail">
-            <p>
-              <strong>Detected Issue:</strong> {detectedIssue}
-            </p>
-
-            <p>
-              <strong>Complaint Category:</strong> {displayCategory}
-            </p>
-
-            <p>
-              <strong>AI Confidence:</strong>{" "}
-              {(confidence * 100).toFixed(2)}%
-            </p>
+            {submitted && (
+              <div className="review-success" role="status" aria-live="polite">
+                <span aria-hidden="true">✓</span>
+                {t("review.submitted")}
+              </div>
+            )}
           </div>
-
-          <p className="review-info">
-            The issue category was identified automatically using
-            the AI model. Please verify the detected result.
-          </p>
-        </section>
-
-        {/* Location Details */}
-        <section className="review-section">
-          <h2>Complaint Location</h2>
-
-          <p>
-            <strong>Address:</strong> {location || "Not provided"}
-          </p>
-
-          {latitude !== null && latitude !== undefined && (
-            <p>
-              <strong>Latitude:</strong> {latitude}
-            </p>
-          )}
-
-          {longitude !== null && longitude !== undefined && (
-            <p>
-              <strong>Longitude:</strong> {longitude}
-            </p>
-          )}
-
-          {selectedLocation?.source && (
-            <p>
-              <strong>Location Source:</strong>{" "}
-              {selectedLocation.source}
-            </p>
-          )}
-
-          {selectedLocation?.accuracy !== undefined && (
-            <p>
-              <strong>Location Accuracy:</strong>{" "}
-              {selectedLocation.accuracy} metres
-            </p>
-          )}
-        </section>
-
-        {/* Description */}
-        <section className="review-section">
-          <h2>Problem Description</h2>
-
-          <p>
-            {description?.trim()
-              ? description
-              : "No additional description provided."}
-          </p>
-        </section>
-
-        {/* Submission Error */}
-        {errorMessage && (
-          <div className="review-error" role="alert">
-            {errorMessage}
-          </div>
-        )}
-
-        {/* Action Buttons */}
-        <div className="review-actions">
-          <button
-            type="button"
-            className="edit-btn"
-            onClick={handleEdit}
-            disabled={submitting}
-          >
-            Edit Complaint
-          </button>
-
-          <button
-            type="button"
-            className="confirm-btn"
-            onClick={handleConfirmComplaint}
-            disabled={submitting}
-          >
-            {submitting
-              ? "Submitting Complaint..."
-              : "Confirm & Submit Complaint"}
-          </button>
         </div>
 
       </div>

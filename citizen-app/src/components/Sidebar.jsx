@@ -1,6 +1,7 @@
 
 import { useState, useEffect } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import civicconnectLogo from "../assets/civicconnect-logo.jpeg";
 import "../pages/Dashboard.css";
 
@@ -13,7 +14,7 @@ function getStoredCitizenName() {
       (value) => typeof value === "string" && value.trim()
     );
 
-    return name?.trim() || "Citizen";
+    return name?.trim() || "";
   } catch {
     return "Citizen";
   }
@@ -22,17 +23,18 @@ function getStoredCitizenName() {
 function Sidebar() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { t } = useTranslation();
 
   const [menuOpen, setMenuOpen] = useState(false);
   const [citizenName, setCitizenName] = useState(getStoredCitizenName);
 
   const navItems = [
-    { label: "Dashboard", icon: "⌂", path: "/dashboard" },
-    { label: "Report New Issue", icon: "＋", path: "/complaint" },
-    { label: "My Reports", icon: "▤", path: "/my-reports" },
-    { label: "Emergency", icon: "🚨", path: "/emergency" },
-    { label: "Notifications", icon: "♧", path: "/notifications" },
-    { label: "Profile & Settings", icon: "⚙", path: "/profile" },
+    { labelKey: "common.dashboard", icon: "⌂", path: "/dashboard" },
+    { labelKey: "common.reportNewIssue", icon: "＋", path: "/complaint" },
+    { labelKey: "common.myReports", icon: "▤", path: "/my-reports" },
+    { labelKey: "common.emergency", icon: "🚨", path: "/emergency" },
+    { labelKey: "common.notifications", icon: "♧", path: "/notifications" },
+    { labelKey: "common.profileSettings", icon: "⚙", path: "/profile" },
   ];
 
   useEffect(() => {
@@ -66,7 +68,7 @@ function Sidebar() {
     localStorage.removeItem("access_token");
     localStorage.removeItem("token");
     localStorage.removeItem("user");
-    setCitizenName("Citizen");
+    setCitizenName("");
     window.dispatchEvent(new Event(USER_UPDATED_EVENT));
     setMenuOpen(false);
     navigate("/login");
@@ -78,7 +80,7 @@ function Sidebar() {
       <button
         className="mobile-menu-toggle"
         onClick={() => setMenuOpen(!menuOpen)}
-        aria-label={menuOpen ? "Close menu" : "Open menu"}
+        aria-label={menuOpen ? t("sidebar.closeMenu") : t("sidebar.openMenu")}
         aria-expanded={menuOpen}
       >
         {menuOpen ? "✕" : "☰"}
@@ -89,7 +91,7 @@ function Sidebar() {
         <button
           className="mobile-sidebar-overlay"
           onClick={() => setMenuOpen(false)}
-          aria-label="Close menu"
+          aria-label={t("sidebar.closeMenu")}
         />
       )}
 
@@ -97,13 +99,13 @@ function Sidebar() {
         <div className="brand">
           <img
             src={civicconnectLogo}
-            alt="CivicConnect logo"
+            alt="CitySathi logo"
             className="brand-logo"
           />
         </div>
 
         <nav className="sidebar-nav">
-          <p className="nav-heading">MAIN MENU</p>
+          <p className="nav-heading">{t("common.mainMenu")}</p>
 
           {navItems.map((item) => (
             <button
@@ -114,7 +116,7 @@ function Sidebar() {
               onClick={() => navigate(item.path)}
             >
               <span>{item.icon}</span>
-              {item.label}
+              {t(item.labelKey)}
             </button>
           ))}
         </nav>
@@ -124,7 +126,7 @@ function Sidebar() {
             className="nav-link logout-link"
             onClick={handleLogout}
           >
-            <span>↪</span> Logout
+            <span>↪</span> {t("common.logout")}
           </button>
 
           <div className="sidebar-footer">
@@ -132,8 +134,8 @@ function Sidebar() {
               {citizenName.charAt(0).toUpperCase() || "C"}
             </div>
             <div className="profile-info">
-              <strong>{citizenName}</strong>
-              <span>Community Member</span>
+              <strong>{citizenName || t("common.citizen")}</strong>
+              <span>{t("common.communityMember")}</span>
             </div>
           </div>
         </div>

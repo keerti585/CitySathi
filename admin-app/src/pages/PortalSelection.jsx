@@ -37,10 +37,10 @@ function PortalSelection() {
       <span className="portal-selection-bg-leaf" aria-hidden="true" />
 
       <header className="portal-selection-header">
-        <a href="/" className="portal-selection-brand" aria-label="CivicConnect home">
+        <a href="/" className="portal-selection-brand" aria-label="CitySathi home">
           <img
             src="/images/civicconnect-logo.png"
-            alt="CivicConnect"
+            alt="CitySathi"
             className="portal-selection-logo"
           />
         </a>
@@ -87,7 +87,7 @@ function PortalSelection() {
       </main>
 
       <footer className="portal-selection-footer">
-        <span className="portal-selection-footer-name">CivicConnect</span>
+        <span className="portal-selection-footer-name">CitySathi</span>
         <span className="portal-selection-footer-divider" aria-hidden="true">
           •
         </span>

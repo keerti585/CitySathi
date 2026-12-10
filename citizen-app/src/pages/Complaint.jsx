@@ -1,7 +1,9 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
+import { translateKnownMessage } from "../i18n";
 import "./Complaint.css";
 
 const API_URL = (
@@ -25,6 +27,7 @@ function isValidAIDetection(result) {
 
 function Complaint() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
 
   const {
@@ -124,7 +127,7 @@ function Complaint() {
       setDetectionError(
         error instanceof Error
           ? error.message
-          : "Unable to connect to the AI detection service."
+          : t("complaint.aiServiceUnavailable")
       );
     } finally {
       if (analysisControllerRef.current === controller) {
@@ -140,13 +143,13 @@ function Complaint() {
     if (!selectedPhoto) return;
 
     if (!ALLOWED_IMAGE_TYPES.includes(selectedPhoto.type)) {
-      alert("Please select a JPG, PNG or WEBP image.");
+      alert(t("complaint.selectImage"));
       event.target.value = "";
       return;
     }
 
     if (selectedPhoto.size > MAX_IMAGE_SIZE) {
-      alert("Please select an image smaller than 5 MB.");
+      alert(t("complaint.imageUnder5Mb"));
       event.target.value = "";
       return;
     }
@@ -214,14 +217,13 @@ function Complaint() {
             className="back-btn"
             onClick={() => navigate("/dashboard")}
           >
-            ← Back to Dashboard
+            ← {t("complaint.backToDashboard")}
           </button>
 
-          <h1>Report a Civic Issue</h1>
+          <h1>{t("complaint.title")}</h1>
 
           <p className="form-subtitle">
-            Upload a photo of the issue. Our AI system will automatically
-            identify the civic problem.
+            {t("complaint.subtitle")}
           </p>
         </div>
 
@@ -230,13 +232,12 @@ function Complaint() {
           {/* Location selection */}
           <section className="form-section">
             <div className="section-heading">
-              <h2>Select Issue Location</h2>
-              <span className="required-label">Required</span>
+              <h2>{t("complaint.selectLocation")}</h2>
+              <span className="required-label">{t("complaint.required")}</span>
             </div>
 
             <p className="section-description">
-              Use GPS, search for an address or select the exact location
-              on the map.
+              {t("complaint.locationInstructions")}
             </p>
 
             <div className="location-picker-container">
@@ -247,21 +248,20 @@ function Complaint() {
             </div>
 
             <div className="address-field">
-              <label htmlFor="locationDetails">Location Details</label>
+              <label htmlFor="locationDetails">{t("complaint.locationDetails")}</label>
 
               <input
                 id="locationDetails"
                 type="text"
                 value={location || ""}
                 onChange={handleManualLocationChange}
-                placeholder="Enter street, area or landmark"
+                placeholder={t("complaint.enterLocation")}
                 autoComplete="street-address"
                 required
               />
 
               <p className="location-input-hint">
-                Verify the selected address. Edit it if it does not match
-                the actual issue location.
+                {t("complaint.verifyAddress")}
               </p>
             </div>
           </section>
@@ -269,20 +269,19 @@ function Complaint() {
           {/* Photo upload */}
           <section className="form-section">
             <div className="section-heading">
-              <h2>Upload Issue Photo</h2>
-              <span className="required-label">Required</span>
+              <h2>{t("complaint.uploadPhoto")}</h2>
+              <span className="required-label">{t("complaint.required")}</span>
             </div>
 
             <p className="section-description">
-              Upload an existing image or capture a new photo of the
-              civic issue.
+              {t("complaint.uploadInstructions")}
             </p>
 
             <div className="photo-upload-box">
-              <h3 className="photo-box-title">Add Issue Photo</h3>
+              <h3 className="photo-box-title">{t("complaint.addPhoto")}</h3>
 
               <p className="photo-box-subtitle">
-                Our AI model will automatically detect the issue.
+                {t("complaint.aiDetectDescription")}
               </p>
 
               <div className="photo-options">
@@ -291,10 +290,10 @@ function Complaint() {
                   <div className="photo-icon">📁</div>
 
                   <span className="photo-option-title">
-                    Upload Image
+                    {t("complaint.uploadImage")}
                   </span>
 
-                  <small>Choose from your device</small>
+                  <small>{t("complaint.chooseDevice")}</small>
                 </label>
 
                 <input
@@ -310,10 +309,10 @@ function Complaint() {
                   <div className="photo-icon">📷</div>
 
                   <span className="photo-option-title">
-                    Capture Photo
+                    {t("complaint.capturePhoto")}
                   </span>
 
-                  <small>Take a new picture</small>
+                  <small>{t("complaint.takePicture")}</small>
                 </label>
 
                 <input
@@ -332,23 +331,23 @@ function Complaint() {
                   {photoPreview && (
                     <img
                       src={photoPreview}
-                      alt="Selected complaint"
+                      alt={t("complaint.selectedComplaintPhoto")}
                     />
                   )}
 
-                  <p>Selected: {photo.name}</p>
+                  <p>{t("complaint.selectedPhoto", { name: photo.name })}</p>
 
                   <button
                     type="button"
                     className="remove-photo-btn"
                     onClick={handleRemovePhoto}
                   >
-                    Remove Photo
+                    {t("complaint.removePhoto")}
                   </button>
                 </div>
               ) : (
                 <p className="photo-hint">
-                  JPG, PNG or WEBP (maximum 5 MB)
+                  {t("complaint.imageTypes")}
                 </p>
               )}
 
@@ -356,7 +355,7 @@ function Complaint() {
               {detecting && (
                 <div className="ai-detection-status" role="status">
                   <p>
-                    AI is analysing your image. Please wait...
+                    {t("complaint.aiAnalyzing")}
                   </p>
                 </div>
               )}
@@ -364,26 +363,25 @@ function Complaint() {
               {/* AI detection result */}
               {detection && (
                 <div className="ai-detection-result">
-                  <h3>AI Detection Successful</h3>
+                  <h3>{t("complaint.aiDetectionSuccess")}</h3>
 
                   <p>
-                    <strong>Detected Issue:</strong>{" "}
+                    <strong>{t("complaint.detectedIssue")}</strong>{" "}
                     {detection.detected_issue}
                   </p>
 
                   <p>
-                    <strong>Complaint Category:</strong>{" "}
+                    <strong>{t("complaint.complaintCategory")}</strong>{" "}
                     {detection.category}
                   </p>
 
                   <p>
-                    <strong>Confidence:</strong>{" "}
+                    <strong>{t("complaint.confidence")}</strong>{" "}
                     {(Number(detection.confidence) * 100).toFixed(2)}%
                   </p>
 
                   <p>
-                    Please verify the detected issue before submitting
-                    your complaint.
+                    {t("complaint.verifyDetection")}
                   </p>
                 </div>
               )}
@@ -391,10 +389,10 @@ function Complaint() {
               {/* AI detection error */}
               {detectionError && (
                 <div className="ai-detection-error" role="alert">
-                  <p>{detectionError}</p>
+                  <p>{translateKnownMessage(detectionError, t)}</p>
 
                   <p>
-                    Please try another image of the civic issue.
+                    {t("complaint.aiDetectionTryAnother")}
                   </p>
                 </div>
               )}
@@ -404,9 +402,9 @@ function Complaint() {
           {/* Problem description */}
           <section className="form-section">
             <div className="section-heading">
-              <h2>Describe the Problem</h2>
+              <h2>{t("complaint.describeProblem")}</h2>
 
-              <span className="optional-label">(Optional)</span>
+              <span className="optional-label">{t("complaint.optional")}</span>
             </div>
 
             <textarea
@@ -417,7 +415,7 @@ function Complaint() {
                   description: event.target.value,
                 })
               }
-              placeholder="Describe the issue in detail..."
+              placeholder={t("complaint.descriptionPlaceholder")}
               rows="5"
             />
           </section>
@@ -429,12 +427,12 @@ function Complaint() {
             disabled={detecting}
             onClick={handleContinue}
           >
-            {detecting ? "Analysing Image..." : "Continue to Review"}
+            {detecting ? t("complaint.analyzingImage") : t("complaint.continueReview")}
           </button>
 
           {error && (
             <p className="complaint-feedback" role="alert">
-              {error}
+              {translateKnownMessage(error, t)}
             </p>
           )}
         </div>

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
 
 import {
   Bell,
@@ -15,6 +16,7 @@ import {
 } from "lucide-react";
 
 import "./Notifications.css";
+import { translateKnownMessage } from "../i18n";
 
 const API_URL = "http://127.0.0.1:8000";
 
@@ -44,17 +46,18 @@ async function requestNotifications(path, token, options = {}) {
   return result;
 }
 
-function formatTime(value) {
-  if (!value) return "Date unavailable";
-
+function formatTime(value, locale, t) {
+  if (!value) return t("notifications.dateUnavailable");
   const date = new Date(value);
   return Number.isNaN(date.getTime())
-    ? "Date unavailable"
-    : date.toLocaleString();
+    ? t("notifications.dateUnavailable")
+    : date.toLocaleString(locale);
 }
 
 function Notifications() {
   const navigate = useNavigate();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language === "kn" ? "kn-IN" : "en-IN";
   const [notifications, setNotifications] = useState([]);
   const [activeFilter, setActiveFilter] = useState("All");
   const [loading, setLoading] = useState(true);
@@ -228,8 +231,8 @@ function Notifications() {
     <main className="notifications-page">
       <div className="notification-header">
         <div>
-          <h1>Notifications</h1>
-          <p>Stay updated on your complaints and their progress.</p>
+          <h1>{t("notifications.title")}</h1>
+          <p>{t("notifications.subtitle")}</p>
         </div>
 
         <button
@@ -238,21 +241,21 @@ function Notifications() {
           disabled={unreadCount === 0 || pendingAction !== ""}
         >
           <Check size={17} />
-          Mark all as read
+          {t("notifications.markAllRead")}
         </button>
       </div>
 
       <div className="notification-stats">
         <div className="stat-card">
-          <span>Total Notifications</span>
+          <span>{t("notifications.total")}</span>
           <h2>{notifications.length}</h2>
         </div>
         <div className="stat-card">
-          <span>Unread Notifications</span>
+          <span>{t("notifications.unread")}</span>
           <h2>{unreadCount}</h2>
         </div>
         <div className="stat-card">
-          <span>Read Notifications</span>
+          <span>{t("notifications.read")}</span>
           <h2>{notifications.length - unreadCount}</h2>
         </div>
       </div>
@@ -264,7 +267,7 @@ function Notifications() {
             className={activeFilter === filter ? "filter-btn active" : "filter-btn"}
             onClick={() => setActiveFilter(filter)}
           >
-            {filter}
+            {t(`notifications.${filter === "Unread" ? "filterUnread" : filter.toLowerCase()}`)}
             {filter === "Unread" && (
               <span className="filter-count">{unreadCount}</span>
             )}
@@ -274,32 +277,32 @@ function Notifications() {
 
       {actionError && (
         <p className="notification-error" role="alert">
-          {actionError}
+          {translateKnownMessage(actionError, t)}
         </p>
       )}
 
       <div className="notification-list">
         {loading ? (
           <div className="notification-message" role="status">
-            Loading your notifications...
+            {t("notifications.loading")}
           </div>
         ) : error ? (
           <div className="notification-message notification-error" role="alert">
-            <p>{error}</p>
+            <p>{translateKnownMessage(error, t)}</p>
             <button onClick={() => setReloadKey((key) => key + 1)}>
-              Try Again
+              {t("notifications.tryAgain")}
             </button>
           </div>
         ) : filteredNotifications.length === 0 ? (
           <div className="empty-notifications">
             <Inbox size={48} />
-            <h3>No notifications found</h3>
+            <h3>{t("notifications.none")}</h3>
             <p>
               {activeFilter === "Unread"
-                ? "You have no unread notifications."
+                ? t("notifications.noUnread")
                 : activeFilter === "Read"
-                  ? "You have no read notifications."
-                  : "You're all caught up! No notifications yet."}
+                  ? t("notifications.noRead")
+                  : t("notifications.caughtUp")}
             </p>
           </div>
         ) : (
@@ -308,7 +311,7 @@ function Notifications() {
               pendingAction === "all" ||
               pendingAction === notification.notification_id;
             const complaintCode =
-              notification.complaint_code || "Complaint ID unavailable";
+              notification.complaint_code || t("notifications.complaintIdUnavailable");
 
             return (
               <div
@@ -325,17 +328,17 @@ function Notifications() {
                   <div className="notification-title-row">
                     <h3>{notification.title}</h3>
                     {!notification.is_read && (
-                      <span className="unread-label">New</span>
+                      <span className="unread-label">{t("notifications.new")}</span>
                     )}
                   </div>
 
                   <p>{notification.message}</p>
 
                   <div className="notification-meta">
-                    <span>Complaint ID: {complaintCode}</span>
+                    <span>{t("notifications.complaintId")}: {complaintCode}</span>
                     <span className="notification-time">
                       <Clock size={13} />
-                      {formatTime(notification.created_at)}
+                      {formatTime(notification.created_at, locale, t)}
                     </span>
                   </div>
 
@@ -346,7 +349,7 @@ function Notifications() {
                         onClick={() => viewComplaint(notification)}
                         disabled={isBusy}
                       >
-                        View Complaint
+                        {t("notifications.viewComplaint")}
                         <ArrowRight size={15} />
                       </button>
                     )}
@@ -359,7 +362,7 @@ function Notifications() {
                         }
                         disabled={isBusy}
                       >
-                        Mark as read
+                        {t("notifications.markRead")}
                       </button>
                     )}
 
@@ -368,8 +371,8 @@ function Notifications() {
                       onClick={() =>
                         deleteNotification(notification.notification_id)
                       }
-                      title="Delete notification"
-                      aria-label="Delete notification"
+                      title={t("notifications.delete")}
+                      aria-label={t("notifications.delete")}
                       disabled={isBusy}
                     >
                       <Trash2 size={16} />

@@ -562,7 +562,7 @@ function ComplaintDetails({
 
                 <p>
                   Information detected and classified
-                  by CivicConnect AI.
+                  by CitySathi AI.
                 </p>
               </div>
 

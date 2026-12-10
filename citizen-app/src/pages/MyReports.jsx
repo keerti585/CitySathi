@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
+import { useTranslation } from "react-i18next";
+import { translateKnownMessage } from "../i18n";
 import "./MyReports.css";
 
 const API_URL = (
@@ -7,18 +9,18 @@ const API_URL = (
   "http://127.0.0.1:8000"
 ).replace(/\/+$/, "");
 
-function getDisplayComplaintCode(complaint) {
+function getDisplayComplaintCode(complaint, t) {
   const complaintId = complaint?.complaint_id ?? complaint?.id ?? "";
 
   return (
     complaint?.complaint_code ||
-    (complaintId ? `Legacy: ${complaintId}` : "—")
+    (complaintId ? `${t("reports.legacy")}: ${complaintId}` : "—")
   );
 }
 
-function getAssignmentStatus(complaint) {
+function getAssignmentStatus(complaint, t) {
   if (complaint?.assigned_officer_name) {
-    return "Assigned to an officer";
+    return t("reports.assignmentStatus.assigned");
   }
 
   const status = String(complaint?.status || "")
@@ -26,11 +28,11 @@ function getAssignmentStatus(complaint) {
     .toLowerCase();
 
   if (status === "resolved") {
-    return "Assignment completed";
+    return t("reports.assignmentStatus.completed");
   }
 
   if (status === "rejected") {
-    return "Complaint rejected";
+    return t("reports.assignmentStatus.rejected");
   }
 
   if (complaint?.assignment_reason) {
@@ -38,15 +40,17 @@ function getAssignmentStatus(complaint) {
   }
 
   if (status === "submitted" || status === "pending") {
-    return "Awaiting officer assignment";
+    return t("reports.assignmentStatus.awaiting");
   }
 
-  return "Assignment information unavailable";
+  return t("reports.assignmentStatus.unavailable");
 }
 
 function MyReports() {
   const navigate = useNavigate();
   const location = useLocation();
+  const { t, i18n } = useTranslation();
+  const locale = i18n.language === "kn" ? "kn-IN" : "en-IN";
 
   const notificationNavigation = useRef({
     complaintId: location.state?.complaintId,
@@ -274,10 +278,10 @@ function MyReports() {
     if (complaint?.address) return complaint.address;
 
     if (typeof complaint?.location === "string") {
-      return complaint.location || "Not provided";
+      return complaint.location || t("common.notProvided");
     }
 
-    return complaint?.location?.address ?? "Not provided";
+    return complaint?.location?.address ?? t("common.notProvided");
   }
 
   // Get issue category.
@@ -286,7 +290,7 @@ function MyReports() {
       complaint?.category ??
       complaint?.issue_type ??
       complaint?.issueType ??
-      "General Issue"
+      t("common.generalIssue")
     );
   }
 
@@ -307,7 +311,7 @@ function MyReports() {
 
     return Number.isNaN(date.getTime())
       ? "—"
-      : date.toLocaleDateString("en-IN", {
+      : date.toLocaleDateString(locale, {
           day: "2-digit",
           month: "short",
           year: "numeric",
@@ -371,10 +375,10 @@ function MyReports() {
       {/* Page Header */}
       <header className="citizen-topbar">
         <div className="citizen-page-heading">
-          <h1>My Reports</h1>
+          <h1>{t("reports.title")}</h1>
 
           <p>
-            Track your complaints and stay updated on their progress.
+            {t("reports.subtitle")}
           </p>
         </div>
 
@@ -382,8 +386,8 @@ function MyReports() {
           <div className="citizen-avatar">C</div>
 
           <div>
-            <strong>Citizen Portal</strong>
-            <span>My Account</span>
+            <strong>{t("common.citizenPortal")}</strong>
+            <span>{t("common.myAccount")}</span>
           </div>
         </div>
       </header>
@@ -394,14 +398,13 @@ function MyReports() {
         <section className="citizen-welcome">
           <div>
             <span className="citizen-eyebrow">
-              CITIZEN SERVICES
+              {t("reports.citizenServices")}
             </span>
 
-            <h2>Your voice matters.</h2>
+            <h2>{t("reports.welcome")}</h2>
 
             <p>
-              View your submitted issues and follow their progress
-              in one place.
+              {t("reports.welcomeDescription")}
             </p>
           </div>
 
@@ -409,7 +412,7 @@ function MyReports() {
             className="citizen-primary-btn"
             onClick={() => navigate("/complaint")}
           >
-            + Report an Issue
+            + {t("reports.reportIssue")}
           </button>
         </section>
 
@@ -422,9 +425,9 @@ function MyReports() {
             </div>
 
             <div>
-              <span>Total Complaints</span>
+              <span>{t("reports.totalComplaints")}</span>
               <strong>{complaints.length}</strong>
-              <small>All submitted reports</small>
+              <small>{t("reports.allReports")}</small>
             </div>
           </article>
 
@@ -434,9 +437,9 @@ function MyReports() {
             </div>
 
             <div>
-              <span>Pending</span>
+              <span>{t("reports.pending")}</span>
               <strong>{pendingCount}</strong>
-              <small>Awaiting action</small>
+              <small>{t("reports.awaitingAction")}</small>
             </div>
           </article>
 
@@ -446,9 +449,9 @@ function MyReports() {
             </div>
 
             <div>
-              <span>In Progress</span>
+              <span>{t("reports.inProgress")}</span>
               <strong>{progressCount}</strong>
-              <small>Being addressed</small>
+              <small>{t("reports.beingAddressed")}</small>
             </div>
           </article>
 
@@ -458,9 +461,9 @@ function MyReports() {
             </div>
 
             <div>
-              <span>Resolved</span>
+              <span>{t("reports.resolved")}</span>
               <strong>{resolvedCount}</strong>
-              <small>Successfully completed</small>
+              <small>{t("reports.completed")}</small>
             </div>
           </article>
 
@@ -471,10 +474,10 @@ function MyReports() {
 
           <div className="citizen-panel-heading">
             <div>
-              <h2>Complaint History</h2>
+              <h2>{t("reports.history")}</h2>
 
               <p>
-                Review and track the issues you reported.
+                {t("reports.historyDescription")}
               </p>
             </div>
 
@@ -485,7 +488,7 @@ function MyReports() {
                 setStatus("All");
               }}
             >
-              Clear filters
+              {t("reports.clearFilters")}
             </button>
           </div>
 
@@ -497,26 +500,26 @@ function MyReports() {
 
               <input
                 type="search"
-                placeholder="Search ID, issue or location..."
+                placeholder={t("reports.searchPlaceholder")}
                 value={search}
                 onChange={(event) => setSearch(event.target.value)}
               />
             </label>
 
             <label className="citizen-status-filter">
-              <span>Status</span>
+              <span>{t("reports.status")}</span>
 
               <select
                 value={status}
                 onChange={(event) => setStatus(event.target.value)}
               >
-                <option value="All">All statuses</option>
-                <option value="Pending">Pending</option>
-                <option value="Submitted">Submitted</option>
-                <option value="Assigned">Assigned</option>
-                <option value="In Progress">In Progress</option>
-                <option value="Resolved">Resolved</option>
-                <option value="Rejected">Rejected</option>
+                <option value="All">{t("reports.allStatuses")}</option>
+                <option value="Pending">{t("reports.pending")}</option>
+                <option value="Submitted">{t("reports.submitted")}</option>
+                <option value="Assigned">{t("reports.assigned")}</option>
+                <option value="In Progress">{t("reports.inProgress")}</option>
+                <option value="Resolved">{t("reports.resolved")}</option>
+                <option value="Rejected">{t("reports.rejected")}</option>
               </select>
             </label>
 
@@ -524,24 +527,26 @@ function MyReports() {
 
           {/* Result Count */}
           <div className="citizen-result-count">
-            Showing {filteredComplaints.length} of{" "}
-            {complaints.length} complaints
+            {t("reports.showing", {
+              shown: filteredComplaints.length,
+              total: complaints.length,
+            })}
           </div>
 
           {/* Loading */}
           {loading ? (
             <div className="citizen-message" role="status">
-              Loading your complaints...
+              {t("reports.loading")}
             </div>
 
           ) : error ? (
 
             /* Error */
             <div className="citizen-message citizen-error" role="alert">
-              <p>{error}</p>
+              <p>{translateKnownMessage(error, t)}</p>
 
               <button onClick={retryLoading}>
-                Try Again
+                {t("reports.tryAgain")}
               </button>
             </div>
 
@@ -554,12 +559,12 @@ function MyReports() {
                 ▤
               </div>
 
-              <h3>No complaints found</h3>
+              <h3>{t("reports.noComplaints")}</h3>
 
               <p>
                 {complaints.length === 0
-                  ? "You have not submitted any complaints yet."
-                  : "Try changing your search or status filter."}
+                  ? t("reports.noComplaintsSubmitted")
+                  : t("reports.changeFilters")}
               </p>
 
               {complaints.length === 0 && (
@@ -567,7 +572,7 @@ function MyReports() {
                   className="citizen-primary-btn"
                   onClick={() => navigate("/complaint")}
                 >
-                  Submit Your First Complaint
+                  {t("reports.submitFirst")}
                 </button>
               )}
 
@@ -582,11 +587,11 @@ function MyReports() {
 
                 <thead>
                   <tr>
-                    <th>Complaint</th>
-                    <th>Issue & Location</th>
-                    <th>Date Submitted</th>
-                    <th>Status</th>
-                    <th>Action</th>
+                    <th>{t("reports.complaint")}</th>
+                    <th>{t("reports.issueLocation")}</th>
+                    <th>{t("reports.dateSubmitted")}</th>
+                    <th>{t("reports.status")}</th>
+                    <th>{t("reports.action")}</th>
                   </tr>
                 </thead>
 
@@ -597,7 +602,7 @@ function MyReports() {
 
                       <td>
                         <strong className="citizen-complaint-id">
-                          {getDisplayComplaintCode(complaint)}
+                          {getDisplayComplaintCode(complaint, t)}
                         </strong>
                       </td>
 
@@ -607,7 +612,7 @@ function MyReports() {
                         <span className="citizen-table-subtitle">
                           {getLocation(complaint) ||
                             complaint.description ||
-                            "No additional details"}
+                            t("reports.noAdditionalDetails")}
                         </span>
                       </td>
 
@@ -621,7 +626,7 @@ function MyReports() {
                             complaint
                           ).replace(/\s+/g, "-")}`}
                         >
-                          {complaint.status || "Pending"}
+                          {complaint.status || t("reports.pending")}
                         </span>
                       </td>
 
@@ -638,8 +643,8 @@ function MyReports() {
                         >
                           {getId(selectedComplaint || {}) ===
                           getId(complaint)
-                            ? "Hide Details ↑"
-                            : "View Details →"}
+                            ? t("reports.hideDetails")
+                            : t("reports.viewDetails")}
                         </button>
                       </td>
 
@@ -664,11 +669,11 @@ function MyReports() {
               <div className="citizen-complaint-details-heading">
                 <div>
                   <span className="citizen-eyebrow">
-                    COMPLAINT DETAILS
+                    {t("reports.details")}
                   </span>
 
                   <h3 id="complaint-details-heading">
-                    {getDisplayComplaintCode(selectedComplaint)}
+                    {getDisplayComplaintCode(selectedComplaint, t)}
                   </h3>
                 </div>
 
@@ -677,80 +682,80 @@ function MyReports() {
                     selectedComplaint
                   ).replace(/\s+/g, "-")}`}
                 >
-                  {selectedComplaint.status || "Pending"}
+                  {selectedComplaint.status || t("reports.pending")}
                 </span>
               </div>
 
               <div className="citizen-complaint-details-grid">
                 <div>
-                  <span>Issue category</span>
+                  <span>{t("reports.issueCategory")}</span>
                   <p>{getIssue(selectedComplaint)}</p>
                 </div>
                 <div>
-                  <span>Description</span>
+                  <span>{t("reports.description")}</span>
 
                   <p>
                     {selectedComplaint.description ||
-                      "No description provided."}
+                      t("reports.noDescription")}
                   </p>
                 </div>
 
                 <div>
-                  <span>Location</span>
+                  <span>{t("reports.location")}</span>
                   <p>{getLocation(selectedComplaint)}</p>
                 </div>
 
                 <div>
-                  <span>Date submitted</span>
+                  <span>{t("reports.dateSubmitted")}</span>
                   <p>{formatDate(getDate(selectedComplaint))}</p>
                 </div>
                 <div>
-                  <span>Assignment</span>
-                  <p>{getAssignmentStatus(selectedComplaint)}</p>
+                  <span>{t("reports.assignment")}</span>
+                  <p>{getAssignmentStatus(selectedComplaint, t)}</p>
                 </div>
                 {selectedComplaint.assignment_reason && (
                   <div>
-                    <span>Assignment update</span>
+                    <span>{t("reports.assignmentUpdate")}</span>
                     <p>{selectedComplaint.assignment_reason}</p>
                   </div>
                 )}
                 {selectedComplaint.assigned_officer_name && (
                   <div>
-                    <span>Assigned Officer</span>
+                    <span>{t("reports.assignedOfficer")}</span>
                     <p>{selectedComplaint.assigned_officer_name}</p>
                   </div>
                 )}
               </div>
 
               <div className="citizen-complaint-details-photo">
-                <h4>Complaint photo</h4>
+                <h4>{t("reports.complaintPhoto")}</h4>
 
                 {selectedComplaint.image_id &&
                 loadedImage.complaintId === getId(selectedComplaint) &&
                 loadedImage.url ? (
                   <img
                     src={loadedImage.url}
-                    alt={`Photo for ${getDisplayComplaintCode(
-                      selectedComplaint
-                    )}`}
+                    alt={t("reports.photoFor", {
+                      complaint: getDisplayComplaintCode(selectedComplaint, t),
+                    })}
                   />
                 ) : selectedComplaint.image_url ? (
                   <img
                     src={selectedComplaint.image_url}
-                    alt={`Photo for ${getDisplayComplaintCode(
-                      selectedComplaint
-                    )}`}
+                    alt={t("reports.photoFor", {
+                      complaint: getDisplayComplaintCode(selectedComplaint, t),
+                    })}
                   />
                 ) : loadedImage.complaintId ===
                     getId(selectedComplaint) &&
                   loadedImage.error ? (
                   <p className="citizen-error" role="alert">
-                    {loadedImage.error}
+                    {translateKnownMessage(loadedImage.error, t)}
                   </p>
                 ) : selectedComplaint.image_id ? (
-                  <p>Loading complaint photo...</p>
+                  <p>{t("reports.loadingPhoto")}</p>
                 ) : (
-                  <p>No complaint photo available.</p>
+                  <p>{t("reports.photoUnavailable")}</p>
                 )}
 
               </div>
@@ -761,7 +766,7 @@ function MyReports() {
 
         {/* Footer */}
         <footer className="citizen-footer">
-          CivicConnect · Making communities better, together.
+          {t("reports.footer")}
         </footer>
 
       </div>

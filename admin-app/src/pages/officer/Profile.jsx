@@ -62,7 +62,7 @@ function Profile({
 
     email:
       storedOfficer.email ||
-      "officera@civicconnect.com",
+      "officera@citysathi.com",
 
     phone:
       storedOfficer.phone ||
@@ -95,7 +95,7 @@ function Profile({
 
         <div>
           <h1>Officer Profile</h1>
-          <p>View your CivicConnect officer information.</p>
+          <p>View your CitySathi officer information.</p>
         </div>
       </div>
 
@@ -110,7 +110,7 @@ function Profile({
           <h2>{officer.name}</h2>
 
           <p className="profile-role">
-            CivicConnect Officer
+            CitySathi Officer
           </p>
 
           <span className="profile-status">
@@ -169,7 +169,7 @@ function Profile({
 
         <div className="summary-title">
           <h2>Officer Responsibilities</h2>
-          <p>Your role in the CivicConnect workflow</p>
+          <p>Your role in the CitySathi workflow</p>
         </div>
 
         <div className="responsibility-grid">
@@ -181,7 +181,7 @@ function Profile({
 
             <p>
               Receive complaints automatically assigned by
-              CivicConnect AI based on department and location.
+              CitySathi AI based on department and location.
             </p>
           </div>
 

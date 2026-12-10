@@ -245,7 +245,7 @@ const Sidebar = memo(function Sidebar({
       >
         <img
           src="/images/civicconnect-logo.png"
-          alt="CivicConnect Logo"
+          alt="CitySathi Logo"
           style={{
             width: "160px",
             height: "auto",
@@ -1160,7 +1160,7 @@ function OfficerDashboard() {
             <div>
               <h2>Today's Assigned Complaints</h2>
               <p>
-                Complaints assigned to you by CivicConnect AI
+                Complaints assigned to you by CitySathi AI
               </p>
             </div>
 
