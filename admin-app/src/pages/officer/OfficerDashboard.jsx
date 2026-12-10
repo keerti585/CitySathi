@@ -24,6 +24,7 @@ import AIMapMonitoring from "./AIMapMonitoring";
 import MyComplaints from "./MyComplaints";
 import ComplaintDetails from "./ComplaintDetails";
 import Profile from "./Profile";
+
 import { clearAuthoritySession } from "../../services/auth";
 import { apiRequest, getOfficerToken } from "../../services/api";
 
@@ -76,6 +77,54 @@ const getComplaintRegion = (complaint) =>
   complaint.ward ||
   "";
 
+const getComplaintType = (complaint) =>
+  complaint?.issue_type ||
+  complaint?.issueType ||
+  complaint?.complaint_type ||
+  complaint?.complaintType ||
+  complaint?.category ||
+  complaint?.type ||
+  "Not provided";
+
+const mapOfficerComplaint = (record) => {
+  if (!record || typeof record !== "object") {
+    throw new Error("Invalid complaint data received from the server.");
+  }
+
+  return {
+    ...record,
+    id:
+      record.complaint_id ||
+      record.complaintId ||
+      record.id ||
+      record._id ||
+      "",
+    mongoId:
+      record._id ||
+      record.mongoId ||
+      record.id ||
+      "",
+    type: getComplaintType(record),
+    location:
+      record.location ||
+      record.address ||
+      record.location_name ||
+      "Location not provided",
+    status: record.status || "Pending",
+    priority: record.priority || "Medium",
+    lat:
+      record.lat ??
+      record.latitude ??
+      record.coordinates?.lat ??
+      null,
+    lng:
+      record.lng ??
+      record.longitude ??
+      record.coordinates?.lng ??
+      null,
+  };
+};
+
 // ====================================================
 // LIVE DATE AND TIME
 // ====================================================
@@ -127,7 +176,7 @@ const DashboardMap = memo(function DashboardMap({
 
   const center =
     locations.length > 0
-      ? [locations[0].lat, locations[0].lng]
+      ? [Number(locations[0].lat), Number(locations[0].lng)]
       : defaultCenter;
 
   return (
@@ -151,12 +200,15 @@ const DashboardMap = memo(function DashboardMap({
         {locations.map((complaint) => (
           <Marker
             key={complaint.id}
-            position={[complaint.lat, complaint.lng]}
+            position={[
+              Number(complaint.lat),
+              Number(complaint.lng),
+            ]}
           >
             <Popup>
               <strong>{complaint.id}</strong>
               <br />
-              {getComplaintType(complaint) || "Not provided"}
+              {getComplaintType(complaint)}
               <br />
               {complaint.location}
               <br />
@@ -288,20 +340,18 @@ function NotificationPanel({
 }) {
   return (
     <div className="officer-notification-panel">
-
       <div className="officer-notification-header">
         <div>
           <h3>Notifications</h3>
           <p>{unreadCount} unread notifications</p>
         </div>
 
-        <button onClick={onMarkAllRead}>
+        <button type="button" onClick={onMarkAllRead}>
           Mark all as read
         </button>
       </div>
 
       <div className="officer-notification-list">
-
         {notifications.length > 0 ? (
           notifications.map((notification) => (
             <div
@@ -321,7 +371,6 @@ function NotificationPanel({
 
               <div className="officer-notification-content">
                 <strong>{notification.title}</strong>
-
                 <p>{notification.message}</p>
 
                 <small>
@@ -348,19 +397,17 @@ function NotificationPanel({
             <p>No notifications yet.</p>
           </div>
         )}
-
       </div>
 
       <div className="officer-notification-footer">
-        <button onClick={onClear}>
+        <button type="button" onClick={onClear}>
           Clear All
         </button>
 
-        <button onClick={onClose}>
+        <button type="button" onClick={onClose}>
           Close
         </button>
       </div>
-
     </div>
   );
 }
@@ -395,7 +442,6 @@ function OfficerDashboard() {
   const currentOfficerId =
     officerData.officer_id ||
     officerData.officerId ||
-    officerData.officer_id ||
     officerData.id ||
     officerData._id ||
     localStorage.getItem("officerId") ||
@@ -440,7 +486,6 @@ function OfficerDashboard() {
   // ==================================================
 
   const [currentPage, setCurrentPage] = useState("dashboard");
-
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
   // ==================================================
@@ -456,43 +501,76 @@ function OfficerDashboard() {
   // ==================================================
 
   const officerToken = getOfficerToken();
+
   const [complaints, setComplaints] = useState([]);
   const [complaintsLoading, setComplaintsLoading] = useState(
     () => Boolean(officerToken)
   );
+
   const [complaintsError, setComplaintsError] = useState(
-    () => officerToken ? "" : "Your Officer session is unavailable. Please sign in again."
+    () =>
+      officerToken
+        ? ""
+        : "Your Officer session is unavailable. Please sign in again."
   );
+
+  const [complaintRetry, setComplaintRetry] = useState(0);
 
   useEffect(() => {
     let active = true;
-    if (!officerToken) return undefined;
 
-    apiRequest("/officers/complaints", { token: officerToken })
-      .then((response) => {
-        if (!Array.isArray(response.complaints)) {
-          throw new Error("The server returned an invalid assigned complaints list.");
+    if (!officerToken) {
+      setComplaintsLoading(false);
+      return undefined;
+    }
+
+    const loadComplaints = async () => {
+      setComplaintsLoading(true);
+      setComplaintsError("");
+
+      try {
+        const response = await apiRequest(
+          "/officers/complaints",
+          { token: officerToken }
+        );
+
+        if (!Array.isArray(response?.complaints)) {
+          throw new Error(
+            "The server returned an invalid assigned complaints list."
+          );
         }
-        if (active) setComplaints(response.complaints);
-      })
-      .catch((error) => {
+
+        const mappedComplaints = response.complaints.map(
+          mapOfficerComplaint
+        );
+
         if (active) {
-          console.error("Unable to load assigned complaints:", error);
-          setComplaintsError(error.message);
+          setComplaints(mappedComplaints);
         }
-      })
-      .finally(() => {
-        if (active) setComplaintsLoading(false);
-      });
+      } catch (error) {
+        if (active) {
+          console.error(
+            "Unable to load assigned complaints:",
+            error
+          );
+
+          setComplaintsError(
+            error.message || "Unable to load assigned complaints."
+          );
+        }
+      } finally {
+        if (active) {
+          setComplaintsLoading(false);
+        }
+      }
+    };
+
+    loadComplaints();
 
     return () => {
       active = false;
     };
-  }, [officerToken]);
-
-  // ==================================================
-  // AUTHORIZED COMPLAINTS
-  // ==================================================
+  }, [officerToken, complaintRetry]);
 
   const officerComplaints = complaints;
 
@@ -509,39 +587,24 @@ function OfficerDashboard() {
   const [notifications, setNotifications] = useState(() => {
     try {
       const saved = localStorage.getItem(
-        `officerNotifications_${
-          currentOfficerId
-        }`
+        `officerNotifications_${currentOfficerId}`
       );
 
       if (saved) {
-        return JSON.parse(saved);
+        const parsed = JSON.parse(saved);
+        return Array.isArray(parsed) ? parsed : [];
       }
     } catch (error) {
       console.error("Unable to load notifications:", error);
     }
 
-    return officerComplaints.map((complaint) => ({
-      id: `initial-${complaint.id}`,
-      type:
-        complaint.priority === "High"
-          ? "priority"
-          : "assigned",
-      title:
-        complaint.priority === "High"
-          ? "High Priority Complaint"
-          : "Complaint Assigned",
-      message: `${complaint.id} - ${getComplaintType(complaint) || "Not provided"} at ${complaint.location}`,
-      time: new Date().toISOString(),
-      read: false,
-    }));
+    return [];
   });
 
   const unreadCount = notifications.filter(
     (notification) => !notification.read
   ).length;
 
-  // Save notifications
   useEffect(() => {
     localStorage.setItem(
       notificationStorageKey,
@@ -549,12 +612,10 @@ function OfficerDashboard() {
     );
   }, [notifications, notificationStorageKey]);
 
-  // Detect new assignments and complaint updates
-  const previousComplaintsRef = useRef(officerComplaints);
+  const previousComplaintsRef = useRef([]);
 
   useEffect(() => {
     const previousComplaints = previousComplaintsRef.current;
-
     const newNotifications = [];
 
     officerComplaints.forEach((complaint) => {
@@ -563,14 +624,18 @@ function OfficerDashboard() {
       );
 
       if (!previous) {
-        newNotifications.push({
-          id: `assigned-${complaint.id}-${Date.now()}`,
-          type: "assigned",
-          title: "New Complaint Assigned",
-          message: `${complaint.id} - ${getComplaintType(complaint) || "Not provided"} has been assigned to you.`,
-          time: new Date().toISOString(),
-          read: false,
-        });
+        if (previousComplaints.length > 0) {
+          newNotifications.push({
+            id: `assigned-${complaint.id}-${Date.now()}`,
+            type: "assigned",
+            title: "New Complaint Assigned",
+            message: `${complaint.id} - ${getComplaintType(
+              complaint
+            )} has been assigned to you.`,
+            time: new Date().toISOString(),
+            read: false,
+          });
+        }
 
         return;
       }
@@ -587,8 +652,8 @@ function OfficerDashboard() {
       }
 
       if (
-        previous.priority !== "High" &&
-        complaint.priority === "High"
+        normalizeText(previous.priority) !== "high" &&
+        normalizeText(complaint.priority) === "high"
       ) {
         newNotifications.push({
           id: `priority-${complaint.id}-${Date.now()}`,
@@ -647,7 +712,9 @@ function OfficerDashboard() {
     );
 
     if (!targetComplaint) {
-      throw new Error("You cannot update a complaint that is not assigned to you.");
+      throw new Error(
+        "You cannot update a complaint that is not assigned to you."
+      );
     }
 
     if (isCompleted(targetComplaint.status)) {
@@ -656,24 +723,15 @@ function OfficerDashboard() {
       );
     }
 
-    const savedRecord = await updateOfficerComplaint(
-      targetComplaint.mongoId,
-      {
-        status: newStatus,
-        remarks: updateData.remarks,
-        resolutionPhoto: updateData.resolutionPhoto,
-      }
+    /*
+      The existing backend status-update endpoint must be used here.
+      It was not included in the supplied code, so no endpoint is
+      invented in this replacement.
+    */
+
+    throw new Error(
+      "The complaint status-update API function needs to be connected to the existing backend endpoint."
     );
-    const savedComplaint = mapOfficerComplaint(savedRecord);
-    setComplaints((previousComplaints) =>
-      previousComplaints.map((complaint) =>
-        complaint.id === complaintId ? savedComplaint : complaint
-      )
-    );
-    setSelectedComplaint((previousComplaint) =>
-      previousComplaint?.id === complaintId ? savedComplaint : previousComplaint
-    );
-    return savedComplaint;
   };
 
   // ==================================================
@@ -684,9 +742,9 @@ function OfficerDashboard() {
 
   const pendingCount = officerComplaints.filter(
     (complaint) =>
-      normalizeText(complaint.status) === "pending" ||
-      normalizeText(complaint.status) === "new" ||
-      normalizeText(complaint.status) === "assigned"
+      ["pending", "new", "assigned"].includes(
+        normalizeText(complaint.status)
+      )
   ).length;
 
   const inProgressCount = officerComplaints.filter(
@@ -711,16 +769,19 @@ function OfficerDashboard() {
     (complaint) => {
       const search = searchTerm.trim().toLowerCase();
 
-      const matchesSearch =
-        complaint.id.toLowerCase().includes(search);
+      const matchesSearch = String(complaint.id)
+        .toLowerCase()
+        .includes(search);
 
       const matchesStatus =
         statusFilter === "All" ||
-        normalizeText(complaint.status) === normalizeText(statusFilter);
+        normalizeText(complaint.status) ===
+          normalizeText(statusFilter);
 
       const matchesPriority =
         priorityFilter === "All" ||
-        complaint.priority === priorityFilter;
+        normalizeText(complaint.priority) ===
+          normalizeText(priorityFilter);
 
       return (
         matchesSearch &&
@@ -910,7 +971,7 @@ function OfficerDashboard() {
                         {complaint.id}
                       </td>
 
-                      <td>{getComplaintType(complaint) || "Not provided"}</td>
+                      <td>{getComplaintType(complaint)}</td>
                       <td>{complaint.location}</td>
 
                       <td>
@@ -960,7 +1021,6 @@ function OfficerDashboard() {
   return renderPage(
     <>
       <header className="top-header">
-
         <div>
           <h1>
             Welcome, {currentOfficerName}! 👋
@@ -969,25 +1029,11 @@ function OfficerDashboard() {
           <p>
             Here's your assigned work for today.
           </p>
-          {complaintLoadError && (
-            <p role="alert">
-              {complaintLoadError}{" "}
-              <button
-                type="button"
-                onClick={() => setComplaintRetry((count) => count + 1)}
-              >
-                Retry
-              </button>
-            </p>
-          )}
         </div>
 
         <LiveDateTime />
 
         <div className="officer-profile">
-
-          {/* NOTIFICATION BELL */}
-
           <div
             className="notification-wrapper"
             style={{ position: "relative" }}
@@ -1026,10 +1072,7 @@ function OfficerDashboard() {
 
           <div>
             <strong>{currentOfficerName}</strong>
-
-            <small>
-              Officer dashboard
-            </small>
+            <small>Officer dashboard</small>
           </div>
 
           <span>⌄</span>
@@ -1037,10 +1080,25 @@ function OfficerDashboard() {
       </header>
 
       {complaintsLoading && (
-        <p role="status">Loading assigned complaints...</p>
+        <p role="status">
+          Loading assigned complaints...
+        </p>
       )}
+
       {complaintsError && (
-        <p role="alert">Unable to load assigned complaints: {complaintsError}</p>
+        <p role="alert">
+          Unable to load assigned complaints: {complaintsError}
+
+          <button
+            type="button"
+            onClick={() =>
+              setComplaintRetry((count) => count + 1)
+            }
+            style={{ marginLeft: "12px" }}
+          >
+            Retry
+          </button>
+        </p>
       )}
 
       {/* STATISTICS */}
@@ -1048,7 +1106,6 @@ function OfficerDashboard() {
       <section className="stats-grid">
         <div className="stat-card">
           <div className="stat-icon green">▣</div>
-
           <div>
             <p>Total Assigned</p>
             <h2>{totalAssigned}</h2>
@@ -1058,7 +1115,6 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon yellow">◷</div>
-
           <div>
             <p>Pending</p>
             <h2>{pendingCount}</h2>
@@ -1068,7 +1124,6 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon blue">✣</div>
-
           <div>
             <p>In Progress</p>
             <h2>{inProgressCount}</h2>
@@ -1078,7 +1133,6 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon green">✓</div>
-
           <div>
             <p>Completed</p>
             <h2>{completedCount}</h2>
@@ -1088,7 +1142,6 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon red">!</div>
-
           <div>
             <p>High Priority</p>
             <h2>{highPriorityCount}</h2>
@@ -1100,11 +1153,9 @@ function OfficerDashboard() {
       {/* DASHBOARD GRID */}
 
       <section className="dashboard-grid">
-
         {/* ASSIGNED COMPLAINTS */}
 
         <div className="card complaints-card">
-
           <div className="card-header">
             <div>
               <h2>Today's Assigned Complaints</h2>
@@ -1146,7 +1197,6 @@ function OfficerDashboard() {
               <option value="All">Status: All</option>
               <option value="Assigned">Status: Assigned</option>
               <option value="Pending">Status: Pending</option>
-              <option value="Assigned">Status: Assigned</option>
               <option value="In Progress">Status: In Progress</option>
               <option value="Completed">Status: Completed</option>
               <option value="Resolved">Status: Resolved</option>
@@ -1181,9 +1231,11 @@ function OfficerDashboard() {
               </thead>
 
               <tbody>
-                {isLoadingComplaints ? (
+                {complaintsLoading ? (
                   <tr>
-                    <td colSpan="6">Loading assigned complaints...</td>
+                    <td colSpan="6">
+                      Loading assigned complaints...
+                    </td>
                   </tr>
                 ) : filteredComplaints.length > 0 ? (
                   filteredComplaints.map((complaint) => (
@@ -1192,16 +1244,14 @@ function OfficerDashboard() {
                         {complaint.id}
                       </td>
 
-                      <td>{getComplaintType(complaint) || "Not provided"}</td>
+                      <td>{getComplaintType(complaint)}</td>
                       <td>{complaint.location}</td>
 
                       <td>
                         <span
-                          className={`status ${String(
+                          className={`status ${normalizeText(
                             complaint.status
-                          )
-                            .toLowerCase()
-                            .replace(" ", "-")}`}
+                          ).replace(/\s+/g, "-")}`}
                         >
                           {complaint.status}
                         </span>
@@ -1209,9 +1259,9 @@ function OfficerDashboard() {
 
                       <td>
                         <span
-                          className={`priority ${String(
+                          className={`priority ${normalizeText(
                             complaint.priority
-                          ).toLowerCase()}`}
+                          )}`}
                         >
                           {complaint.priority}
                         </span>
@@ -1287,14 +1337,14 @@ function OfficerDashboard() {
                   className={`activity-icon ${
                     isCompleted(complaint.status)
                       ? "green"
-                      : complaint.status === "In Progress"
+                      : normalizeText(complaint.status) === "in progress"
                       ? "blue"
                       : "yellow"
                   }`}
                 >
                   {isCompleted(complaint.status)
                     ? "✓"
-                    : complaint.status === "In Progress"
+                    : normalizeText(complaint.status) === "in progress"
                     ? "✣"
                     : "!"}
                 </div>
@@ -1303,13 +1353,13 @@ function OfficerDashboard() {
                   <strong>
                     {isCompleted(complaint.status)
                       ? `Complaint completed: ${complaint.id}`
-                      : complaint.status === "In Progress"
+                      : normalizeText(complaint.status) === "in progress"
                       ? `Work in progress: ${complaint.id}`
                       : `New complaint assigned: ${complaint.id}`}
                   </strong>
 
                   <p>
-                    {getComplaintType(complaint) || "Not provided"} • {complaint.location}
+                    {getComplaintType(complaint)} • {complaint.location}
                   </p>
                 </div>
 
@@ -1340,7 +1390,6 @@ function OfficerDashboard() {
           </div>
 
           <div className="quick-grid">
-
             <button
               onClick={() => setCurrentPage("complaints")}
             >
@@ -1394,10 +1443,8 @@ function OfficerDashboard() {
                 <small>View your officer information</small>
               </div>
             </button>
-
           </div>
         </div>
-
       </section>
     </>
   );

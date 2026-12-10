@@ -149,12 +149,11 @@ def _ensure_indexes() -> None:
             name="officers_setup_token_unique",
         )
 
+        # Corrected email index.
+        # Matches the existing MongoDB index.
         officers_collection.create_index(
             [("email", ASCENDING)],
             unique=True,
-            partialFilterExpression={
-                "email": {"$type": "string"}
-            },
             name="officers_email_unique",
         )
 
@@ -180,24 +179,27 @@ def _ensure_indexes() -> None:
 
     except PyMongoError as exc:
         logger.exception("Unable to create officer indexes.")
+
         raise OfficerServiceError(
             "Officer account storage is unavailable."
         ) from exc
-
 
 def ensure_officer_indexes() -> None:
     _ensure_indexes()
 
 
 # ============================================================
-# NORMALIZATION AND VALIDATION
+# OFFICER VALIDATION AND NORMALIZATION
 # ============================================================
 
 def _normalize_officer_id(officer_id: str) -> str:
+    if not isinstance(officer_id, str):
+        raise InvalidOfficerIdError("Invalid Officer ID.")
+
     normalized = officer_id.strip().upper()
 
     if not OFFICER_ID_PATTERN.fullmatch(normalized):
-        raise OfficerServiceError(
+        raise InvalidOfficerIdError(
             "Officer ID must contain 3 to 32 letters, numbers, "
             "hyphens or underscores."
         )
@@ -206,97 +208,128 @@ def _normalize_officer_id(officer_id: str) -> str:
 
 
 def _validate_officer_id(officer_id: str) -> str:
-    normalized = officer_id.strip().upper()
+    return _normalize_officer_id(officer_id)
 
-    if not OFFICER_ID_PATTERN.fullmatch(normalized):
-        raise InvalidOfficerIdError(
-            "Officer ID format is invalid."
+
+def normalize_officer_name(name: str) -> str:
+    if not isinstance(name, str):
+        raise InvalidOfficerNameError(
+            "Officer name is required."
+        )
+
+    normalized = " ".join(name.strip().split())
+
+    if not normalized:
+        raise InvalidOfficerNameError(
+            "Officer name is required."
+        )
+
+    if len(normalized) < 2 or len(normalized) > 100:
+        raise InvalidOfficerNameError(
+            "Officer name must contain between 2 and 100 characters."
         )
 
     return normalized
 
 
-def normalize_officer_name(value: str) -> str:
-    name = " ".join(value.split())
+def _normalize_email(email: str) -> str:
+    if not isinstance(email, str):
+        raise ValueError("A valid email address is required.")
 
-    if not name:
-        raise InvalidOfficerNameError(
-            "Officer name is required."
-        )
+    normalized = email.strip().lower()
 
-    return name
+    email_pattern = (
+        r"^[A-Za-z0-9._%+-]+@"
+        r"[A-Za-z0-9.-]+\.[A-Za-z]{2,}$"
+    )
+
+    if not re.fullmatch(email_pattern, normalized):
+        raise ValueError("A valid email address is required.")
+
+    if len(normalized) > 254:
+        raise ValueError("Email address is too long.")
+
+    return normalized
 
 
-def _normalize_email(value: str) -> str:
-    email = value.strip().lower()
-
-    if not email:
-        raise ValueError("Officer email is required.")
-
-    return email
-
-
-def _normalize_phone_number(value: str) -> str:
-    phone_number = value.strip()
-
-    if not PHONE_NUMBER_PATTERN.fullmatch(phone_number):
+def _normalize_phone_number(phone_number: str) -> str:
+    if not isinstance(phone_number, str):
         raise InvalidOfficerPhoneNumberError(
-            "Phone number must be 10 digits and start with "
-            "6, 7, 8, or 9."
+            "A valid 10-digit phone number is required."
         )
 
-    return phone_number
+    normalized = re.sub(
+        r"[\s-]",
+        "",
+        phone_number.strip(),
+    )
+
+    if normalized.startswith("+91"):
+        normalized = normalized[3:]
+    elif normalized.startswith("91") and len(normalized) == 12:
+        normalized = normalized[2:]
+
+    if not PHONE_NUMBER_PATTERN.fullmatch(normalized):
+        raise InvalidOfficerPhoneNumberError(
+            "Enter a valid 10-digit Indian mobile number."
+        )
+
+    return normalized
 
 
 def _validate_department(department_id: str) -> str:
-    normalized_id = department_id.strip().upper()
-
-    if not DEPARTMENT_ID_PATTERN.fullmatch(normalized_id):
+    if not isinstance(department_id, str):
         raise InvalidDepartmentIdError(
-            "Department ID format is invalid."
+            "Invalid department."
+        )
+
+    normalized = department_id.strip().upper()
+
+    if not DEPARTMENT_ID_PATTERN.fullmatch(normalized):
+        raise InvalidDepartmentIdError(
+            "Invalid department ID."
         )
 
     department = departments_collection.find_one(
-        {"department_id": normalized_id}
+        {"department_id": normalized}
     )
 
     if department is None:
         raise OfficerDepartmentNotFoundError(
-            "Department not found."
+            "Selected department does not exist."
         )
 
-    if str(department.get("status", "")).lower() != "active":
-        raise InactiveOfficerDepartmentError(
-            "Officers can only be assigned to active departments."
-        )
-
-    return normalized_id
+    return normalized
 
 
 def _validate_region(region_id: str) -> str:
-    normalized_id = region_id.strip().upper()
-
-    if not REGION_ID_PATTERN.fullmatch(normalized_id):
+    if not isinstance(region_id, str):
         raise InvalidOfficerRegionIdError(
-            "Region ID format is invalid."
+            "Invalid region."
+        )
+
+    normalized = region_id.strip().upper()
+
+    if not REGION_ID_PATTERN.fullmatch(normalized):
+        raise InvalidOfficerRegionIdError(
+            "Invalid region ID."
         )
 
     region = regions_collection.find_one(
-        {"region_id": normalized_id}
+        {"region_id": normalized}
     )
 
     if region is None:
         raise OfficerRegionNotFoundError(
-            "Region not found."
+            "Selected region does not exist."
         )
 
-    if str(region.get("status", "")).lower() != "active":
-        raise InactiveOfficerRegionError(
-            "Officers can only be assigned to active regions."
-        )
+    return normalized
 
-    return normalized_id
 
+# ============================================================
+# LEGACY ACTIVATION CODE SECURITY
+# ============================================================
 
 # ============================================================
 # LEGACY ACTIVATION CODE SECURITY

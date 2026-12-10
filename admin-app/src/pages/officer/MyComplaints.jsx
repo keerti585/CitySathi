@@ -1,3 +1,4 @@
+
 import { useState } from "react";
 import "./MyComplaints.css";
 
@@ -57,7 +58,9 @@ function MyComplaints({
   // OFFICER COMPLAINTS
   // ==================================================
 
-  const officerComplaints = complaints;
+  const officerComplaints = Array.isArray(complaints)
+    ? complaints
+    : [];
 
   // ==================================================
   // SEARCH AND FILTER
@@ -71,22 +74,20 @@ function MyComplaints({
 
       const matchesStatus =
         statusFilter === "All" ||
-        normalizeText(complaint.status) === normalizeText(statusFilter);
+        normalizeText(complaint.status) ===
+          normalizeText(statusFilter);
 
       const matchesPriority =
         priorityFilter === "All" ||
-        normalizeText(complaint.priority) === normalizeText(priorityFilter);
+        normalizeText(complaint.priority) ===
+          normalizeText(priorityFilter);
 
-      return (
-        matchesSearch &&
-        matchesStatus &&
-        matchesPriority
-      );
+      return matchesSearch && matchesStatus && matchesPriority;
     }
   );
 
   // ==================================================
-  // RESET
+  // RESET FILTERS
   // ==================================================
 
   const handleReset = () => {
@@ -108,7 +109,9 @@ function MyComplaints({
 
   const pendingCount = officerComplaints.filter(
     (complaint) =>
-      ["pending", "new", "assigned"].includes(normalizeText(complaint.status))
+      ["pending", "new", "assigned"].includes(
+        normalizeText(complaint.status)
+      )
   ).length;
 
   const completedCount = officerComplaints.filter(
@@ -130,6 +133,7 @@ function MyComplaints({
       <div className="complaints-page-header">
         <div>
           <button
+            type="button"
             className="complaints-back-btn"
             onClick={onBack}
           >
@@ -146,7 +150,6 @@ function MyComplaints({
               "you"
             )}
           </p>
-          {errorMessage && <p role="alert">{errorMessage}</p>}
         </div>
 
         <div className="complaints-count">
@@ -155,11 +158,18 @@ function MyComplaints({
         </div>
       </div>
 
+      {/* LOADING AND ERROR */}
+
       {complaintsLoading && (
-        <p role="status">Loading assigned complaints...</p>
+        <p role="status">
+          Loading assigned complaints...
+        </p>
       )}
+
       {complaintsError && (
-        <p role="alert">Unable to load assigned complaints: {complaintsError}</p>
+        <p role="alert">
+          Unable to load assigned complaints: {complaintsError}
+        </p>
       )}
 
       {/* SUMMARY CARDS */}
@@ -221,7 +231,7 @@ function MyComplaints({
             <h2>Assigned Complaints</h2>
 
             <p>
-              Complaints assigned to you by CivicConnect AI.
+              Complaints assigned to you by CitySathi AI.
             </p>
           </div>
         </div>
@@ -252,7 +262,6 @@ function MyComplaints({
             <option value="All">Status: All</option>
             <option value="Assigned">Assigned</option>
             <option value="Pending">Pending</option>
-            <option value="Assigned">Assigned</option>
             <option value="In Progress">In Progress</option>
             <option value="Completed">Completed</option>
             <option value="Resolved">Resolved</option>
@@ -298,7 +307,7 @@ function MyComplaints({
 
             <tbody>
 
-              {isLoading ? (
+              {complaintsLoading ? (
                 <tr>
                   <td colSpan="5" className="no-results">
                     Loading assigned complaints...
@@ -318,10 +327,10 @@ function MyComplaints({
                         className={`complaint-status ${
                           String(complaint.status || "")
                             .toLowerCase()
-                            .replace(" ", "-")
+                            .replace(/\s+/g, "-")
                         }`}
                       >
-                        {complaint.status}
+                        {complaint.status || "Unknown"}
                       </span>
                     </td>
 
@@ -332,7 +341,7 @@ function MyComplaints({
                             .toLowerCase()
                         }`}
                       >
-                        {complaint.priority}
+                        {complaint.priority || "Not specified"}
                       </span>
                     </td>
 
@@ -342,9 +351,10 @@ function MyComplaints({
 
                     <td>
                       <button
+                        type="button"
                         className="complaint-view-btn"
                         onClick={() =>
-                          onViewComplaint(complaint)
+                          onViewComplaint?.(complaint)
                         }
                       >
                         👁 View

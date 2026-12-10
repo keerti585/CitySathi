@@ -556,13 +556,38 @@
   color: var(--ad-muted);
 }
 
-/* ---------------- Grids ---------------- */
+/* ---------------- Dashboard Overview ---------------- */
+
+.ad-dashboard-overview {
+  display: grid;
+  grid-template-columns: minmax(280px, 0.85fr) minmax(0, 1.4fr);
+  gap: 18px;
+  align-items: stretch;
+  width: 100%;
+  min-width: 0;
+}
+
+.ad-dashboard-overview > .ad-card {
+  min-width: 0;
+}
+
+.ad-dashboard-overview > .ad-type-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.ad-dashboard-overview > .ad-recent-full {
+  min-width: 0;
+  width: 100%;
+}
 
 .ad-grid-analysis {
   display: grid;
-  grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.3fr);
+  grid-template-columns: minmax(0, 1fr);
   gap: 18px;
   align-items: start;
+  width: 100%;
+  min-width: 0;
 }
 
 /* ---------------- Donut chart ---------------- */

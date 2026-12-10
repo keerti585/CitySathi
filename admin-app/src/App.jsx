@@ -21,7 +21,7 @@ import OfficerDashboard from "./pages/officer/OfficerDashboard";
 import LandingGate from "./components/LandingGate";
 import ProtectedRoute from "./components/ProtectedRoute";
 import OfficerAuthGate from "./components/OfficerAuthGate";
-
+import { AdminComplaintDataProvider } from "./components/AdminComplaintDataProvider";
 
 function App() {
   return (
@@ -35,22 +35,25 @@ function App() {
 
         {/* Protected Administrator Routes */}
         <Route path="/admin" element={<ProtectedRoute />}>
-          <Route
-            path="dashboard"
-            element={
-              <LandingGate>
-                <AdministratorDashboard />
-              </LandingGate>
-            }
-          />
-          <Route path="complaints" element={<AllComplaints />} />
-          <Route path="officers" element={<OfficerManagement />} />
-          <Route path="departments" element={<DepartmentManagement />} />
-          <Route path="regions" element={<RegionManagement />} />
-          <Route path="reports" element={<ReportsAnalytics />} />
-          <Route path="settings" element={<AdminSettings />} />
-          <Route path="map" element={<ComplaintMap />} />
-          <Route path="notifications" element={<AdminNotifications />} />
+          <Route element={<AdminComplaintDataProvider />}>
+            <Route
+              path="dashboard"
+              element={
+                <LandingGate>
+                  <AdministratorDashboard />
+                </LandingGate>
+              }
+            />
+
+            <Route path="complaints" element={<AllComplaints />} />
+            <Route path="officers" element={<OfficerManagement />} />
+            <Route path="departments" element={<DepartmentManagement />} />
+            <Route path="regions" element={<RegionManagement />} />
+            <Route path="reports" element={<ReportsAnalytics />} />
+            <Route path="settings" element={<AdminSettings />} />
+            <Route path="map" element={<ComplaintMap />} />
+            <Route path="notifications" element={<AdminNotifications />} />
+          </Route>
         </Route>
 
         {/* Officer Routes */}

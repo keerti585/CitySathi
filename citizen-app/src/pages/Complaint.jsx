@@ -13,6 +13,16 @@ const API_URL = (
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 
+function isValidAIDetection(result) {
+  return (
+    typeof result?.detected_issue === "string" &&
+    typeof result?.category === "string" &&
+    Number.isFinite(Number(result?.confidence)) &&
+    Number(result.confidence) >= 0 &&
+    Number(result.confidence) <= 1
+  );
+}
+
 function Complaint() {
   const navigate = useNavigate();
   const { draft, updateDraft, setDraftPhoto } = useComplaintDraft();
@@ -23,6 +33,7 @@ function Complaint() {
     selectedLocation,
     photo,
     photoPreview,
+    aiDetection: detection,
   } = draft;
 
   const [detecting, setDetecting] = useState(false);
@@ -80,9 +91,7 @@ function Complaint() {
         result = await response.json();
       } catch (error) {
         if (error instanceof SyntaxError) {
-          throw new Error(
-            "The AI service returned an invalid response."
-          );
+          throw new Error("The AI service returned an invalid response.");
         }
 
         throw error;
@@ -96,15 +105,14 @@ function Complaint() {
         throw new Error(result?.message || "No civic issue detected.");
       }
 
-      // Validate the AI response before saving it.
       if (!isValidAIDetection(result)) {
         throw new Error(
           result?.message ||
-          "The AI service returned an invalid prediction."
+            "The AI service returned an invalid prediction."
         );
       }
 
-      // Only update the draft if this is still the latest request.
+      // Update the draft only if this is still the latest request.
       if (analysisControllerRef.current === controller) {
         updateDraft({ aiDetection: result });
       }
@@ -168,9 +176,7 @@ function Complaint() {
     updateDraft({ aiDetection: null });
   }
 
-  function handleContinue(event) {
-    event.preventDefault();
-
+  function handleContinue() {
     setError("");
 
     if (!photo) {
@@ -201,7 +207,7 @@ function Complaint() {
   return (
     <div className="complaint-page">
       <div className="complaint-card">
-
+        {/* Complaint header */}
         <div className="complaint-header">
           <button
             type="button"
@@ -219,8 +225,8 @@ function Complaint() {
           </p>
         </div>
 
-        <form onSubmit={handleContinue}>
-
+        {/* Complaint details */}
+        <div>
           {/* Location selection */}
           <section className="form-section">
             <div className="section-heading">
@@ -241,9 +247,7 @@ function Complaint() {
             </div>
 
             <div className="address-field">
-              <label htmlFor="locationDetails">
-                Location Details
-              </label>
+              <label htmlFor="locationDetails">Location Details</label>
 
               <input
                 id="locationDetails"
@@ -275,20 +279,15 @@ function Complaint() {
             </p>
 
             <div className="photo-upload-box">
-              <h3 className="photo-box-title">
-                Add Issue Photo
-              </h3>
+              <h3 className="photo-box-title">Add Issue Photo</h3>
 
               <p className="photo-box-subtitle">
                 Our AI model will automatically detect the issue.
               </p>
 
               <div className="photo-options">
-
-                <label
-                  htmlFor="uploadPhoto"
-                  className="photo-option"
-                >
+                {/* Upload from device */}
+                <label htmlFor="uploadPhoto" className="photo-option">
                   <div className="photo-icon">📁</div>
 
                   <span className="photo-option-title">
@@ -306,10 +305,8 @@ function Complaint() {
                   onChange={handlePhotoChange}
                 />
 
-                <label
-                  htmlFor="capturePhoto"
-                  className="photo-option"
-                >
+                {/* Capture using camera */}
+                <label htmlFor="capturePhoto" className="photo-option">
                   <div className="photo-icon">📷</div>
 
                   <span className="photo-option-title">
@@ -327,12 +324,11 @@ function Complaint() {
                   hidden
                   onChange={handlePhotoChange}
                 />
-
               </div>
 
+              {/* Selected photo preview */}
               {photo ? (
                 <div className="photo-preview">
-
                   {photoPreview && (
                     <img
                       src={photoPreview}
@@ -349,7 +345,6 @@ function Complaint() {
                   >
                     Remove Photo
                   </button>
-
                 </div>
               ) : (
                 <p className="photo-hint">
@@ -359,10 +354,7 @@ function Complaint() {
 
               {/* AI detection status */}
               {detecting && (
-                <div
-                  className="ai-detection-status"
-                  role="status"
-                >
+                <div className="ai-detection-status" role="status">
                   <p>
                     AI is analysing your image. Please wait...
                   </p>
@@ -386,7 +378,7 @@ function Complaint() {
 
                   <p>
                     <strong>Confidence:</strong>{" "}
-                    {(detection.confidence * 100).toFixed(2)}%
+                    {(Number(detection.confidence) * 100).toFixed(2)}%
                   </p>
 
                   <p>
@@ -396,18 +388,16 @@ function Complaint() {
                 </div>
               )}
 
+              {/* AI detection error */}
               {detectionError && (
-                <div
-                  className="ai-detection-error"
-                  role="alert"
-                >
+                <div className="ai-detection-error" role="alert">
                   <p>{detectionError}</p>
+
                   <p>
                     Please try another image of the civic issue.
                   </p>
                 </div>
               )}
-
             </div>
           </section>
 
@@ -415,9 +405,8 @@ function Complaint() {
           <section className="form-section">
             <div className="section-heading">
               <h2>Describe the Problem</h2>
-              <span className="optional-label">
-                (Optional)
-              </span>
+
+              <span className="optional-label">(Optional)</span>
             </div>
 
             <textarea
@@ -435,25 +424,20 @@ function Complaint() {
 
           {/* Continue to review */}
           <button
-            type="submit"
+            type="button"
             className="submit-btn"
             disabled={detecting}
+            onClick={handleContinue}
           >
-            {detecting
-              ? "Analysing Image..."
-              : "Continue to Review"}
+            {detecting ? "Analysing Image..." : "Continue to Review"}
           </button>
 
           {error && (
-            <p
-              className="complaint-feedback"
-              role="alert"
-            >
+            <p className="complaint-feedback" role="alert">
               {error}
             </p>
           )}
-
-        </form>
+        </div>
       </div>
     </div>
   );

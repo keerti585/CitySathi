@@ -16,6 +16,34 @@ function getDisplayComplaintCode(complaint) {
   );
 }
 
+function getAssignmentStatus(complaint) {
+  if (complaint?.assigned_officer_name) {
+    return "Assigned to an officer";
+  }
+
+  const status = String(complaint?.status || "")
+    .trim()
+    .toLowerCase();
+
+  if (status === "resolved") {
+    return "Assignment completed";
+  }
+
+  if (status === "rejected") {
+    return "Complaint rejected";
+  }
+
+  if (complaint?.assignment_reason) {
+    return complaint.assignment_reason;
+  }
+
+  if (status === "submitted" || status === "pending") {
+    return "Awaiting officer assignment";
+  }
+
+  return "Assignment information unavailable";
+}
+
 function MyReports() {
   const navigate = useNavigate();
   const location = useLocation();
