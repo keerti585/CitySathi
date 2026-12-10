@@ -4,6 +4,7 @@ import os
 import threading
 import unittest
 from copy import deepcopy
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -15,7 +16,9 @@ os.environ.setdefault("JWT_SECRET", "region-test-secret-at-least-32-chars")
 from app.main import app
 from app.routes.admin_auth_routes import get_current_admin
 from app.routes import admin_region_routes
+from app.services.complaint_assignment_service import resolve_region
 from app.services import admin_region_service as region_service
+from app.services.admin_region_service import _convert_geometry_to_wgs84
 
 
 class FakeCursor:
@@ -59,6 +62,10 @@ class FakeCollection:
             ]
         return FakeCursor(documents)
 
+    def count_documents(self, query):
+        with self.lock:
+            return sum(1 for document in self.documents if self._matches(document, query))
+
     def insert_one(self, document):
         with self.lock:
             for existing in self.documents:
@@ -98,6 +105,10 @@ class FakeCollection:
     @staticmethod
     def _matches(document, query):
         for key, expected in query.items():
+            if key == "$or":
+                if not any(FakeCollection._matches(document, clause) for clause in expected):
+                    return False
+                continue
             actual = document.get(key)
             if isinstance(expected, dict) and any(
                 operator.startswith("$") for operator in expected
@@ -110,6 +121,17 @@ class FakeCollection:
             elif actual != expected:
                 return False
         return True
+
+
+class FakeAuditCollection:
+    def __init__(self):
+        self.documents = []
+
+    def insert_one(self, document):
+        stored = deepcopy(document)
+        stored["_id"] = ObjectId()
+        self.documents.append(stored)
+        return SimpleNamespace(inserted_id=stored["_id"])
 
 
 async def asgi_request(method, path, body=None):
@@ -170,13 +192,21 @@ class AdminRegionAPITests(unittest.TestCase):
     def setUp(self):
         self.original_regions = region_service.regions_collection
         self.original_counters = region_service.counters_collection
+        self.original_audit = region_service.region_audit_collection
+        self.original_complaints = region_service.complaints_collection
+        self.original_officers = region_service.officers_collection
+        self.original_departments = region_service.departments_collection
         self.original_indexes_ready = region_service._indexes_ready
         region_service.regions_collection = FakeCollection()
         region_service.counters_collection = FakeCollection()
+        region_service.region_audit_collection = FakeAuditCollection()
+        region_service.complaints_collection = FakeCollection()
+        region_service.officers_collection = FakeCollection()
+        region_service.departments_collection = FakeCollection()
         region_service._indexes_ready = False
-        admin_id = str(ObjectId())
+        self.admin_id = str(ObjectId())
         app.dependency_overrides[get_current_admin] = lambda: {
-            "id": admin_id,
+            "id": self.admin_id,
             "email": "admin@example.test",
             "role": "admin",
         }
@@ -184,6 +214,10 @@ class AdminRegionAPITests(unittest.TestCase):
     def tearDown(self):
         region_service.regions_collection = self.original_regions
         region_service.counters_collection = self.original_counters
+        region_service.region_audit_collection = self.original_audit
+        region_service.complaints_collection = self.original_complaints
+        region_service.officers_collection = self.original_officers
+        region_service.departments_collection = self.original_departments
         region_service._indexes_ready = self.original_indexes_ready
         app.dependency_overrides.clear()
 
@@ -273,6 +307,36 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(get_status, 200)
         self.assertEqual(retrieved["region_id"], created["region_id"])
 
+    def test_region_list_includes_complaint_officer_and_department_statistics(self):
+        _, created = self.create_region()
+        region_id = created["region_id"]
+        region_service.complaints_collection.documents.append(
+            {"region_name": created["region_name"], "complaint_id": "CMP-1"}
+        )
+        region_service.officers_collection.documents.extend(
+            [
+                {"region_id": region_id, "department_id": "DEP1001"},
+                {"region_id": region_id, "department_id": "DEP1001"},
+                {"region_id": region_id, "department_id": "DEP1002"},
+            ]
+        )
+        region_service.departments_collection.documents.extend(
+            [
+                {"department_id": "DEP1001", "department_name": "Public Works"},
+                {"department_id": "DEP1002", "department_name": "Sanitation"},
+            ]
+        )
+
+        status_code, listed = request("GET", "/admin/regions")
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(listed[0]["complaint_count"], 1)
+        self.assertEqual(listed[0]["assigned_officer_count"], 3)
+        self.assertEqual(
+            {department["department_name"] for department in listed[0]["departments"]},
+            {"Public Works", "Sanitation"},
+        )
+
     def test_create_and_retrieve_region_with_valid_boundary(self):
         status_code, created = self.create_region(
             boundary_geojson=self.boundary(),
@@ -289,6 +353,118 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(retrieved["boundary_geojson"], self.boundary())
         self.assertEqual(created["boundary_verification_status"], "unverified")
         self.assertEqual(created["status"], "inactive")
+
+    def test_imports_qgis_boundaries_using_feature_ids_and_preserves_region_fields(self):
+        names = {
+            "REG1001": "Vidyagiri",
+            "REG1002": "Bagalkote",
+            "REG1003": "Navanagar",
+            "REG1004": "Gaddankeri",
+        }
+        created_at = datetime.now(timezone.utc)
+        region_service.regions_collection.documents = [
+            {
+                "_id": ObjectId(),
+                "region_id": region_id,
+                "region_name": name,
+                "region_name_key": name.casefold(),
+                "description": "Existing description",
+                "status": "active",
+                "created_at": created_at,
+                "updated_at": created_at,
+                "unrelated_metadata": {"kept": True},
+                "boundary_geojson": None,
+                "boundary_verified_by": None,
+                "boundary_verified_at": None,
+                "boundary_verification_source": None,
+            }
+            for region_id, name in names.items()
+        ]
+
+        import_status, result = request("POST", "/admin/regions/import/qgis")
+
+        self.assertEqual(import_status, 200)
+        self.assertEqual(
+            set(result["imported_region_ids"]),
+            {"REG1002", "REG1003", "REG1004"},
+        )
+        self.assertEqual(len(result["rejected"]), 1)
+        self.assertEqual(result["rejected"][0]["filename"], "Vidyagiri.geojson")
+        self.assertIn("self-intersect", result["rejected"][0]["reason"])
+        self.assertFalse(result["boundary_verified"])
+        stored = {
+            region["region_id"]: region
+            for region in region_service.regions_collection.documents
+        }
+        for region_id, name in names.items():
+            with self.subTest(region_id=region_id):
+                region = stored[region_id]
+                self.assertEqual(region["region_name"], name)
+                self.assertEqual(region["status"], "active")
+                self.assertEqual(region["description"], "Existing description")
+                self.assertEqual(region["unrelated_metadata"], {"kept": True})
+                if region_id == "REG1001":
+                    self.assertIsNone(region["boundary_geojson"])
+                    continue
+                self.assertIsNone(region["boundary_verified_by"])
+                self.assertIsNone(region["boundary_verified_at"])
+                self.assertEqual(
+                    region_service.get_region(region_id)[
+                        "boundary_verification_status"
+                    ],
+                    "unverified",
+                )
+                self.assertIn(
+                    region["boundary_geojson"]["type"],
+                    {"Polygon", "MultiPolygon"},
+                )
+        self.assertEqual(len(region_service.region_audit_collection.documents), 3)
+
+        region_service.verify_region_boundary(
+            "REG1002",
+            ObjectId(self.admin_id),
+            "Reviewed from official QGIS boundary",
+        )
+        repeated_result = region_service.import_qgis_region_boundaries(
+            admin_id=ObjectId(self.admin_id)
+        )
+        self.assertEqual(
+            set(repeated_result["imported_region_ids"]),
+            {"REG1002", "REG1003", "REG1004"},
+        )
+        self.assertEqual(
+            region_service.get_region("REG1002")[
+                "boundary_verification_status"
+            ],
+            "verified",
+        )
+        matched, reason = resolve_region(
+            16.17,
+            75.68,
+            list(region_service.regions_collection.find({})),
+        )
+        self.assertEqual(matched["region_id"], "REG1002")
+        self.assertEqual(reason, "")
+
+    def test_projected_geojson_coordinates_convert_to_wgs84(self):
+        geometry = _convert_geometry_to_wgs84(
+            {
+                "type": "Polygon",
+                "coordinates": [
+                    [
+                        [0, 0],
+                        [111319.49079327357, 0],
+                        [111319.49079327357, 111325.1428663851],
+                        [0, 111325.1428663851],
+                        [0, 0],
+                    ]
+                ],
+            },
+            "EPSG:3857",
+        )
+
+        self.assertAlmostEqual(geometry["coordinates"][0][1][0], 1, places=5)
+        self.assertAlmostEqual(geometry["coordinates"][0][2][1], 1, places=5)
 
     def test_create_rejects_self_intersecting_boundary(self):
         invalid_boundary = {
@@ -375,6 +551,30 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(updated["boundary_geojson"], replacement)
         self.assertEqual(updated["boundary_verification_status"], "unverified")
         self.assertIsNone(updated["boundary_verification_source"])
+
+    def test_verification_persists_admin_timestamp_and_audit_event(self):
+        _, created = self.create_region(
+            boundary_geojson=self.boundary(),
+            include_boundary=True,
+        )
+
+        status_code, verified = request(
+            "POST",
+            f"/admin/regions/{created['region_id']}/boundary/verify",
+            {"source_reference": "Official district survey map 2025"},
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(verified["boundary_verification_status"], "verified")
+        self.assertEqual(verified["boundary_verified_by"], self.admin_id)
+        self.assertIsNotNone(verified["boundary_verified_at"])
+        audit = region_service.region_audit_collection.documents[-1]
+        self.assertEqual(audit["operation"], "boundary_verified")
+        self.assertEqual(audit["admin_id"], ObjectId(self.admin_id))
+        self.assertEqual(
+            audit["details"]["source_reference"],
+            "Official district survey map 2025",
+        )
 
     def test_explicit_clear_requires_inactive_region_and_confirmation_endpoint(self):
         _, created = self.create_region(

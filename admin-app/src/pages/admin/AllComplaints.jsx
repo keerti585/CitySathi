@@ -10,7 +10,6 @@ import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
-  getComplaintType,
   TYPE_META,
   getAdministratorCategoryOptions,
   priorityClass,
@@ -18,6 +17,7 @@ import {
 } from "../../data/complaintsData";
 import { getSettings } from "../../data/settingsStore";
 import { getDepartments } from "../../services/adminDepartmentService";
+import { getRegions } from "../../services/adminRegionService";
 import {
   getAdminComplaint,
   getAdminComplaints,
@@ -53,6 +53,7 @@ function AllComplaints() {
   const [priorityFilter, setPriorityFilter] = useState("All");
   const [categoryFilter, setCategoryFilter] = useState("All");
   const [departmentFilter, setDepartmentFilter] = useState("All");
+  const [regionFilter, setRegionFilter] = useState("All");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
   const [sort, setSort] = useState("newest");
@@ -68,10 +69,12 @@ function AllComplaints() {
   );
   const [result, setResult] = useState(null);
   const [departments, setDepartments] = useState([]);
+  const [regions, setRegions] = useState([]);
   const [loading, setLoading] = useState(true);
   const [departmentLoading, setDepartmentLoading] = useState(true);
   const [error, setError] = useState("");
   const [departmentError, setDepartmentError] = useState("");
+  const [regionError, setRegionError] = useState("");
   const [detailError, setDetailError] = useState("");
   const [refreshVersion, setRefreshVersion] = useState(0);
   const resultsRef = useRef(null);
@@ -92,6 +95,20 @@ function AllComplaints() {
       })
       .catch(() => {
         if (active) setUrgentAlerts([]);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    getRegions()
+      .then((items) => {
+        if (active) setRegions(Array.isArray(items) ? items : []);
+      })
+      .catch((requestError) => {
+        if (active) setRegionError(requestError.message || "Unable to load regions.");
       });
     return () => {
       active = false;
@@ -128,6 +145,7 @@ function AllComplaints() {
         status: statusFilter === "All" ? undefined : statusFilter,
         priority: priorityFilter === "All" ? undefined : priorityFilter,
         departmentId: departmentFilter === "All" ? undefined : departmentFilter,
+        regionId: regionFilter === "All" ? undefined : regionFilter,
         dateFrom,
         dateTo,
         sort,
@@ -156,6 +174,7 @@ function AllComplaints() {
     statusFilter,
     priorityFilter,
     departmentFilter,
+    regionFilter,
     dateFrom,
     dateTo,
     sort,
@@ -197,6 +216,7 @@ function AllComplaints() {
     priorityFilter !== "All" ||
     categoryFilter !== "All" ||
     departmentFilter !== "All" ||
+    regionFilter !== "All" ||
     dateFrom !== "" ||
     dateTo !== "" ||
     sort !== "newest" ||
@@ -215,6 +235,7 @@ function AllComplaints() {
     setPriorityFilter("All");
     setCategoryFilter("All");
     setDepartmentFilter("All");
+    setRegionFilter("All");
     setDateFrom("");
     setDateTo("");
     setSort("newest");
@@ -276,6 +297,7 @@ function AllComplaints() {
               </p>
             )}
             {departmentError && <p className="ac-error" role="alert">{departmentError}</p>}
+            {regionError && <p className="ac-error" role="alert">{regionError}</p>}
             <div className="ac-filters">
               <div className="ac-field ac-field-search">
                 <label htmlFor="ac-search">Search</label>
@@ -319,6 +341,21 @@ function AllComplaints() {
                   {departments.map((item) => (
                     <option key={item.department_id} value={item.department_id}>
                       {item.department_name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div className="ac-field">
+                <label htmlFor="ac-region">Region</label>
+                <select
+                  id="ac-region"
+                  value={regionFilter}
+                  onChange={updateFilter(setRegionFilter)}
+                >
+                  <option value="All">All regions</option>
+                  {regions.map((region) => (
+                    <option key={region.region_id} value={region.region_id}>
+                      {region.region_name}
                     </option>
                   ))}
                 </select>
@@ -369,7 +406,7 @@ function AllComplaints() {
                   <table className="ac-table">
                     <caption className="ac-sr-only">Complaint records, page {currentPage} of {totalPages}</caption>
                     <thead>
-                      <tr><th>Complaint ID</th><th>Type</th><th>Location</th><th>Submitted</th><th>Department</th><th>Officer</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+                      <tr><th>Complaint ID</th><th>Type</th><th>Location</th><th>Region</th><th>Submitted</th><th>Department</th><th>Officer</th><th>Assignment</th><th>Assigned on</th><th>Status</th><th>Priority</th><th>Action</th></tr>
                     </thead>
                     <tbody>
                       {items.map((item) => (
@@ -377,9 +414,23 @@ function AllComplaints() {
                           <td className="ad-id">{item.id}</td>
                           <td><span className="ac-type"><span className="ad-dot" style={{ background: TYPE_META[item.type]?.color || "#8a9a90" }} />{item.type}</span></td>
                           <td className="ac-location-cell" title={item.location}>{item.location}</td>
+                          <td>{item.regionLabel}</td>
                           <td>{item.reportedOn}</td>
                           <td>{item.department}</td>
                           <td>{item.assigned_officer_name || "Unassigned"}</td>
+                          <td>{item.assigned_officer_id ? "Assigned" : "Unassigned"}</td>
+                          <td>
+                            {item.assignment_history?.length
+                              ? (() => {
+                                  const date = new Date(
+                                    item.assignment_history[item.assignment_history.length - 1].assigned_at
+                                  );
+                                  return Number.isNaN(date.getTime())
+                                    ? "—"
+                                    : date.toLocaleString("en-IN");
+                                })()
+                              : "—"}
+                          </td>
                           <td><span className={statusClass(item.status)}>{item.status}</span></td>
                           <td><span className={priorityClass(item.priority)}>{item.priority}</span></td>
                           <td><button type="button" className="ad-view-btn" onClick={() => showComplaint(item.id)} aria-label={`View details for ${item.id}`}><Eye size={13} /> View</button></td>

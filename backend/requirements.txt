@@ -14,3 +14,4 @@ torchvision
 python-multipart
 Pillow
 boto3
+pyproj

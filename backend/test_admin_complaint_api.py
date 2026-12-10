@@ -218,6 +218,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "location": "North Road",
                     "latitude": 19.1,
                     "longitude": 72.8,
+                    "region_id": "REG1001",
                     "status": "Pending",
                     "priority": "High",
                     "created_at": now,
@@ -266,7 +267,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "department_id": "DEP1001",
                     "region_id": "REG1001",
                     "is_active": True,
-                    "status": "pending_setup",
+                    "status": "active",
                 },
                 {
                     "officer_id": "OFF1002",
@@ -283,6 +284,14 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "region_id": "REG1001",
                     "is_active": False,
                     "status": "active",
+                },
+                {
+                    "officer_id": "OFF1004",
+                    "name": "Officer Pending Setup",
+                    "department_id": "DEP1001",
+                    "region_id": "REG1001",
+                    "is_active": True,
+                    "status": "pending_setup",
                 },
             ]
         )
@@ -391,6 +400,28 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(len(result["items"]), 1)
         self.assertEqual(result["items"][0]["complaint_id"], self.complaint_id)
 
+    def test_complaint_listing_can_filter_by_region_id(self):
+        self.complaints.documents.append(
+            {
+                "_id": ObjectId(),
+                "complaint_code": "CI000456",
+                "category": "Garbage",
+                "location": "South Road",
+                "region_id": "REG1002",
+                "status": "Pending",
+                "priority": "Medium",
+                "created_at": datetime.now(timezone.utc),
+            }
+        )
+
+        status_code, result = request(
+            "GET", "/admin/complaints?region_id=REG1002&page=1&page_size=10"
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["region_id"], "REG1002")
+
     def test_view_details_excludes_authentication_fields(self):
         status_code, result = request("GET", f"/admin/complaints/{self.complaint_id}")
         self.assertEqual(status_code, 200)
@@ -469,6 +500,41 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(inactive_department[0], 400)
         self.assertEqual(inactive_officer[0], 400)
         self.assertEqual(wrong_department[0], 400)
+        self.departments.documents[1]["status"] = "active"
+        category_department_mismatch = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1002", "officer_id": "OFF1001"},
+        )
+        self.assertEqual(category_department_mismatch[0], 400)
+        self.assertIn("does not match the complaint category", category_department_mismatch[1]["detail"])
+
+    def test_manual_assignment_rejects_pending_setup_and_wrong_region_officers(self):
+        pending_setup = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1001", "officer_id": "OFF1004"},
+        )
+        self.officers.documents.append(
+            {
+                "officer_id": "OFF1005",
+                "name": "Officer Other Region",
+                "department_id": "DEP1001",
+                "region_id": "REG1002",
+                "is_active": True,
+                "status": "active",
+            }
+        )
+        wrong_region = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1001", "officer_id": "OFF1005"},
+        )
+
+        self.assertEqual(pending_setup[0], 400)
+        self.assertIn("completed account setup", pending_setup[1]["detail"])
+        self.assertEqual(wrong_region[0], 400)
+        self.assertIn("region must match", wrong_region[1]["detail"])
 
     def test_status_changes_require_assignment_and_save_status_history(self):
         status_code, error = request(

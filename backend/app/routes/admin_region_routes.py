@@ -21,6 +21,7 @@ from app.services.admin_region_service import (
     clear_region_boundary as clear_saved_boundary,
     create_region as save_region,
     get_region as find_region,
+    import_qgis_region_boundaries,
     list_regions as find_regions,
     normalize_region_name,
     update_region as save_region_details,
@@ -93,9 +94,13 @@ class RegionResponse(BaseModel):
     boundary_verification_status: Literal[
         "missing", "invalid", "unverified", "verified"
     ]
+    boundary_verified_by: str | None = None
     boundary_verification_source: str | None = None
     boundary_verified_at: datetime | None = None
     assignment_reconciliation_warning: str | None = None
+    complaint_count: int = 0
+    assigned_officer_count: int = 0
+    departments: list[dict[str, str]] = Field(default_factory=list)
     status: Literal["active", "inactive"]
     created_at: datetime
     updated_at: datetime
@@ -206,6 +211,14 @@ def list_regions(admin: dict = Depends(get_current_admin)):
         _database_unavailable(exc)
 
 
+@router.post("/import/qgis")
+def import_qgis_boundaries(admin: dict = Depends(get_current_admin)):
+    try:
+        return import_qgis_region_boundaries(admin_id=ObjectId(admin["id"]))
+    except PyMongoError as exc:
+        _database_unavailable(exc)
+
+
 @router.get("/{region_id}", response_model=RegionResponse)
 def get_region(
     region_id: str,
@@ -240,6 +253,7 @@ def update_region(
             region_id,
             body.region_name,
             body.description,
+            admin_id=ObjectId(admin["id"]),
             **updates,
         )
         return region
@@ -318,7 +332,7 @@ def clear_region_boundary(
     admin: dict = Depends(get_current_admin),
 ):
     try:
-        return clear_saved_boundary(region_id)
+        return clear_saved_boundary(region_id, ObjectId(admin["id"]))
     except (
         InvalidRegionIdError,
         ActiveRegionBoundaryClearError,

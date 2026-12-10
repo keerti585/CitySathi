@@ -3,6 +3,7 @@ import json
 import logging
 import math
 import re
+import io
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -33,6 +34,8 @@ from app.services.gridfs_service import (
 from app.services.notification_service import (
     create_complaint_submitted_notification,
 )
+from PIL import Image, UnidentifiedImageError
+from app.ai.issue_detector import detect_issue
 
 
 logger = logging.getLogger(__name__)
@@ -449,13 +452,6 @@ async def create_complaint(
     image: UploadFile = File(...),
     current_user: dict = Depends(require_role("citizen")),
 ):
-    ai_prediction = parse_ai_prediction(
-        category=category,
-        detected_issue=detected_issue,
-        confidence=confidence,
-        ai_analysis=ai_analysis,
-    )
-
     # 1. Validate image type
     if image.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
@@ -478,6 +474,40 @@ async def create_complaint(
             detail="Image size must not exceed 5 MB.",
         )
 
+    try:
+        uploaded_image = Image.open(io.BytesIO(image_contents)).convert("RGB")
+        ai_prediction = detect_issue(uploaded_image)
+    except (UnidentifiedImageError, OSError):
+        ai_prediction = {
+            "success": False,
+            "message": "The uploaded image could not be decoded for AI detection.",
+        }
+    except Exception:
+        logger.exception("Authoritative AI detection failed.")
+        ai_prediction = {
+            "success": False,
+            "message": "AI detection service failed.",
+        }
+
+    detected_category = (
+        ai_prediction.get("category")
+        if isinstance(ai_prediction, dict)
+        and ai_prediction.get("success") is True
+        else None
+    )
+    detected_issue_name = (
+        ai_prediction.get("detected_issue")
+        if isinstance(ai_prediction, dict)
+        and ai_prediction.get("success") is True
+        else None
+    )
+    detected_confidence = (
+        ai_prediction.get("confidence")
+        if isinstance(ai_prediction, dict)
+        and ai_prediction.get("success") is True
+        else None
+    )
+
     # 3. Upload image to GridFS
     try:
         image_id = upload_complaint_image(
@@ -499,9 +529,9 @@ async def create_complaint(
         complaint = {
             "citizen_id": current_user["_id"],
             "description": description.strip(),
-            "category": category.strip() if category else None,
-            "detected_issue": detected_issue.strip() if detected_issue else None,
-            "confidence": confidence,
+            "category": detected_category,
+            "detected_issue": detected_issue_name,
+            "confidence": detected_confidence,
             "location": {
                 "address": address.strip(),
                 "latitude": latitude,
@@ -532,7 +562,8 @@ async def create_complaint(
             "created_at": created_at,
             "updated_at": created_at,
         }
-        if ai_prediction is not None:
+        if isinstance(ai_prediction, dict) and ai_prediction.get("success") is True:
+            complaint["ai_analysis"] = ai_prediction
             complaint.update(ai_prediction)
         result = complaints_collection.insert_one(complaint)
     except Exception as exc:
@@ -619,7 +650,7 @@ async def create_complaint(
         "notification_saved": notification_saved,
         **assignment,
     }
-    if ai_prediction is not None:
+    if isinstance(ai_prediction, dict) and ai_prediction.get("success") is True:
         response.update(
             category=ai_prediction["category"],
             category_label=category_label(ai_prediction["category"]),

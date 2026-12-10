@@ -12,6 +12,7 @@ from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import DuplicateKeyError
 
 from app.db.mongodb import database
+from app.services.complaint_assignment_service import resolve_department
 
 logger = logging.getLogger(__name__)
 
@@ -78,6 +79,10 @@ def ensure_complaint_indexes():
         complaints_collection.create_index(
             [("assigned_department_id", ASCENDING)],
             name="complaints_assigned_department_id",
+        )
+        complaints_collection.create_index(
+            [("region_id", ASCENDING)],
+            name="complaints_region_id",
         )
         _indexes_ready = True
 
@@ -258,6 +263,7 @@ def serialize_complaint(document, include_image=False, department_names=None):
         "latitude": latitude,
         "longitude": longitude,
         "region_id": document.get("region_id"),
+        "region_name": document.get("region_name"),
         "region": document.get("region"),
         "gps_accuracy": document.get("gps_accuracy", document.get("gpsAccuracy")),
         "location_source": document.get("location_source", document.get("locationSource")),
@@ -476,6 +482,7 @@ def build_complaint_query(
     status_filter=None,
     priority=None,
     department_id=None,
+    region_id=None,
     date_from=None,
     date_to=None,
     assignment=None,
@@ -527,6 +534,8 @@ def build_complaint_query(
                 ]
             }
         )
+    if region_id:
+        clauses.append({"region_id": region_id})
     if assignment not in (None, "assigned", "unassigned"):
         raise InvalidComplaintFilterError(
             "assignment must be assigned or unassigned."
@@ -602,6 +611,7 @@ def list_admin_complaints(
     status_filter=None,
     priority=None,
     department_id=None,
+    region_id=None,
     date_from=None,
     date_to=None,
     sort="newest",
@@ -617,6 +627,7 @@ def list_admin_complaints(
         status_filter=status_filter,
         priority=priority,
         department_id=department_id,
+        region_id=region_id,
         date_from=date_from,
         date_to=date_to,
         assignment=assignment,
@@ -642,9 +653,11 @@ def list_admin_complaints(
 
 def _officer_is_active(officer):
     active = officer.get("is_active")
-    if isinstance(active, bool):
-        return active
-    return officer.get("status") != "inactive"
+    return (
+        active is True
+        and isinstance(officer.get("status"), str)
+        and officer["status"].strip().casefold() == "active"
+    )
 
 
 def assign_complaint(complaint_id, department_id, officer_id, admin_id):
@@ -666,25 +679,47 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
     if officer is None:
         raise InvalidComplaintAssignmentError("Officer not found.")
     if not _officer_is_active(officer):
-        raise InvalidComplaintAssignmentError("Inactive officers cannot receive assignments.")
+        raise InvalidComplaintAssignmentError(
+            "Only active officers who have completed account setup can receive assignments."
+        )
+
+    category = (
+        document.get("category")
+        or document.get("issue_type")
+        or document.get("issueType")
+        or document.get("type")
+    )
+    expected_department, department_reason = resolve_department(
+        category,
+        departments=list(departments_collection.find({})),
+    )
+    if expected_department is None:
+        raise InvalidComplaintAssignmentError(department_reason)
+    if expected_department.get("department_id") != department_id:
+        raise InvalidComplaintAssignmentError(
+            "The selected department does not match the complaint category."
+        )
     if officer.get("department_id") != department_id:
         raise InvalidComplaintAssignmentError(
             "Officer must belong to the selected department."
         )
     complaint_region = document.get("region_id") or document.get("region")
-    if complaint_region:
-        region_id = complaint_region
-        if not (isinstance(complaint_region, str) and complaint_region.upper().startswith("REG")):
-            region = regions_collection.find_one({"region_name": complaint_region})
-            if region is None:
-                raise InvalidComplaintAssignmentError(
-                    "Complaint region could not be matched to an active region."
-                )
-            region_id = region.get("region_id")
-        if officer.get("region_id") != region_id:
+    region_id = complaint_region
+    if isinstance(complaint_region, str) and not complaint_region.upper().startswith("REG"):
+        region = regions_collection.find_one({"region_name": complaint_region})
+        if region is None:
             raise InvalidComplaintAssignmentError(
-                "Officer region must match the complaint region."
+                "Complaint region could not be matched to an active region."
             )
+        region_id = region.get("region_id")
+    if not isinstance(region_id, str) or not region_id:
+        raise InvalidComplaintAssignmentError(
+            "Complaint region is missing; assign it to a verified region before selecting an officer."
+        )
+    if officer.get("region_id") != region_id:
+        raise InvalidComplaintAssignmentError(
+            "Officer region must match the complaint region."
+        )
     if (
         document.get("assigned_department_id") == department_id
         and document.get("assigned_officer_id") == officer_id

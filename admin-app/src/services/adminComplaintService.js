@@ -101,6 +101,11 @@ function normalizeComplaint(complaint) {
       complaint.department_id ||
       complaint.assigned_department_id ||
       "Unassigned",
+    regionLabel:
+      complaint.region_name ||
+      complaint.region ||
+      complaint.region_id ||
+      "Unassigned",
     imageData: complaint.image_data_uri || null,
   };
 }
@@ -125,6 +130,7 @@ export async function getAdminComplaints(filters = {}) {
     status,
     priority,
     departmentId,
+    regionId,
     dateFrom,
     dateTo,
     sort,
@@ -141,6 +147,7 @@ export async function getAdminComplaints(filters = {}) {
       status,
       priority,
       department_id: departmentId,
+      region_id: regionId,
       date_from: dateFrom,
       date_to: dateTo,
       sort,

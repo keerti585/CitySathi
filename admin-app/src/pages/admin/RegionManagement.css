@@ -1,5 +1,146 @@
 /* Region Management page-specific styles use shared administrator tokens. */
 
+.rm-directory-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.rm-map-card {
+  padding-bottom: 14px;
+}
+
+.rm-leaflet-map {
+  width: 100%;
+  height: 370px;
+  border: 1px solid var(--ad-border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.rm-map-head {
+  align-items: center;
+}
+
+.rm-map-view-switch {
+  display: inline-flex;
+  gap: 4px;
+  padding: 3px;
+  border: 1px solid var(--ad-border);
+  border-radius: 8px;
+  background: #f3f7e8;
+}
+
+.rm-map-view-switch button {
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--ad-muted);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.rm-map-view-switch button.rm-map-view-active {
+  background: #fff;
+  color: #1d6b43;
+  box-shadow: 0 1px 3px rgba(20, 45, 28, 0.14);
+}
+
+.rm-map-label-marker {
+  border: 0;
+  background: transparent;
+}
+
+.rm-map-label.leaflet-tooltip {
+  border: 1px solid rgba(24, 58, 40, 0.25);
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.9);
+  color: #153f2a;
+  font-size: 11px;
+  font-weight: 700;
+  box-shadow: 0 1px 4px rgba(20, 45, 28, 0.22);
+}
+
+.rm-map-help {
+  margin: 8px 0 0;
+  color: var(--ad-muted);
+  font-size: 11px;
+}
+
+.rm-selected-region {
+  display: grid;
+  grid-template-columns: minmax(150px, 0.7fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 16px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--ad-border);
+  border-radius: 9px;
+  background: #fbfcf8;
+}
+
+.rm-selected-region h3,
+.rm-selected-region p {
+  margin: 0;
+}
+
+.rm-selected-region h3 {
+  color: var(--ad-text);
+  font-size: 14px;
+}
+
+.rm-selected-region p {
+  margin-top: 5px;
+  color: var(--ad-muted);
+  font-size: 11px;
+}
+
+.rm-selected-region dl {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(100px, 1fr));
+  gap: 10px 14px;
+  margin: 0;
+}
+
+.rm-selected-region dl > div {
+  min-width: 0;
+}
+
+.rm-selected-region dt {
+  color: var(--ad-muted);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.rm-selected-region dd {
+  margin: 3px 0 0;
+  color: var(--ad-text);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.rm-selected-departments {
+  grid-column: span 2;
+}
+
+.rm-verification-details {
+  display: block;
+  margin-top: 5px;
+  color: var(--ad-muted);
+  font-size: 10px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.rm-form-alert ul {
+  margin: 8px 0 0;
+  padding-left: 20px;
+}
+
 .rm-directory-head {
   flex-wrap: wrap;
   gap: 8px 12px;
@@ -280,6 +421,33 @@
   font-size: 11px;
   font-weight: 700;
   line-height: 1.35;
+}
+
+.rm-department-list {
+  min-width: 150px;
+  max-width: 260px;
+  color: var(--ad-muted);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 900px) {
+  .rm-selected-region {
+    grid-template-columns: 1fr;
+  }
+
+  .rm-selected-region dl {
+    grid-template-columns: repeat(2, minmax(100px, 1fr));
+  }
+}
+
+@media (max-width: 560px) {
+  .rm-leaflet-map {
+    height: 300px;
+  }
+
+  .rm-selected-region dl {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 .rm-boundary-missing,

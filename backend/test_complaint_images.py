@@ -1,12 +1,14 @@
 import asyncio
 import json
 import unittest
+from io import BytesIO
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, Mock, patch
 
 from bson import ObjectId
 from fastapi import HTTPException
+from PIL import Image
 from pymongo.errors import AutoReconnect, DuplicateKeyError
 
 from app.dependencies import auth_dependencies
@@ -119,6 +121,7 @@ class ComplaintImageTests(unittest.TestCase):
         image,
         current_user=None,
         prediction=None,
+        authoritative_prediction=None,
         assignment_result=None,
         assignment_error=None,
     ):
@@ -159,7 +162,21 @@ class ComplaintImageTests(unittest.TestCase):
                 return_value=assignment_result,
             )
         )
-        with assignment_patch:
+        detection_patch = (
+            patch.object(
+                complaint_routes,
+                "detect_issue",
+                return_value=authoritative_prediction or prediction,
+            )
+            if prediction
+            else patch.object(complaint_routes, "detect_issue")
+        )
+        if prediction:
+            buffer = BytesIO()
+            Image.new("RGB", (1, 1)).save(buffer, format="PNG")
+            image = FakeUpload(contents=buffer.getvalue())
+            arguments["image"] = image
+        with assignment_patch, detection_patch:
             return asyncio.run(complaint_routes.create_complaint(**arguments))
 
     def test_submit_stores_gridfs_id_and_returns_it(self):
@@ -315,6 +332,47 @@ class ComplaintImageTests(unittest.TestCase):
         self.assertEqual(result["category"], "pothole")
         self.assertEqual(result["detected_issue"], "Road surface damage")
         self.assertEqual(result["confidence"], 0.94)
+
+    def test_authoritative_backend_detection_overrides_citizen_prediction(self):
+        citizen_prediction = {
+            "success": True,
+            "category": "garbage",
+            "detected_issue": "Garbage",
+            "confidence": 0.99,
+        }
+        backend_prediction = {
+            "success": True,
+            "category": "pothole",
+            "detected_issue": "Road surface damage",
+            "confidence": 0.84,
+        }
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ),
+        ):
+            result = self.submit_complaint(
+                FakeUpload(),
+                prediction=citizen_prediction,
+                authoritative_prediction=backend_prediction,
+            )
+
+        stored = self.collection.insert_one.call_args.args[0]
+        self.assertEqual(stored["category"], "pothole")
+        self.assertEqual(stored["ai_analysis"], backend_prediction)
+        self.assertEqual(result["category"], "pothole")
 
     def test_notification_persistence_failure_is_reported_without_losing_complaint(self):
         with (

@@ -234,7 +234,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
                 ],
             )
         self.assertIsNone(invalid)
-        self.assertIn("boundaries are missing or invalid", reason)
+        self.assertIn("missing or invalid", reason)
 
         unverified, reason = resolve_region(
             5,
@@ -263,8 +263,35 @@ class ComplaintAssignmentTests(unittest.TestCase):
                 },
             ],
         )
-        self.assertIsNone(incomplete)
-        self.assertIn("boundaries are missing or invalid", reason)
+        self.assertEqual(incomplete["region_id"], "REG1001")
+        self.assertEqual(reason, "")
+
+        unrelated_invalid = {
+            "region_id": "REG1003",
+            "region_name": "Invalid elsewhere",
+            "status": "active",
+            "boundary_geojson": {
+                "type": "Polygon",
+                "coordinates": [
+                    [[20, 20], [30, 30], [20, 30], [30, 20], [20, 20]]
+                ],
+            },
+        }
+        matched, reason = resolve_region(5, 5, [region, unrelated_invalid])
+        self.assertEqual(matched["region_id"], "REG1001")
+        self.assertEqual(reason, "")
+
+        unverified_overlap = {
+            **region,
+            "region_id": "REG1002",
+            "region_name": "Unverified overlap",
+            "boundary_verified_by": None,
+            "boundary_verified_at": None,
+            "boundary_verification_source": None,
+        }
+        ambiguous, reason = resolve_region(5, 5, [region, unverified_overlap])
+        self.assertIsNone(ambiguous)
+        self.assertIn("multiple region boundaries", reason)
 
     def test_department_resolution_requires_one_active_match(self):
         department = {
@@ -512,7 +539,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
         self.assertIsNone(stored["assigned_officer_name"])
         self.assertEqual(len(stored["status_history"]), 1)
 
-    def test_multiple_eligible_officers_are_not_assigned_arbitrarily(self):
+    def test_multiple_eligible_officers_use_lowest_load_then_officer_id(self):
         complaint_id = ObjectId()
         boundary = {
             "type": "Polygon",
@@ -531,6 +558,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
             }
             for index in (1001, 1002)
         ]
+        existing_complaint_id = ObjectId()
         collections = {
             "complaints_collection": FakeCollection(
                 [
@@ -542,7 +570,13 @@ class ComplaintAssignmentTests(unittest.TestCase):
                         "assignment_status": PENDING_ASSIGNMENT,
                         "assigned_officer_mongo_id": None,
                         "status_history": [{"status": "Pending"}],
-                    }
+                    },
+                    {
+                        "_id": existing_complaint_id,
+                        "assigned_officer_mongo_id": officers[0]["_id"],
+                        "status": "In Progress",
+                        "priority": "Medium",
+                    },
                 ]
             ),
             "regions_collection": FakeCollection(
@@ -585,13 +619,10 @@ class ComplaintAssignmentTests(unittest.TestCase):
         stored = collections["complaints_collection"].find_one(
             {"_id": complaint_id}
         )
-        self.assertEqual(assignment["assignment_status"], PENDING_ASSIGNMENT)
-        self.assertIn("More than one active officer", assignment["assignment_reason"])
-        self.assertIsNone(stored["assigned_officer_mongo_id"])
-        self.assertIsNone(stored["assigned_officer_id"])
-        self.assertIsNone(stored["assigned_officer_name"])
-        self.assertEqual(stored["status"], "Pending")
-        self.assertEqual(len(stored["status_history"]), 1)
+        self.assertEqual(assignment["assignment_status"], ASSIGNED)
+        self.assertEqual(stored["assigned_officer_id"], "OFF1002")
+        self.assertEqual(stored["status"], "Assigned")
+        self.assertEqual(len(stored["status_history"]), 2)
 
     def test_complaint_with_missing_active_boundary_remains_pending(self):
         complaint_id = ObjectId()
@@ -627,7 +658,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
             {"_id": complaint_id}
         )
         self.assertEqual(assignment["assignment_status"], "pending_region_verification")
-        self.assertIn("boundaries are missing or invalid", assignment["assignment_reason"])
+        self.assertIn("missing or invalid", assignment["assignment_reason"])
         self.assertEqual(stored["status"], "Pending")
         self.assertIsNone(stored["assigned_officer_mongo_id"])
         self.assertEqual(len(stored["status_history"]), 1)

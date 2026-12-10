@@ -33,6 +33,17 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
     live.assigned_department ||
     live.department_name ||
     getComplaintDepartment(live);
+  const assignmentEvent = Array.isArray(live.assignment_history)
+    ? live.assignment_history[live.assignment_history.length - 1]
+    : null;
+  const assignedAt = assignmentEvent?.assigned_at
+    ? new Date(assignmentEvent.assigned_at)
+    : null;
+  const region =
+    live.regionLabel ||
+    (typeof live.region === "string" ? live.region : null) ||
+    live.region_id ||
+    "Unassigned";
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -122,8 +133,24 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             <dd>{live.reportedOn}</dd>
           </div>
           <div>
+            <dt>Assigned region</dt>
+            <dd>{region}</dd>
+          </div>
+          <div>
             <dt>Department</dt>
             <dd>{department}</dd>
+          </div>
+          <div>
+            <dt>Assignment status</dt>
+            <dd>{officerId ? "Assigned" : "Unassigned"}</dd>
+          </div>
+          <div>
+            <dt>Assigned on</dt>
+            <dd>
+              {assignedAt && !Number.isNaN(assignedAt.getTime())
+                ? assignedAt.toLocaleString("en-IN")
+                : "—"}
+            </dd>
           </div>
           <div>
             <dt>Assigned officer</dt>

@@ -431,6 +431,7 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
         regions = list(regions_collection.find({"status": "active"}))
 
     matching_regions = []
+    matching_unverified_regions = []
     configured_boundaries = 0
     unresolved_boundaries = 0
     for region in regions:
@@ -443,15 +444,19 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
         configured_boundaries += 1
         try:
             normalized_boundary = normalize_boundary_geojson(boundary)
-            if not _boundary_is_verified(region):
-                unresolved_boundaries += 1
-                continue
             if normalized_boundary is not None and _point_in_normalized_boundary(
                 longitude,
                 latitude,
                 normalized_boundary,
             ):
-                matching_regions.append(region)
+                if all(
+                    isinstance(region.get(field), str) and region[field].strip()
+                    for field in ("region_id", "region_name")
+                ):
+                    if _boundary_is_verified(region):
+                        matching_regions.append(region)
+                    else:
+                        matching_unverified_regions.append(region)
         except ValueError:
             unresolved_boundaries += 1
             logger.error(
@@ -459,11 +464,17 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
                 region.get("region_id", "unknown"),
             )
 
-    if unresolved_boundaries:
+    if len(matching_regions) + len(matching_unverified_regions) > 1:
         return (
             None,
-            "One or more active region boundaries are missing or invalid, or "
-            "have not been verified by an administrator; verification is required.",
+            "Coordinates fall within multiple region boundaries; "
+            "verification is required.",
+        )
+    if matching_unverified_regions:
+        return (
+            None,
+            f"The boundary for {matching_unverified_regions[0].get('region_name', 'the matched region')} "
+            "has not been verified by an administrator.",
         )
     if len(matching_regions) == 1:
         region = matching_regions[0]
@@ -473,11 +484,11 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
         ):
             return None, "The matched region record is missing a valid ID or name."
         return region, ""
-    if len(matching_regions) > 1:
+    if unresolved_boundaries:
         return (
             None,
-            "Coordinates fall within multiple region boundaries; "
-            "verification is required.",
+            "Coordinates do not match a valid active boundary. At least one "
+            "active boundary is missing or invalid; region verification is required.",
         )
     if configured_boundaries == 0:
         return None, "No verified region boundaries are configured; verification is required."
@@ -631,7 +642,25 @@ def assign_complaint(complaint_id) -> dict:
         "updated_at": now,
     }
 
-    if canonical_category is None:
+    confidence = complaint.get("confidence")
+    if (
+        "ai_analysis" in complaint
+        and (
+        isinstance(confidence, (int, float))
+        and not isinstance(confidence, bool)
+        and confidence < 0.5
+        )
+    ):
+        updates.update(
+            assignment_status=PENDING_ASSIGNMENT,
+            assignment_reason="AI confidence is below the automatic-assignment threshold.",
+        )
+    elif "ai_analysis" in complaint and confidence is None:
+        updates.update(
+            assignment_status=PENDING_ASSIGNMENT,
+            assignment_reason="Authoritative AI detection is missing or failed.",
+        )
+    elif canonical_category is None:
         updates.update(
             assignment_status=PENDING_ASSIGNMENT,
             assignment_reason="AI category could not be mapped to a supported category.",
@@ -691,8 +720,55 @@ def assign_complaint(complaint_id) -> dict:
                     and officer["officer_id"].strip()
                     and _active_officer_account(officer)
                 ]
-                if len(eligible) == 1:
-                    officer = eligible[0]
+                if eligible:
+                    workloads = {
+                        officer["_id"]: {"open": 0, "high": 0}
+                        for officer in eligible
+                    }
+                    for assigned_complaint in complaints_collection.find(
+                        {
+                            "assigned_officer_mongo_id": {
+                                "$in": list(workloads)
+                            }
+                        }
+                    ):
+                        if (
+                            str(assigned_complaint.get("status", ""))
+                            .strip()
+                            .casefold()
+                            == "resolved"
+                        ):
+                            continue
+                        officer_load = workloads.get(
+                            assigned_complaint.get("assigned_officer_mongo_id")
+                        )
+                        if officer_load is None:
+                            continue
+                        officer_load["open"] += 1
+                        if (
+                            str(assigned_complaint.get("priority", ""))
+                            .strip()
+                            .casefold()
+                            == "high"
+                        ):
+                            officer_load["high"] += 1
+
+                    is_high_priority = (
+                        str(complaint.get("priority", "")).strip().casefold()
+                        == "high"
+                    )
+                    officer = min(
+                        eligible,
+                        key=lambda candidate: (
+                            workloads[candidate["_id"]]["open"],
+                            (
+                                workloads[candidate["_id"]]["high"]
+                                if is_high_priority
+                                else 0
+                            ),
+                            candidate["officer_id"],
+                        ),
+                    )
                     updates.update(
                         assignment_status=ASSIGNED,
                         assignment_reason=None,
@@ -701,14 +777,6 @@ def assign_complaint(complaint_id) -> dict:
                         assigned_officer_name=officer["name"],
                         assigned_at=now,
                         status="Assigned",
-                    )
-                elif len(eligible) > 1:
-                    updates.update(
-                        assignment_status=PENDING_ASSIGNMENT,
-                        assignment_reason=(
-                            "More than one active officer matches this department and region; "
-                            "the officer directory needs verification."
-                        ),
                     )
                 else:
                     updates.update(

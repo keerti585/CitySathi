@@ -131,3 +131,7 @@ export function clearRegionBoundary(regionId) {
     method: "DELETE",
   });
 }
+
+export function importQgisBoundaries() {
+  return requestRegions("/import/qgis", { method: "POST" });
+}

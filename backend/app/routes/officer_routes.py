@@ -258,8 +258,12 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "priority": 1,
             "department": 1,
             "assigned_department": 1,
+            "department_id": 1,
+            "department_name": 1,
             "region": 1,
             "assigned_region": 1,
+            "region_id": 1,
+            "region_name": 1,
             "area": 1,
             "ward": 1,
             "assigned_officer_id": 1,
@@ -338,6 +342,7 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                     or complaint.get("assigned_region")
                     or complaint.get("area")
                     or complaint.get("ward")
+                    or complaint.get("region_name")
                     or ""
                 ),
                 "priority": complaint.get("priority") or "",
@@ -345,6 +350,7 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                 "department": (
                     complaint.get("department")
                     or complaint.get("assigned_department")
+                    or complaint.get("department_name")
                     or ""
                 ),
                 "assignedOfficerId": (
