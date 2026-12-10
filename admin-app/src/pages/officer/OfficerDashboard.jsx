@@ -25,11 +25,7 @@ import MyComplaints from "./MyComplaints";
 import ComplaintDetails from "./ComplaintDetails";
 import Profile from "./Profile";
 import { clearAuthoritySession } from "../../services/auth";
-import {
-  getOfficerComplaints,
-  updateOfficerComplaint,
-} from "../../services/complaintService";
-import { getComplaintType } from "../../data/complaintsData";
+import { apiRequest, getOfficerToken } from "../../services/api";
 
 // ====================================================
 // LEAFLET MARKER ICON
@@ -70,45 +66,15 @@ const normalizeText = (value) =>
     .replace(/[_-]/g, " ")
     .replace(/\s+/g, " ");
 
-const getComplaintRegion = (complaint) =>
-  complaint.region || complaint.region_name || "Region not available";
-
 const isCompleted = (status) =>
   ["completed", "resolved"].includes(normalizeText(status));
 
-function mapOfficerComplaint(record) {
-  const confidence =
-    typeof record.confidence === "number" &&
-    Number.isFinite(record.confidence)
-      ? record.confidence
-      : null;
-  return {
-    ...record,
-    id: record.complaint_code || record.complaint_id,
-    mongoId: record.complaint_id,
-    type:
-      record.category_label ||
-      record.category ||
-      record.issue_type ||
-      "Uncategorized",
-    category: record.category || "",
-    location: record.address || "Location not provided",
-    department: record.department_name || "Department not provided",
-    region: record.region_name || "Region not available",
-    cityName: record.city_name || "",
-    districtName: record.district_name || "",
-    priority: record.priority || "Not set",
-    assignedOfficerId: record.assigned_officer_id || "",
-    assignedOfficer: record.assigned_officer_name || "Officer",
-    lat: record.latitude,
-    lng: record.longitude,
-    date: record.created_at,
-    imageUrl: record.image_url || "",
-    resolutionPhotoUrl: record.resolution_image_url || "",
-    resolutionRemarks: record.status_remarks || "",
-    aiConfidence: confidence === null ? null : Math.round(confidence * 100),
-  };
-}
+const getComplaintRegion = (complaint) =>
+  complaint.region ||
+  complaint.assignedRegion ||
+  complaint.area ||
+  complaint.ward ||
+  "";
 
 // ====================================================
 // LIVE DATE AND TIME
@@ -429,8 +395,12 @@ function OfficerDashboard() {
   const currentOfficerId =
     officerData.officer_id ||
     officerData.officerId ||
+    officerData.officer_id ||
     officerData.id ||
-    "Officer ID unavailable";
+    officerData._id ||
+    localStorage.getItem("officerId") ||
+    sessionStorage.getItem("officerId") ||
+    "";
 
   const currentOfficerName =
     officerData.name ||
@@ -441,14 +411,16 @@ function OfficerDashboard() {
   const currentOfficerDepartment =
     officerData.department ||
     officerData.assignedDepartment ||
-    "Department not provided";
+    officerData.department_name ||
+    "";
 
   const currentOfficerRegion =
     officerData.region ||
     officerData.assignedRegion ||
     officerData.area ||
     officerData.ward ||
-    "Region not provided";
+    officerData.region_name ||
+    "";
 
   // ==================================================
   // LOGOUT
@@ -480,49 +452,49 @@ function OfficerDashboard() {
   const [priorityFilter, setPriorityFilter] = useState("All");
 
   // ==================================================
-  // Assigned complaint data
-
+  // ASSIGNED COMPLAINT DATA
   // ==================================================
 
+  const officerToken = getOfficerToken();
   const [complaints, setComplaints] = useState([]);
-  const [isLoadingComplaints, setIsLoadingComplaints] = useState(true);
-  const [complaintLoadError, setComplaintLoadError] = useState("");
-  const [complaintRetry, setComplaintRetry] = useState(0);
+  const [complaintsLoading, setComplaintsLoading] = useState(
+    () => Boolean(officerToken)
+  );
+  const [complaintsError, setComplaintsError] = useState(
+    () => officerToken ? "" : "Your Officer session is unavailable. Please sign in again."
+  );
+
+  useEffect(() => {
+    let active = true;
+    if (!officerToken) return undefined;
+
+    apiRequest("/officers/complaints", { token: officerToken })
+      .then((response) => {
+        if (!Array.isArray(response.complaints)) {
+          throw new Error("The server returned an invalid assigned complaints list.");
+        }
+        if (active) setComplaints(response.complaints);
+      })
+      .catch((error) => {
+        if (active) {
+          console.error("Unable to load assigned complaints:", error);
+          setComplaintsError(error.message);
+        }
+      })
+      .finally(() => {
+        if (active) setComplaintsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [officerToken]);
 
   // ==================================================
-  // Server-scoped Officer access
+  // AUTHORIZED COMPLAINTS
   // ==================================================
 
   const officerComplaints = complaints;
-
-  useEffect(() => {
-    let isCurrent = true;
-    const timer = window.setTimeout(() => {
-      if (!isCurrent) return;
-      setIsLoadingComplaints(true);
-      setComplaintLoadError("");
-      getOfficerComplaints()
-        .then((records) => {
-          if (isCurrent) setComplaints(records.map(mapOfficerComplaint));
-        })
-        .catch((error) => {
-          if (isCurrent) {
-            setComplaintLoadError(
-              error instanceof Error
-                ? error.message
-                : "Unable to load assigned complaints."
-            );
-          }
-        })
-        .finally(() => {
-          if (isCurrent) setIsLoadingComplaints(false);
-        });
-    }, 0);
-    return () => {
-      isCurrent = false;
-      window.clearTimeout(timer);
-    };
-  }, [complaintRetry]);
 
   // ==================================================
   // NOTIFICATION MANAGEMENT
@@ -713,8 +685,8 @@ function OfficerDashboard() {
   const pendingCount = officerComplaints.filter(
     (complaint) =>
       normalizeText(complaint.status) === "pending" ||
-      normalizeText(complaint.status) === "assigned" ||
-      normalizeText(complaint.status) === "new"
+      normalizeText(complaint.status) === "new" ||
+      normalizeText(complaint.status) === "assigned"
   ).length;
 
   const inProgressCount = officerComplaints.filter(
@@ -744,7 +716,7 @@ function OfficerDashboard() {
 
       const matchesStatus =
         statusFilter === "All" ||
-        complaint.status === statusFilter;
+        normalizeText(complaint.status) === normalizeText(statusFilter);
 
       const matchesPriority =
         priorityFilter === "All" ||
@@ -766,10 +738,8 @@ function OfficerDashboard() {
     () =>
       officerComplaints.filter(
         (complaint) =>
-          complaint.lat !== null &&
-          complaint.lat !== undefined &&
-          complaint.lng !== null &&
-          complaint.lng !== undefined &&
+          complaint.lat != null &&
+          complaint.lng != null &&
           Number.isFinite(Number(complaint.lat)) &&
           Number.isFinite(Number(complaint.lng))
       ),
@@ -817,12 +787,9 @@ function OfficerDashboard() {
     return renderPage(
       <MyComplaints
         complaints={officerComplaints}
-        isLoading={isLoadingComplaints}
-        errorMessage={complaintLoadError}
-        currentOfficerId={currentOfficerId}
         currentOfficerName={currentOfficerName}
-        currentOfficerDepartment={currentOfficerDepartment}
-        currentOfficerRegion={currentOfficerRegion}
+        complaintsLoading={complaintsLoading}
+        complaintsError={complaintsError}
         onBack={() => setCurrentPage("dashboard")}
         onViewComplaint={openComplaint}
       />
@@ -837,10 +804,8 @@ function OfficerDashboard() {
     return renderPage(
       <AIMapMonitoring
         complaints={officerComplaints}
-        currentOfficerId={currentOfficerId}
-        currentOfficerName={currentOfficerName}
-        currentOfficerDepartment={currentOfficerDepartment}
-        currentOfficerRegion={currentOfficerRegion}
+        complaintsLoading={complaintsLoading}
+        complaintsError={complaintsError}
         onBack={() => setCurrentPage("dashboard")}
       />
     );
@@ -902,9 +867,7 @@ function OfficerDashboard() {
 
             <div>
               <strong>{currentOfficerName}</strong>
-              <small>
-                {currentOfficerDepartment} • {currentOfficerRegion}
-              </small>
+              <small>Officer dashboard</small>
             </div>
           </div>
         </header>
@@ -1000,7 +963,7 @@ function OfficerDashboard() {
 
         <div>
           <h1>
-            Good Morning, {currentOfficerName}! 👋
+            Welcome, {currentOfficerName}! 👋
           </h1>
 
           <p>
@@ -1065,7 +1028,7 @@ function OfficerDashboard() {
             <strong>{currentOfficerName}</strong>
 
             <small>
-              {currentOfficerDepartment} • {currentOfficerRegion}
+              Officer dashboard
             </small>
           </div>
 
@@ -1073,39 +1036,12 @@ function OfficerDashboard() {
         </div>
       </header>
 
-      {/* OFFICER ASSIGNMENT INFORMATION */}
-
-      <section className="card" style={{ marginBottom: "20px" }}>
-        <div
-          style={{
-            display: "flex",
-            flexWrap: "wrap",
-            gap: "24px",
-            padding: "16px",
-          }}
-        >
-          <div>
-            <small>Officer ID</small>
-            <strong style={{ display: "block" }}>
-              {currentOfficerId}
-            </strong>
-          </div>
-
-          <div>
-            <small>Assigned Department</small>
-            <strong style={{ display: "block" }}>
-              {currentOfficerDepartment}
-            </strong>
-          </div>
-
-          <div>
-            <small>Assigned Region</small>
-            <strong style={{ display: "block" }}>
-              {currentOfficerRegion}
-            </strong>
-          </div>
-        </div>
-      </section>
+      {complaintsLoading && (
+        <p role="status">Loading assigned complaints...</p>
+      )}
+      {complaintsError && (
+        <p role="alert">Unable to load assigned complaints: {complaintsError}</p>
+      )}
 
       {/* STATISTICS */}
 
@@ -1208,6 +1144,7 @@ function OfficerDashboard() {
               }
             >
               <option value="All">Status: All</option>
+              <option value="Assigned">Status: Assigned</option>
               <option value="Pending">Status: Pending</option>
               <option value="Assigned">Status: Assigned</option>
               <option value="In Progress">Status: In Progress</option>
@@ -1299,9 +1236,7 @@ function OfficerDashboard() {
                         padding: "30px",
                       }}
                     >
-                      {complaintLoadError
-                        ? "Assigned complaints could not be loaded."
-                        : "No complaints are currently assigned to you."}
+                      No complaints found for the selected filters.
                     </td>
                   </tr>
                 )}
@@ -1317,7 +1252,7 @@ function OfficerDashboard() {
             <div>
               <h2>Complaint Locations</h2>
               <p>
-                Your assigned region: {currentOfficerRegion}
+                Locations of your assigned complaints
               </p>
             </div>
 

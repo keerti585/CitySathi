@@ -1,6 +1,5 @@
-
-import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect, useState } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import Sidebar from "../components/Sidebar";
 import "./TrackComplaint.css";
 
@@ -48,12 +47,50 @@ function getLegacyComplaintImage(complaint) {
 
 function TrackComplaint() {
   const navigate = useNavigate();
+  const { complaintId: routeComplaintId } = useParams();
 
-  const [complaintId, setComplaintId] = useState("");
+  const [complaintId, setComplaintId] = useState(routeComplaintId || "");
   const [complaint, setComplaint] = useState(null);
   const [complaintImage, setComplaintImage] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+
+  const loadComplaint = useCallback(async (id, signal) => {
+    const token =
+      localStorage.getItem("access_token") ||
+      localStorage.getItem("token");
+
+    const response = await fetch(
+      `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
+      {
+        headers: token
+          ? { Authorization: `Bearer ${token}` }
+          : {},
+        signal,
+      }
+    );
+
+    if (response.status === 404) {
+      throw new Error(
+        "Complaint not found. Please check the complaint ID."
+      );
+    }
+
+    if (response.status === 401 || response.status === 403) {
+      throw new Error(
+        "You are not authorized to view this complaint. Please log in again."
+      );
+    }
+
+    if (!response.ok) {
+      throw new Error(
+        `Unable to track complaint (${response.status}).`
+      );
+    }
+
+    const data = await response.json();
+    return data.complaint ?? data;
+  }, []);
 
   async function handleTrack(event) {
     event.preventDefault();
@@ -70,49 +107,51 @@ function TrackComplaint() {
     setComplaint(null);
 
     try {
-      const token =
-        localStorage.getItem("access_token") ||
-        localStorage.getItem("token");
-
-      const response = await fetch(
-        `${API_URL}/api/complaints/${encodeURIComponent(id)}`,
-        {
-          headers: token
-            ? { Authorization: `Bearer ${token}` }
-            : {},
-        }
-      );
-
-      if (response.status === 404) {
-        throw new Error(
-          "Complaint not found. Please check the complaint ID."
-        );
-      }
-
-      if (response.status === 401 || response.status === 403) {
-        throw new Error(
-          "You are not authorized to view this complaint. Please log in again."
-        );
-      }
-
-      if (!response.ok) {
-        throw new Error(
-          `Unable to track complaint (${response.status}).`
-        );
-      }
-
-      const data = await response.json();
-      const record = data.complaint ?? data;
-
+      const record = await loadComplaint(id);
       setComplaint(record);
     } catch (err) {
-      setError(
-        err.message || "Unable to retrieve complaint details."
-      );
+      if (err.name !== "AbortError") {
+        setError(
+          err.message || "Unable to retrieve complaint details."
+        );
+      }
     } finally {
       setLoading(false);
     }
   }
+
+  // Automatically load a complaint when opened through a notification link.
+  useEffect(() => {
+    if (!routeComplaintId) return;
+
+    const controller = new AbortController();
+
+    setComplaintId(routeComplaintId);
+    setLoading(true);
+    setError("");
+    setComplaint(null);
+
+    loadComplaint(routeComplaintId, controller.signal)
+      .then((record) => {
+        if (!controller.signal.aborted) {
+          setComplaint(record);
+        }
+      })
+      .catch((err) => {
+        if (!controller.signal.aborted) {
+          setError(
+            err.message || "Unable to retrieve complaint details."
+          );
+        }
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      });
+
+    return () => controller.abort();
+  }, [routeComplaintId, loadComplaint]);
 
   function getStatus() {
     return String(complaint?.status || "Pending")
@@ -178,21 +217,7 @@ function TrackComplaint() {
     );
   }
 
-  function getAssignmentStatus() {
-    switch (complaint?.assignment_status) {
-      case "assigned":
-        return "Assigned to an Officer";
-      case "pending_region_verification":
-        return "Pending verified region";
-      case "pending_assignment":
-        return "Pending assignment";
-      default:
-        return complaint?.assigned_officer_name
-          ? "Assigned to an Officer"
-          : "Assignment status unavailable";
-    }
-  }
-
+  // Retrieve the complaint image from the backend or use a legacy image URL.
   useEffect(() => {
     let objectUrl;
     const controller = new AbortController();
@@ -213,6 +238,7 @@ function TrackComplaint() {
         complaint.id ??
         complaint._id ??
         complaintId;
+
       const token =
         localStorage.getItem("access_token") ||
         localStorage.getItem("token");
@@ -224,7 +250,9 @@ function TrackComplaint() {
 
       try {
         const response = await fetch(
-          `${API_URL}/api/complaints/${encodeURIComponent(String(id))}/image`,
+          `${API_URL}/api/complaints/${encodeURIComponent(
+            String(id)
+          )}/image`,
           {
             headers: {
               Authorization: `Bearer ${token}`,
@@ -240,6 +268,7 @@ function TrackComplaint() {
         }
 
         const imageBlob = await response.blob();
+
         if (!controller.signal.aborted) {
           objectUrl = URL.createObjectURL(imageBlob);
           setComplaintImage(objectUrl);
@@ -256,6 +285,7 @@ function TrackComplaint() {
 
     return () => {
       controller.abort();
+
       if (objectUrl) {
         URL.revokeObjectURL(objectUrl);
       }
@@ -279,7 +309,6 @@ function TrackComplaint() {
   }
 
   const currentStatus = getStatus();
-
   const isRejected = currentStatus === "rejected";
 
   const steps = [
@@ -300,7 +329,8 @@ function TrackComplaint() {
     },
     {
       title: "Assigned",
-      description: "Your complaint has been assigned to the concerned department.",
+      description:
+        "Your complaint has been assigned to the concerned department.",
       statuses: [
         "assigned",
       ],
@@ -330,13 +360,9 @@ function TrackComplaint() {
 
   return (
     <div className="dashboard-layout">
-      {/* Shared Sidebar - Do not change its design */}
       <Sidebar />
 
-      {/* Track Complaint Main Content */}
       <main className="citizen-reports-main track-main">
-
-        {/* Topbar */}
         <header className="track-topbar">
           <div>
             <h1>Track Complaint</h1>
@@ -353,15 +379,15 @@ function TrackComplaint() {
         </header>
 
         <div className="track-content">
-
-          {/* Search Section */}
           <section className="track-search-card">
             <div className="track-search-heading">
               <div>
                 <span className="track-eyebrow">
                   COMPLAINT TRACKING
                 </span>
+
                 <h2>Find Your Complaint</h2>
+
                 <p>
                   Enter your complaint ID to check the latest status
                   of your submitted report.
@@ -405,16 +431,15 @@ function TrackComplaint() {
 
           {complaint && (
             <>
-              {/* Success Message */}
               <div className="track-success">
                 <span className="track-success-icon">✓</span>
                 <strong>Complaint found!</strong>
-                <span>Your complaint details are displayed below.</span>
+                <span>
+                  Your complaint details are displayed below.
+                </span>
               </div>
 
-              {/* Complaint Information */}
               <section className="track-overview-card">
-
                 <div className="track-overview-heading">
                   <div>
                     <span className="track-eyebrow">
@@ -441,7 +466,6 @@ function TrackComplaint() {
 
                 <div className="track-details-content">
                   <div className="track-details-left">
-
                     <div className="track-detail-grid">
                       <div>
                         <span>Issue Type</span>
@@ -481,7 +505,6 @@ function TrackComplaint() {
                     )}
                   </div>
 
-                  {/* Complaint Photo */}
                   <div className="track-photo-section">
                     <h3>Complaint Photo</h3>
 
@@ -501,14 +524,15 @@ function TrackComplaint() {
                 </div>
               </section>
 
-              {/* Progress Timeline */}
               <section className="track-timeline-card">
                 <div className="track-timeline-heading">
                   <div>
                     <span className="track-eyebrow">
                       STATUS UPDATES
                     </span>
+
                     <h2>Complaint Progress</h2>
+
                     <p>
                       Follow the different stages of your complaint.
                     </p>
@@ -518,6 +542,7 @@ function TrackComplaint() {
                 {isRejected ? (
                   <div className="track-rejected">
                     <span className="track-timeline-icon">!</span>
+
                     <div>
                       <h3>Complaint Rejected</h3>
                       <p>
@@ -529,7 +554,6 @@ function TrackComplaint() {
                   </div>
                 ) : (
                   <div className="track-progress-layout">
-
                     <div className="track-timeline">
                       {steps.map((step, index) => {
                         const completed =
@@ -570,9 +594,9 @@ function TrackComplaint() {
                       })}
                     </div>
 
-                    {/* Department and Current Status */}
                     <aside className="track-assignment-card">
                       <div className="track-assignment-icon">▦</div>
+
                       <div>
                         <span>Assigned Department</span>
                         <strong>{getDepartment()}</strong>
@@ -595,6 +619,7 @@ function TrackComplaint() {
 
                       <div className="track-current-status">
                         <span>Current Status</span>
+
                         <strong
                           className={`track-status-badge status-${currentStatus.replace(
                             /\s+/g,
@@ -605,7 +630,6 @@ function TrackComplaint() {
                         </strong>
                       </div>
                     </aside>
-
                   </div>
                 )}
 
@@ -628,7 +652,6 @@ function TrackComplaint() {
                   )}
               </section>
 
-              {/* Action Buttons */}
               <div className="track-actions">
                 <button
                   className="track-secondary-btn"

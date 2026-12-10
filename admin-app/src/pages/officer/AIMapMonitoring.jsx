@@ -9,6 +9,13 @@ import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import "./AIMapMonitoring.css";
 
+const normalizeValue = (value) =>
+  String(value || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[_-]/g, " ")
+    .replace(/\s+/g, " ");
+
 // Fix Leaflet marker icons
 delete L.Icon.Default.prototype._getIconUrl;
 
@@ -20,200 +27,6 @@ L.Icon.Default.mergeOptions({
   shadowUrl:
     "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
 });
-
-// ==================================================
-// CURRENT LOGGED-IN OFFICER
-// ==================================================
-
-const currentOfficerId = "OFFICER-001";
-const currentOfficerName = "Officer A";
-const currentOfficerDepartment = "Waste Management";
-
-// ==================================================
-// COMPLAINT DATA
-// ==================================================
-
-const complaints = [
-  {
-    id: "CC-10248",
-    type: "Garbage",
-    department: "Waste Management",
-
-    assignedOfficerId: "OFFICER-001",
-    assignedOfficer: "Officer A",
-
-    location: "Vidyagiri, Bagalkot",
-    priority: "High",
-    status: "In Progress",
-
-    worker: "Worker A",
-    workerId: "WORKER-001",
-
-    task: "Clear garbage from reported location",
-
-    lat: 16.1778,
-    lng: 75.6961,
-  },
-
-  {
-    id: "CC-10247",
-    type: "Pothole",
-    department: "Roads & Infrastructure",
-
-    assignedOfficerId: "OFFICER-002",
-    assignedOfficer: "Officer B",
-
-    location: "Basaveshwar Main Road, Bagalkot",
-    priority: "Medium",
-    status: "Pending",
-
-    worker: "Worker E",
-    workerId: "WORKER-005",
-
-    task: "Repair reported pothole",
-
-    lat: 16.1815,
-    lng: 75.6952,
-  },
-
-  {
-    id: "CC-10246",
-    type: "Street Light",
-    department: "Electrical / Street Lighting",
-
-    assignedOfficerId: "OFFICER-003",
-    assignedOfficer: "Officer C",
-
-    location: "College Road, Bagalkot",
-    priority: "High",
-    status: "In Progress",
-
-    worker: "Worker F",
-    workerId: "WORKER-006",
-
-    task: "Repair damaged street light",
-
-    lat: 16.1752,
-    lng: 75.6915,
-  },
-
-  {
-    id: "CC-10245",
-    type: "Water Leakage",
-    department: "Water Supply",
-
-    assignedOfficerId: "OFFICER-004",
-    assignedOfficer: "Officer D",
-
-    location: "Sector 4, Bagalkot",
-    priority: "Medium",
-    status: "Pending",
-
-    worker: "Worker G",
-    workerId: "WORKER-007",
-
-    task: "Inspect and repair water leakage",
-
-    lat: 16.184,
-    lng: 75.7005,
-  },
-];
-
-// ==================================================
-// AI WORKER DATA
-// ==================================================
-
-const workers = [
-  {
-    name: "Worker A",
-    workerId: "WORKER-001",
-
-    complaint: "CC-10248",
-
-    assignedOfficerId: "OFFICER-001",
-    assignedOfficer: "Officer A",
-
-    department: "Waste Management",
-
-    location: "Vidyagiri, Bagalkot",
-
-    lat: 16.1785,
-    lng: 75.697,
-
-    status: "Working",
-  },
-
-  {
-    name: "Worker E",
-    workerId: "WORKER-005",
-
-    complaint: "CC-10247",
-
-    assignedOfficerId: "OFFICER-002",
-    assignedOfficer: "Officer B",
-
-    department: "Roads & Infrastructure",
-
-    location: "Basaveshwar Main Road, Bagalkot",
-
-    lat: 16.182,
-    lng: 75.6945,
-
-    status: "Assigned",
-  },
-
-  {
-    name: "Worker F",
-    workerId: "WORKER-006",
-
-    complaint: "CC-10246",
-
-    assignedOfficerId: "OFFICER-003",
-    assignedOfficer: "Officer C",
-
-    department: "Electrical / Street Lighting",
-
-    location: "College Road, Bagalkot",
-
-    lat: 16.1758,
-    lng: 75.6922,
-
-    status: "Working",
-  },
-
-  {
-    name: "Worker G",
-    workerId: "WORKER-007",
-
-    complaint: "CC-10245",
-
-    assignedOfficerId: "OFFICER-004",
-    assignedOfficer: "Officer D",
-
-    department: "Water Supply",
-
-    location: "Sector 4, Bagalkot",
-
-    lat: 16.1848,
-    lng: 75.7012,
-
-    status: "Assigned",
-  },
-];
-
-// ==================================================
-// FILTER FOR CURRENT OFFICER
-// ==================================================
-
-const officerComplaints = complaints.filter(
-  (complaint) =>
-    complaint.assignedOfficerId === currentOfficerId
-);
-
-const officerWorkers = workers.filter(
-  (worker) =>
-    worker.assignedOfficerId === currentOfficerId
-);
 
 // ==================================================
 // CUSTOM COMPLAINT ICON
@@ -253,28 +66,59 @@ const workerIcon = L.divIcon({
 // COMPONENT
 // ==================================================
 
-function AIMapMonitoring({ onBack }) {
+function AIMapMonitoring({
+  complaints = [],
+  onBack,
+  complaintsLoading = false,
+  complaintsError = "",
+}) {
 
   // ------------------------------------------------
   // STATISTICS
   // ------------------------------------------------
 
-  const activeComplaints = officerComplaints.filter(
+  const tasksInProgress = complaints.filter(
     (complaint) =>
-      complaint.status !== "Completed"
+      normalizeValue(complaint.status) === "in progress"
   ).length;
 
-  const assignedWorkers = officerWorkers.length;
-
-  const tasksInProgress = officerComplaints.filter(
+  const highPriority = complaints.filter(
     (complaint) =>
-      complaint.status === "In Progress"
+      normalizeValue(complaint.priority) === "high"
   ).length;
 
-  const highPriority = officerComplaints.filter(
+  const mappedComplaints = complaints.filter(
     (complaint) =>
-      complaint.priority === "High"
-  ).length;
+      complaint.lat != null &&
+      complaint.lng != null &&
+      Number.isFinite(Number(complaint.lat)) &&
+      Number.isFinite(Number(complaint.lng))
+  );
+
+  const officerWorkers = complaints.flatMap((complaint) => {
+    const lat = Number(complaint.workerLat);
+    const lng = Number(complaint.workerLng);
+    if (
+      !complaint.worker ||
+      complaint.workerLat == null ||
+      complaint.workerLng == null ||
+      !Number.isFinite(lat) ||
+      !Number.isFinite(lng)
+    ) {
+      return [];
+    }
+
+    return [{
+      name: complaint.worker,
+      workerId: complaint.workerId || complaint.id,
+      complaint: complaint.id,
+      department: complaint.department || "",
+      location: complaint.location || "",
+      lat,
+      lng,
+      status: complaint.status || "",
+    }];
+  });
 
   return (
     <div className="ai-map-page">
@@ -300,7 +144,7 @@ function AIMapMonitoring({ onBack }) {
 
           <p>
             Monitor your assigned complaints and
-            AI-assigned worker locations.
+            available worker locations.
           </p>
 
         </div>
@@ -312,38 +156,6 @@ function AIMapMonitoring({ onBack }) {
           </span>
 
           AI Monitoring Active
-
-        </div>
-
-      </div>
-
-
-      {/* ==================================================
-          OFFICER INFORMATION
-      ================================================== */}
-
-      <div
-        className="map-info-banner"
-        style={{
-          marginBottom: "20px",
-        }}
-      >
-
-        <div className="map-info-icon">
-          👤
-        </div>
-
-        <div>
-
-          <strong>
-            {currentOfficerName} •{" "}
-            {currentOfficerDepartment}
-          </strong>
-
-          <p>
-            Showing only complaints and AI-assigned
-            workers assigned to this officer.
-          </p>
 
         </div>
 
@@ -365,32 +177,11 @@ function AIMapMonitoring({ onBack }) {
           <div>
 
             <span>
-              Active Complaints
+              Total Assigned
             </span>
 
             <strong>
-              {activeComplaints}
-            </strong>
-
-          </div>
-
-        </div>
-
-
-        <div className="map-stat-card">
-
-          <div className="map-stat-icon worker">
-            👷
-          </div>
-
-          <div>
-
-            <span>
-              AI Assigned Workers
-            </span>
-
-            <strong>
-              {assignedWorkers}
+              {complaints.length}
             </strong>
 
           </div>
@@ -485,8 +276,7 @@ function AIMapMonitoring({ onBack }) {
             </h2>
 
             <p>
-              {currentOfficerDepartment} •
-              Bagalkot civic service monitoring
+              Assigned complaint locations and available worker locations
             </p>
 
           </div>
@@ -560,14 +350,13 @@ function AIMapMonitoring({ onBack }) {
                 COMPLAINT MARKERS
             ================================================== */}
 
-            {officerComplaints.map(
+            {mappedComplaints.map(
               (complaint) => (
-
                 <Marker
                   key={complaint.id}
                   position={[
-                    complaint.lat,
-                    complaint.lng,
+                    Number(complaint.lat),
+                    Number(complaint.lng),
                   ]}
                   icon={complaintIcon}
                 >
@@ -643,7 +432,6 @@ function AIMapMonitoring({ onBack }) {
                   </Popup>
 
                 </Marker>
-
               )
             )}
 
@@ -729,7 +517,28 @@ function AIMapMonitoring({ onBack }) {
           EMPTY STATE
       ================================================== */}
 
-      {officerComplaints.length === 0 && (
+      {complaintsLoading && (
+        <div className="map-monitor-note" role="status">
+          <span>ℹ️</span>
+          <div>
+            <strong>Loading assigned complaints</strong>
+          </div>
+        </div>
+      )}
+
+      {complaintsError && (
+        <div className="map-monitor-note" role="alert">
+          <span>⚠️</span>
+          <div>
+            <strong>Unable to load assigned complaints</strong>
+            <p>{complaintsError}</p>
+          </div>
+        </div>
+      )}
+
+      {complaints.length === 0 &&
+        !complaintsLoading &&
+        !complaintsError && (
 
         <div className="map-monitor-note">
 

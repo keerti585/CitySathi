@@ -1,4 +1,3 @@
-
 fastapi
 uvicorn[standard]
 pymongo
@@ -14,3 +13,4 @@ torch
 torchvision
 python-multipart
 Pillow
+boto3

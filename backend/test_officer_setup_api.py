@@ -18,7 +18,7 @@ import jwt
 from app.main import app
 from app.routes.admin_auth_routes import JWT_ALGORITHM, JWT_SECRET
 from app.routes.officer_setup_routes import OFFICER_SETUP_AUTH_PURPOSE
-from app.services import officer_service
+from app.services import admin_officer_service, officer_service
 from app.services.otp_service import hash_otp
 
 
@@ -27,11 +27,23 @@ class FakeCollection:
         self.documents = []
         self.lock = threading.Lock()
 
-    def find_one(self, query):
+    def find_one(self, query, _projection=None):
         with self.lock:
             for document in self.documents:
                 if self._matches(document, query):
                     return deepcopy(document)
+        return None
+
+    def find_one_and_update(self, query, update, return_document=None):
+        del return_document
+        with self.lock:
+            for document in self.documents:
+                if not self._matches(document, query):
+                    continue
+                document.update(deepcopy(update.get("$set", {})))
+                for key in update.get("$unset", {}):
+                    document.pop(key, None)
+                return deepcopy(document)
         return None
 
     def update_one(self, query, update):
@@ -121,11 +133,28 @@ class OfficerSetupAPITests(unittest.TestCase):
 
     def setUp(self):
         self.original_officers = officer_service.officers_collection
+        self.original_admin_officers = admin_officer_service.officers_collection
+        self.original_departments = officer_service.departments_collection
+        self.original_regions = officer_service.regions_collection
         officer_service.officers_collection = FakeCollection()
+        admin_officer_service.officers_collection = officer_service.officers_collection
+        officer_service.departments_collection = FakeCollection()
+        officer_service.regions_collection = FakeCollection()
+        officer_service.departments_collection.documents.append({
+            "department_id": "DEP1001",
+            "department_name": "Roads",
+        })
+        officer_service.regions_collection.documents.append({
+            "region_id": "REG1001",
+            "region_name": "North",
+        })
         self.addCleanup(self.restore_officers)
 
     def restore_officers(self):
         officer_service.officers_collection = self.original_officers
+        admin_officer_service.officers_collection = self.original_admin_officers
+        officer_service.departments_collection = self.original_departments
+        officer_service.regions_collection = self.original_regions
 
     def add_officer(
         self,
@@ -139,11 +168,15 @@ class OfficerSetupAPITests(unittest.TestCase):
         officer = {
             "_id": ObjectId(),
             "officer_id": self.officer_id,
+            "name": "Test Officer",
             "email": self.email,
+            "phone_number": "9876543210",
+            "department_id": "DEP1001",
+            "region_id": "REG1001",
             "setup_code_hash": hash_otp(
                 self.email,
                 self.setup_code,
-                officer_service.OFFICER_SETUP_CODE_PURPOSE,
+                admin_officer_service.OFFICER_SETUP_CODE_PURPOSE,
             ),
             "setup_code_expires_at": expires_at
             or now + timedelta(hours=24),
@@ -165,6 +198,16 @@ class OfficerSetupAPITests(unittest.TestCase):
             {
                 "officer_id": officer_id or self.officer_id,
                 "setup_code": setup_code or self.setup_code,
+            },
+        )
+
+    def complete(self, setup_token, new_password="secure-password"):
+        return request(
+            "POST",
+            "/officer/setup/complete",
+            {
+                "setup_token": setup_token,
+                "new_password": new_password,
             },
         )
 
@@ -300,6 +343,76 @@ class OfficerSetupAPITests(unittest.TestCase):
         self.assertIsNone(
             officer_service.officers_collection.documents[0]["password_hash"]
         )
+
+    def test_completion_activates_account_once_and_clears_setup_fields(self):
+        stored = self.add_officer()
+        _, verification = self.verify()
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            responses = list(
+                executor.map(
+                    lambda _: self.complete(verification["setup_token"]),
+                    range(2),
+                )
+            )
+        statuses = [status_code for status_code, _ in responses]
+        self.assertCountEqual(statuses, [200, 409])
+        response = next(
+            body for status_code, body in responses if status_code == 200
+        )
+        self.assertEqual(
+            response["message"],
+            "Officer account activated successfully.",
+        )
+        self.assertTrue(stored["activated"])
+        self.assertEqual(stored["status"], "active")
+        self.assertTrue(
+            officer_service.password_hash.verify(
+                "secure-password",
+                stored["password_hash"],
+            )
+        )
+        self.assertIsNotNone(stored["password_set_at"])
+        for field in (
+            "setup_code_hash",
+            "setup_code_created_at",
+            "setup_code_expires_at",
+            "setup_code_used",
+            "setup_code_used_at",
+            "setup_code_attempts",
+        ):
+            self.assertNotIn(field, stored)
+
+    def test_completion_rejects_expired_or_wrong_purpose_tokens(self):
+        now = datetime.now(timezone.utc)
+        expired_token = jwt.encode(
+            {
+                "sub": self.officer_id,
+                "officer_id": self.officer_id,
+                "purpose": OFFICER_SETUP_AUTH_PURPOSE,
+                "iat": now - timedelta(minutes=20),
+                "exp": now - timedelta(minutes=10),
+            },
+            JWT_SECRET,
+            algorithm=JWT_ALGORITHM,
+        )
+        wrong_purpose_token = jwt.encode(
+            {
+                "sub": self.officer_id,
+                "officer_id": self.officer_id,
+                "purpose": "password_reset",
+                "iat": now,
+                "exp": now + timedelta(minutes=10),
+            },
+            JWT_SECRET,
+            algorithm=JWT_ALGORITHM,
+        )
+
+        expired_status, _ = self.complete(expired_token)
+        wrong_purpose_status, _ = self.complete(wrong_purpose_token)
+
+        self.assertEqual(expired_status, 401)
+        self.assertEqual(wrong_purpose_status, 401)
 
 
 if __name__ == "__main__":

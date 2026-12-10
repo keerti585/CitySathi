@@ -11,23 +11,21 @@ from pymongo.errors import PyMongoError
 from app.routes.admin_auth_routes import JWT_ALGORITHM, JWT_SECRET
 from app.services.complaint_assignment_service import reconcile_pending_complaints
 from app.services.otp_service import OTPServiceError
-from app.services.officer_service import (
-    DuplicateOfficerEmailError,
+from app.services.admin_officer_service import (
     ExpiredOfficerSetupCodeError,
     InactiveOfficerDepartmentError,
     InactiveOfficerRegionError,
     InvalidDepartmentIdError,
     InvalidOfficerRegionIdError,
     InvalidOfficerSetupCredentialsError,
-    OfficerAlreadyActiveForRegionError,
-    OfficerDepartmentNotFoundError,
+    OFFICER_ID_PATTERN,
     OfficerNotEligibleForSetupError,
     OfficerRegionNotFoundError,
     OfficerSetupAttemptsExceededError,
     UsedOfficerSetupCodeError,
-    complete_officer_setup,
     verify_officer_setup_code,
 )
+from app.services.officer_service import OfficerServiceError, complete_officer_setup
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/officer/setup", tags=["Officer Setup"])
@@ -52,16 +50,8 @@ class OfficerSetupVerificationResponse(BaseModel):
 class OfficerSetupCompletionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    setup_token: StrictStr = Field(min_length=1, max_length=2000)
-    password: StrictStr = Field(min_length=8, max_length=128)
-
-
-class OfficerSetupCompletionResponse(BaseModel):
-    officer_id: str
-    name: str
-    email: str
-    status: Literal["active"]
-    complaints_assigned: int
+    setup_token: StrictStr = Field(min_length=1, max_length=2048)
+    new_password: StrictStr = Field(min_length=8, max_length=128)
 
 
 def _database_unavailable(exc: PyMongoError) -> None:
@@ -157,93 +147,58 @@ async def verify_setup_code(request: Request):
         _database_unavailable(exc)
 
 
-@router.post(
-    "/complete",
-    response_model=OfficerSetupCompletionResponse,
-)
-def complete_setup(body: OfficerSetupCompletionRequest):
+@router.post("/complete")
+def complete_setup(request: OfficerSetupCompletionRequest):
     try:
-        payload = jwt.decode(
-            body.setup_token,
+        claims = jwt.decode(
+            request.setup_token,
             JWT_SECRET,
             algorithms=[JWT_ALGORITHM],
+            options={
+                "require": ["exp", "sub", "officer_id", "purpose"],
+            },
         )
-    except jwt.ExpiredSignatureError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Officer setup session has expired. Verify the setup code again.",
-        ) from exc
     except jwt.InvalidTokenError as exc:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Officer setup session.",
+            detail="Setup token is invalid or expired.",
         ) from exc
 
-    officer_id = payload.get("officer_id")
+    if not isinstance(claims, dict):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Setup token is invalid or expired.",
+        )
+
+    officer_id = claims.get("officer_id")
     if (
-        payload.get("purpose") != OFFICER_SETUP_AUTH_PURPOSE
+        claims.get("purpose") != OFFICER_SETUP_AUTH_PURPOSE
         or not isinstance(officer_id, str)
-        or payload.get("sub") != officer_id
+        or claims.get("sub") != officer_id
+        or not OFFICER_ID_PATTERN.fullmatch(officer_id)
     ):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Invalid Officer setup session.",
+            detail="Setup token is invalid or expired.",
         )
 
     try:
-        officer = complete_officer_setup(officer_id, body.password)
-        assigned_count = reconcile_pending_complaints(
-            department_id=officer.get("department_id"),
-            region_id=officer.get("region_id"),
-        )
-        return {
-            **officer,
-            "complaints_assigned": assigned_count,
-        }
-    except InvalidOfficerSetupCredentialsError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Officer setup credentials are invalid or expired.",
-        ) from exc
-    except (
-        OfficerNotEligibleForSetupError,
-        OfficerAlreadyActiveForRegionError,
-    ) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-    except DuplicateOfficerEmailError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-    except (InactiveOfficerDepartmentError, InactiveOfficerRegionError) as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail=str(exc),
-        ) from exc
-    except (InvalidDepartmentIdError, InvalidOfficerRegionIdError) as exc:
+        complete_officer_setup(officer_id, request.new_password)
+    except OfficerServiceError as exc:
+        message = str(exc)
+        if "already been completed" in message:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=message,
+            ) from exc
+        if "unavailable" in message:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=message,
+            ) from exc
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=str(exc),
+            detail=message,
         ) from exc
-    except OfficerDepartmentNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except OfficerRegionNotFoundError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=str(exc),
-        ) from exc
-    except PyMongoError as exc:
-        logger.exception("Officer setup completion or assignment failed.")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=(
-                "Officer setup may have completed, but assignment could not be "
-                "refreshed. Check the Officer status and retry after recovery."
-            ),
-        ) from exc
+
+    return {"message": "Officer account activated successfully."}

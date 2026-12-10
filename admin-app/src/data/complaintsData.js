@@ -1,4 +1,11 @@
-import { Construction, Trash2, Lightbulb, Waves, Droplets, Wind } from "lucide-react";
+import {
+  Construction,
+  Trash2,
+  Lightbulb,
+  Waves,
+  Droplets,
+  MoreHorizontal,
+} from "lucide-react";
 
 export const STATUS_OPTIONS = ["Pending", "Assigned", "In Progress", "Resolved"];
 export const PRIORITY_OPTIONS = ["High", "Medium", "Low"];
@@ -9,17 +16,38 @@ export const TYPE_META = {
   "Street Light": { color: "#e0b83c", icon: Lightbulb },
   Drainage: { color: "#3f8f8a", icon: Waves },
   "Water Leakage": { color: "#4a90a4", icon: Droplets },
-  Pollution: { color: "#7a6a9a", icon: Wind },
+  "Garbage Collection": { color: "#2f8f5b", icon: Trash2 },
+  "Road Maintenance": { color: "#c93735", icon: Construction },
+  "Road Damage": { color: "#c93735", icon: Construction },
+  "Other Issues": { color: "#7851a9", icon: MoreHorizontal },
 };
 
 export function getComplaintType(complaint) {
+  if (!complaint) return "";
+
   return (
     complaint.type ||
     complaint.category ||
     complaint.issue_type ||
-    complaint.issueType ||
+    complaint.complaint_type ||
     ""
   );
+}
+
+export function getAdministratorCategoryOptions(categories = []) {
+  const values = [
+    ...Object.keys(TYPE_META),
+    "Uncategorized",
+    ...categories.map((category) =>
+      typeof category === "string" ? category : category?.category
+    ),
+  ];
+  return [...new Set(values.filter(
+    (category) =>
+      typeof category === "string" &&
+      category.trim() &&
+      category.trim().toLowerCase() !== "pollution"
+  ))];
 }
 
 export function statusClass(status) {

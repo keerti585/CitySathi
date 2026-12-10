@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   Mail,
   LockKeyhole,
@@ -12,13 +12,15 @@ import {
 } from "lucide-react";
 
 import "./OfficerLogin.css";
-import { loginAuthority } from "../../services/auth";
+import { apiRequest } from "../../services/api";
+import { clearAuthoritySession } from "../../services/auth";
 
 function OfficerLogin() {
   const navigate = useNavigate();
+  const { state } = useLocation();
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
-  const [email, setEmail] = useState("");
+  const [officerId, setOfficerId] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
@@ -27,14 +29,25 @@ function OfficerLogin() {
     event.preventDefault();
     setError("");
 
-    if (!email.trim() || !password) {
-      setError("Please enter your email address and password.");
+    if (!officerId.trim() || !password) {
+      setError("Please enter your Officer ID and password.");
       return;
     }
 
     setLoading(true);
     try {
-      await loginAuthority("officer", email.trim(), password);
+      const result = await apiRequest("/officers/login", {
+        method: "POST",
+        body: JSON.stringify({
+          officer_id: officerId.trim(),
+          password,
+        }),
+      });
+      clearAuthoritySession();
+      const storage = rememberMe ? localStorage : sessionStorage;
+      storage.setItem("officerToken", result.access_token);
+      storage.setItem("officerData", JSON.stringify(result.user));
+      storage.setItem("officerId", result.user.id);
       navigate("/officer/dashboard", { replace: true });
     } catch (loginError) {
       setError(loginError.message || "Unable to log in. Please try again.");
@@ -42,10 +55,6 @@ function OfficerLogin() {
       setLoading(false);
     }
   };
-  const handleForgotPassword = () => {
-    setError("Please contact your system administrator to reset your password.");
-  };
-
   return (
     <div className="auth-page">
       {/* LOGO: top-left corner */}
@@ -101,18 +110,17 @@ function OfficerLogin() {
 
           <form className="auth-form" onSubmit={handleLogin}>
             <div className="field">
-              <label htmlFor="officer-email">Email ID</label>
+              <label htmlFor="officer-id">Officer ID</label>
               <div className="input-wrap">
                 <Mail className="input-icon" size={21} aria-hidden="true" />
                 <input
-                  id="officer-email"
-                  type="email"
-                  inputMode="email"
-                  placeholder="Enter your email"
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  id="officer-id"
+                  type="text"
+                  placeholder="Enter your Officer ID"
+                  value={officerId}
+                  onChange={(event) => setOfficerId(event.target.value)}
                   autoComplete="username"
-                  aria-label="Email ID"
+                  aria-label="Officer ID"
                   required
                 />
               </div>
@@ -154,15 +162,14 @@ function OfficerLogin() {
                 <span>Remember me</span>
               </label>
 
-              <button
-                type="button"
-                className="forgot-button"
-                onClick={handleForgotPassword}
-              >
-                Forgot password?
-              </button>
+              <Link className="forgot-button" to="/officer/register">
+                Activate account
+              </Link>
             </div>
 
+            {state?.message && (
+              <p className="login-success" role="status">{state.message}</p>
+            )}
             {error && (
               <p className="login-error" role="alert">
                 {error}

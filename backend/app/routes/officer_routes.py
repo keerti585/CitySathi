@@ -1,0 +1,502 @@
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, EmailStr, Field
+from pymongo.errors import PyMongoError
+
+from app.db.mongodb import database
+from app.services.officer_service import (
+    OfficerServiceError,
+    activate_officer,
+    authenticate_officer,
+    change_officer_password,
+    create_officer,
+    get_active_officer,
+    list_officers,
+    reset_officer_password,
+    reset_officer_activation_code,
+    update_officer,
+    update_officer_profile,
+    verify_officer_activation,
+)
+from app.services.officer_security_services import (
+    OfficerSecurityDependencyUnavailable,
+    check_officer_rate_limit,
+    get_officer_security_store,
+)
+from app.services.security import (
+    create_officer_access_token,
+    require_admin,
+    require_officer,
+)
+
+router = APIRouter(prefix="/officers", tags=["Officers"])
+officers_collection = database["officers"]
+users_collection = database["users"]
+complaints_collection = database["complaints"]
+
+
+class OfficerLoginRequest(BaseModel):
+    officer_id: str = Field(min_length=3, max_length=32)
+    password: str = Field(min_length=1, max_length=128)
+
+
+class VerifyActivationRequest(BaseModel):
+    officer_id: str = Field(min_length=3, max_length=32)
+    activation_code: str = Field(min_length=32, max_length=128)
+
+
+class ActivateOfficerRequest(BaseModel):
+    setup_token: str = Field(min_length=20, max_length=200)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class CreateOfficerRequest(BaseModel):
+    officer_id: str = Field(min_length=3, max_length=32)
+    name: str = Field(min_length=1, max_length=100)
+    email: EmailStr
+    phone: str = Field(min_length=1, max_length=32)
+    department: str = Field(min_length=1, max_length=100)
+    region: str = Field(min_length=1, max_length=100)
+    status: str = Field(pattern=r"^(Active|Inactive)$")
+    activation_code: str = Field(min_length=32, max_length=128)
+
+
+class UpdateOfficerRequest(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    email: EmailStr
+    phone: str = Field(min_length=1, max_length=32)
+    department: str = Field(min_length=1, max_length=100)
+    region: str = Field(min_length=1, max_length=100)
+    status: str = Field(pattern=r"^(Active|Inactive)$")
+
+
+class UpdateOfficerProfileRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    email: EmailStr | None = None
+    phone: str | None = Field(default=None, min_length=1, max_length=32)
+
+
+class ChangeOfficerPasswordRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ResetOfficerPasswordRequest(BaseModel):
+    new_password: str = Field(min_length=8, max_length=128)
+
+
+class ResetActivationCodeRequest(BaseModel):
+    activation_code: str = Field(min_length=32, max_length=128)
+
+
+def _service_error(exc: OfficerServiceError):
+    message = str(exc)
+    status_code = 400
+    if "not found" in message:
+        status_code = 404
+    elif "already assigned" in message:
+        status_code = 409
+    elif "unavailable" in message or "configuration" in message or "not configured" in message:
+        status_code = 503
+    return HTTPException(status_code=status_code, detail=message)
+
+
+def _enforce_rate_limit(
+    request: Request,
+    scope: str,
+    limit_env: str,
+    window_env: str,
+) -> None:
+    client_key = request.client.host if request.client else "unknown"
+    try:
+        allowed, retry_after = check_officer_rate_limit(
+            scope,
+            client_key,
+            limit_env,
+            window_env,
+        )
+    except OfficerSecurityDependencyUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    if not allowed:
+        raise HTTPException(
+            status_code=429,
+            detail="Too many requests. Try again later.",
+            headers={"Retry-After": str(retry_after)},
+        )
+
+
+def officer_login_rate_limit(request: Request) -> None:
+    _enforce_rate_limit(
+        request,
+        "login",
+        "OFFICER_LOGIN_RATE_LIMIT",
+        "OFFICER_LOGIN_RATE_WINDOW_SECONDS",
+    )
+
+
+def officer_activation_rate_limit(request: Request) -> None:
+    _enforce_rate_limit(
+        request,
+        "activation",
+        "OFFICER_ACTIVATION_RATE_LIMIT",
+        "OFFICER_ACTIVATION_RATE_WINDOW_SECONDS",
+    )
+
+
+@router.post("/verify-activation")
+def verify_activation(
+    request: VerifyActivationRequest,
+    _rate_limit=Depends(officer_activation_rate_limit),
+):
+    try:
+        setup_token = verify_officer_activation(request.officer_id, request.activation_code)
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"setup_token": setup_token, "expires_in": 600}
+
+
+@router.post("/activate")
+def activate(request: ActivateOfficerRequest):
+    try:
+        activate_officer(request.setup_token, request.new_password)
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"message": "Officer account activated successfully."}
+
+
+@router.post("/login")
+def login(
+    request: OfficerLoginRequest,
+    _rate_limit=Depends(officer_login_rate_limit),
+):
+    try:
+        with get_officer_security_store().officer_lock(
+            request.officer_id.strip().upper()
+        ):
+            try:
+                officer = authenticate_officer(request.officer_id, request.password)
+            except OfficerServiceError as exc:
+                if "unavailable" in str(exc).lower():
+                    raise _service_error(exc) from exc
+                raise HTTPException(
+                    status_code=401,
+                    detail="Invalid Officer ID or password.",
+                ) from exc
+            token = create_officer_access_token(officer["id"])
+    except OfficerSecurityDependencyUnavailable as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {
+        "message": "Login successful.",
+        "access_token": token,
+        "token_type": "bearer",
+        "user": officer,
+    }
+
+
+@router.get("/me")
+def officer_session(payload=Depends(require_officer)):
+    try:
+        officer = get_active_officer(payload["officer_id"])
+    except OfficerServiceError as exc:
+        if "unavailable" in str(exc).lower() and str(exc).lower() != "officer account is unavailable.":
+            raise _service_error(exc) from exc
+        raise HTTPException(status_code=401, detail="Officer session is no longer active.") from exc
+    return {"user": officer}
+
+
+@router.get("/complaints")
+def list_assigned_complaints(payload=Depends(require_officer)):
+    officer_id = payload["officer_id"]
+
+    try:
+        assignment_values = {officer_id}
+        officer_records = [
+            officers_collection.find_one(
+                {"officer_id": officer_id},
+                {"_id": 1},
+            ),
+            users_collection.find_one(
+                {
+                    "role": "officer",
+                    "$or": [
+                        {"officer_id": officer_id},
+                        {"id": officer_id},
+                    ],
+                },
+                {"_id": 1},
+            ),
+        ]
+        for officer in officer_records:
+            if officer is not None:
+                assignment_values.add(officer["_id"])
+                assignment_values.add(str(officer["_id"]))
+
+        assignment_query = {
+            "$or": [
+                {field: {"$in": list(assignment_values)}}
+                for field in (
+                    "assigned_officer_id",
+                    "assignedOfficerId",
+                    "assigned_to",
+                    "assignedToId",
+                )
+            ]
+        }
+        projection = {
+            "complaint_code": 1,
+            "description": 1,
+            "category": 1,
+            "issue_type": 1,
+            "issueType": 1,
+            "location": 1,
+            "latitude": 1,
+            "longitude": 1,
+            "status": 1,
+            "priority": 1,
+            "department": 1,
+            "assigned_department": 1,
+            "region": 1,
+            "assigned_region": 1,
+            "area": 1,
+            "ward": 1,
+            "assigned_officer_id": 1,
+            "assignedOfficerId": 1,
+            "assigned_to": 1,
+            "assignedToId": 1,
+            "assigned_officer": 1,
+            "assignedOfficer": 1,
+            "assigned_officer_name": 1,
+            "worker": 1,
+            "worker_name": 1,
+            "worker_id": 1,
+            "worker_location": 1,
+            "worker_latitude": 1,
+            "worker_longitude": 1,
+            "task": 1,
+            "created_at": 1,
+        }
+        records = list(
+            complaints_collection.find(assignment_query, projection).sort(
+                "created_at",
+                -1,
+            )
+        )
+    except PyMongoError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve assigned complaints. Please try again.",
+        ) from exc
+
+    serialized = []
+    for complaint in records:
+        location = complaint.get("location") or {}
+        if isinstance(location, dict):
+            address = location.get("address") or ""
+            latitude = location.get(
+                "latitude",
+                location.get("lat", complaint.get("latitude")),
+            )
+            longitude = location.get(
+                "longitude",
+                location.get("lng", complaint.get("longitude")),
+            )
+        else:
+            address = location
+            latitude = complaint.get("latitude")
+            longitude = complaint.get("longitude")
+
+        worker = complaint.get("worker")
+        worker_record = worker if isinstance(worker, dict) else {}
+        worker_location = complaint.get("worker_location") or {}
+        worker_location = (
+            worker_location if isinstance(worker_location, dict) else {}
+        )
+        assigned_officer = (
+            complaint.get("assigned_officer")
+            or complaint.get("assignedOfficer")
+            or {}
+        )
+        if not isinstance(assigned_officer, dict):
+            assigned_officer = {}
+
+        serialized.append(
+            {
+                "id": complaint.get("complaint_code") or str(complaint["_id"]),
+                "type": (
+                    complaint.get("category")
+                    or complaint.get("issue_type")
+                    or complaint.get("issueType")
+                    or "Complaint"
+                ),
+                "description": complaint.get("description", ""),
+                "location": address,
+                "region": (
+                    complaint.get("region")
+                    or complaint.get("assigned_region")
+                    or complaint.get("area")
+                    or complaint.get("ward")
+                    or ""
+                ),
+                "priority": complaint.get("priority") or "",
+                "status": complaint.get("status") or "",
+                "department": (
+                    complaint.get("department")
+                    or complaint.get("assigned_department")
+                    or ""
+                ),
+                "assignedOfficerId": (
+                    complaint.get("assigned_officer_id")
+                    or complaint.get("assignedOfficerId")
+                    or complaint.get("assigned_to")
+                    or complaint.get("assignedToId")
+                    or officer_id
+                ),
+                "assignedOfficer": (
+                    assigned_officer.get("name")
+                    or complaint.get("assigned_officer_name")
+                    or ""
+                ),
+                "lat": latitude,
+                "lng": longitude,
+                "worker": (
+                    worker_record.get("name")
+                    or complaint.get("worker_name")
+                    or (worker if isinstance(worker, str) else "")
+                ),
+                "workerId": (
+                    worker_record.get("id")
+                    or worker_record.get("worker_id")
+                    or complaint.get("worker_id")
+                    or ""
+                ),
+                "workerLat": worker_location.get(
+                    "latitude",
+                    worker_location.get(
+                        "lat",
+                        worker_record.get(
+                            "latitude",
+                            worker_record.get(
+                                "lat",
+                                complaint.get("worker_latitude"),
+                            ),
+                        ),
+                    ),
+                ),
+                "workerLng": worker_location.get(
+                    "longitude",
+                    worker_location.get(
+                        "lng",
+                        worker_record.get(
+                            "longitude",
+                            worker_record.get(
+                                "lng",
+                                complaint.get("worker_longitude"),
+                            ),
+                        ),
+                    ),
+                ),
+                "task": complaint.get("task") or "",
+                "date": complaint.get("created_at"),
+            }
+        )
+
+    return {"complaints": serialized}
+
+
+@router.patch("/me")
+def edit_own_profile(
+    request: UpdateOfficerProfileRequest,
+    payload=Depends(require_officer),
+):
+    try:
+        officer = update_officer_profile(
+            payload["officer_id"],
+            request.model_dump(exclude_unset=True),
+        )
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"officer": officer}
+
+
+@router.post("/me/password")
+def change_own_password(
+    request: ChangeOfficerPasswordRequest,
+    payload=Depends(require_officer),
+):
+    try:
+        change_officer_password(
+            payload["officer_id"],
+            request.current_password,
+            request.new_password,
+        )
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"message": "Officer password changed successfully."}
+
+
+@router.get("")
+def get_officers(_admin=Depends(require_admin)):
+    try:
+        return {"officers": list_officers()}
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+
+
+@router.post("", status_code=201)
+def add_officer(request: CreateOfficerRequest, _admin=Depends(require_admin)):
+    try:
+        officer = create_officer(
+            officer_id=request.officer_id,
+            name=request.name,
+            email=str(request.email),
+            phone=request.phone,
+            department=request.department,
+            region=request.region,
+            status=request.status,
+            activation_code=request.activation_code,
+        )
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"message": "Officer account created.", "officer": officer}
+
+
+@router.patch("/{officer_id}")
+def edit_officer(
+    officer_id: str,
+    request: UpdateOfficerRequest,
+    _admin=Depends(require_admin),
+):
+    try:
+        officer = update_officer(officer_id, request.model_dump())
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"officer": officer}
+
+
+@router.post("/{officer_id}/reset-password")
+def reset_password(
+    officer_id: str,
+    request: ResetOfficerPasswordRequest,
+    _admin=Depends(require_admin),
+):
+    try:
+        reset_officer_password(officer_id, request.new_password)
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"message": "Officer password reset successfully."}
+
+
+@router.post("/{officer_id}/activation-code")
+def replace_activation_code(
+    officer_id: str,
+    request: ResetActivationCodeRequest,
+    _admin=Depends(require_admin),
+):
+    try:
+        reset_officer_activation_code(officer_id, request.activation_code)
+    except OfficerServiceError as exc:
+        raise _service_error(exc) from exc
+    return {"message": "Officer activation code replaced successfully."}

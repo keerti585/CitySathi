@@ -5,22 +5,23 @@ import PortalSelection from "./pages/PortalSelection";
 import AdministratorLogin from "./pages/admin/AdministratorLogin";
 import AdministratorDashboard from "./pages/admin/AdministratorDashboard";
 import AllComplaints from "./pages/admin/AllComplaints";
-import ComplaintTracking from "./pages/admin/ComplaintTracking";
 import OfficerManagement from "./pages/admin/OfficerManagement";
 import DepartmentManagement from "./pages/admin/DepartmentManagement";
 import RegionManagement from "./pages/admin/RegionManagement";
 import ReportsAnalytics from "./pages/admin/ReportsAnalytics";
 import AdminSettings from "./pages/admin/AdminSettings";
 import ComplaintMap from "./pages/admin/ComplaintMap";
+import AdminNotifications from "./pages/admin/AdminNotifications";
 
 import OfficerLogin from "./pages/officer/OfficerLogin";
-import OfficerSetup from "./pages/officer/OfficerSetup";
+import OfficerRegister from "./pages/officer/OfficerRegister";
+import OfficerPasswordSetup from "./pages/officer/OfficerPasswordSetup";
 import OfficerDashboard from "./pages/officer/OfficerDashboard";
 
 import LandingGate from "./components/LandingGate";
-import RequireAuthority from "./components/RequireAuthority";
 import ProtectedRoute from "./components/ProtectedRoute";
-import { AdminComplaintDataProvider } from "./components/AdminComplaintDataProvider";
+import OfficerAuthGate from "./components/OfficerAuthGate";
+
 
 function App() {
   return (
@@ -32,38 +33,41 @@ function App() {
         {/* Administrator Login */}
         <Route path="/admin/login" element={<AdministratorLogin />} />
 
-        {/* Administrator Protected Routes */}
+        {/* Protected Administrator Routes */}
         <Route path="/admin" element={<ProtectedRoute />}>
-          <Route element={<AdminComplaintDataProvider />}>
-            <Route
-              path="dashboard"
-              element={
-                <LandingGate>
-                  <AdministratorDashboard />
-                </LandingGate>
-              }
-            />
-            <Route path="complaints" element={<AllComplaints />} />
-            <Route path="tracking" element={<ComplaintTracking />} />
-            <Route path="officers" element={<OfficerManagement />} />
-            <Route path="departments" element={<DepartmentManagement />} />
-            <Route path="regions" element={<RegionManagement />} />
-            <Route path="reports" element={<ReportsAnalytics />} />
-            <Route path="settings" element={<AdminSettings />} />
-            <Route path="map" element={<ComplaintMap />} />
-          </Route>
+          <Route
+            path="dashboard"
+            element={
+              <LandingGate>
+                <AdministratorDashboard />
+              </LandingGate>
+            }
+          />
+          <Route path="complaints" element={<AllComplaints />} />
+          <Route path="officers" element={<OfficerManagement />} />
+          <Route path="departments" element={<DepartmentManagement />} />
+          <Route path="regions" element={<RegionManagement />} />
+          <Route path="reports" element={<ReportsAnalytics />} />
+          <Route path="settings" element={<AdminSettings />} />
+          <Route path="map" element={<ComplaintMap />} />
+          <Route path="notifications" element={<AdminNotifications />} />
         </Route>
 
-        {/* Officer */}
+        {/* Officer Routes */}
         <Route path="/officer/login" element={<OfficerLogin />} />
-        <Route path="/officer/setup" element={<OfficerSetup />} />
+        <Route path="/officer/register" element={<OfficerRegister />} />
+        <Route
+          path="/officer/set-password"
+          element={<OfficerPasswordSetup />}
+        />
 
+        {/* Protected Officer Dashboard */}
         <Route
           path="/officer/dashboard"
           element={
-            <RequireAuthority role="officer">
+            <OfficerAuthGate>
               <OfficerDashboard />
-            </RequireAuthority>
+            </OfficerAuthGate>
           }
         />
       </Routes>

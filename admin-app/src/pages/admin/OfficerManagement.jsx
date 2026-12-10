@@ -1,6 +1,6 @@
 ﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, badges, modal */
 import "./OfficerManagement.css";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Building2,
   ClipboardList,
@@ -34,8 +34,10 @@ import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/depart
 import { getDepartments } from "../../services/adminDepartmentService";
 import {
   createOfficer,
+  getOfficer,
   getOfficers,
-  updateOfficerStatus,
+  updateOfficer,
+  updateOfficerAvailability,
 } from "../../services/adminOfficerService";
 import { getRegions } from "../../services/adminRegionService";
 import { useRefreshAdminComplaintData } from "../../components/adminComplaintDataContext";
@@ -73,6 +75,10 @@ function formatOfficerRecord(record) {
   const phoneNumber = typeof record.phone_number === "string" ? record.phone_number : "";
   const phoneDigits = normalizePhoneDigits(phoneNumber);
   const createdAt = record.created_at ? new Date(record.created_at) : null;
+  const isActive =
+    typeof record.is_active === "boolean"
+      ? record.is_active
+      : record.status !== "inactive";
   return {
     id: record.officer_id,
     name: record.name,
@@ -84,7 +90,13 @@ function formatOfficerRecord(record) {
     region_id: record.region_id,
     region_name: record.region_name,
     region: record.region_name || record.region_id || "Region unavailable",
-    status: formatOfficerStatus(record.status),
+    status: isActive ? "Active" : "Inactive",
+    isActive,
+    accountStatus: formatOfficerStatus(record.status),
+    createdAt:
+      createdAt && !Number.isNaN(createdAt.getTime())
+        ? createdAt.toLocaleString()
+        : "—",
     joinedOn:
       createdAt && !Number.isNaN(createdAt.getTime())
         ? createdAt.toLocaleDateString()
@@ -116,7 +128,14 @@ function getOfficerRegionName(officer, regions) {
   return officer.region || "Unassigned";
 }
 
-function validateOfficer(values, officers, editingId, isEdit, activeRegions) {
+function validateOfficer(
+  values,
+  officers,
+  editingId,
+  activeDepartments,
+  activeRegions
+) {
+  const isEdit = editingId !== null;
   const errors = {};
 
   const name = values.name.trim().replace(/\s+/g, " ");
@@ -137,26 +156,24 @@ function validateOfficer(values, officers, editingId, isEdit, activeRegions) {
     errors.email = "Another officer already uses this email address.";
   }
 
-  const phoneNumber = isEdit
-    ? normalizePhoneDigits(values.phone || "")
-    : values.phone_number;
-  const phoneField = isEdit ? "phone" : "phone_number";
+  const phoneNumber = normalizePhoneDigits(values.phone_number || "");
+  const phoneField = "phone_number";
   if (!phoneNumber) errors[phoneField] = "Enter a phone number.";
   else if (!/^[6-9]\d{9}$/.test(phoneNumber)) {
     errors[phoneField] = "Enter a valid 10-digit Indian mobile number starting with 6, 7, 8 or 9.";
   }
 
-  if (isEdit) {
-    if (!values.department.trim()) errors.department = "Enter a department.";
-    if (!values.region.trim()) errors.region = "Enter a region.";
-  } else {
-    if (!values.department_id) errors.department_id = "Select a department.";
-    if (!values.region_id) errors.region_id = "Select a region.";
-    else if (
-      !activeRegions.some((region) => region.region_id === values.region_id)
-    ) {
-      errors.region_id = "Select an active region.";
-    }
+  if (!values.department_id) errors.department_id = "Select a department.";
+  else if (
+    !activeDepartments.some(
+      (department) => department.department_id === values.department_id
+    )
+  ) {
+    errors.department_id = "Select an active department.";
+  }
+  if (!values.region_id) errors.region_id = "Select a region.";
+  else if (!activeRegions.some((region) => region.region_id === values.region_id)) {
+    errors.region_id = "Select an active region.";
   }
 
   return errors;
@@ -210,7 +227,6 @@ function OfficerFormModal({
   officers,
   departments,
   activeRegions,
-  regions,
   isLoadingDepartments,
   departmentLoadError,
   onRetryDepartments,
@@ -229,14 +245,9 @@ function OfficerFormModal({
       ? {
           name: officer.name,
           email: officer.email,
-          phone: officer.phone,
-          department: officer.department,
-          region:
-            officer.region ||
-            regions.find((region) => region.region_id === officer.region_id)
-              ?.region_name ||
-            "",
-          status: officer.status,
+          phone_number: normalizePhoneDigits(officer.phone_number),
+          department_id: officer.department_id || "",
+          region_id: officer.region_id || "",
         }
       : {
           name: "",
@@ -253,19 +264,18 @@ function OfficerFormModal({
     values,
     officers,
     isEdit ? officer.id : null,
-    isEdit,
+    departments,
     activeRegions
   );
   const hasErrors = Object.keys(errors).length > 0;
-  const canSubmit = !isSaving && (
-    isEdit ||
-    (!isLoadingDepartments &&
-      !departmentLoadError &&
-      departments.length > 0 &&
-      !isLoadingRegions &&
-      !regionLoadError &&
-      activeRegions.length > 0)
-  );
+  const canSubmit =
+    !isSaving &&
+    !isLoadingDepartments &&
+    !departmentLoadError &&
+    departments.length > 0 &&
+    !isLoadingRegions &&
+    !regionLoadError &&
+    activeRegions.length > 0;
 
   function handleClose() {
     if (!isSaving) onClose();
@@ -287,11 +297,8 @@ function OfficerFormModal({
   }
 
   function handlePhoneChange(event) {
-    const field = isEdit ? "phone" : "phone_number";
-    const value = isEdit
-      ? event.target.value
-      : event.target.value.replace(/\D/g, "").slice(0, 10);
-    setValues((current) => ({ ...current, [field]: value }));
+    const value = event.target.value.replace(/\D/g, "").slice(0, 10);
+    setValues((current) => ({ ...current, phone_number: value }));
   }
 
   async function handleSubmit(event) {
@@ -300,9 +307,13 @@ function OfficerFormModal({
     setSubmitted(true);
 
     if (hasErrors) {
-      const fieldOrder = isEdit
-        ? ["name", "email", "phone", "department", "region"]
-        : ["name", "email", "phone_number", "department_id", "region_id"];
+      const fieldOrder = [
+        "name",
+        "email",
+        "phone_number",
+        "department_id",
+        "region_id",
+      ];
       const firstInvalid = fieldOrder.find((field) => errors[field]);
       const element = document.getElementById(`om-field-${firstInvalid}`);
       if (element) element.focus();
@@ -312,28 +323,19 @@ function OfficerFormModal({
     const commonValues = {
       name: values.name.trim().replace(/\s+/g, " "),
       email: values.email.trim().toLowerCase(),
+      phone_number: normalizePhoneDigits(values.phone_number),
+      department_id: values.department_id,
+      region_id: values.region_id,
     };
 
-    if (!isEdit) {
-      await onSubmit({
-        ...commonValues,
-        phone_number: values.phone_number,
-        department_id: values.department_id,
-        region_id: values.region_id,
-      });
-      return;
-    }
-
-    await onSubmit({
-      ...commonValues,
-      phone: formatPhone(normalizePhoneDigits(values.phone)),
-      department: values.department.trim(),
-      region: values.region.trim(),
-    });
+    await onSubmit(commonValues);
   }
 
   const assignmentScopeChanged =
-    isEdit && (values.department !== officer.department || values.region !== officer.region) && officer.assignedIds.length > 0;
+    isEdit &&
+    (values.department_id !== officer.department_id ||
+      values.region_id !== officer.region_id) &&
+    officer.assignedIds.length > 0;
 
   return (
     <ModalShell
@@ -379,7 +381,7 @@ function OfficerFormModal({
             </button>
           </p>
         )}
-        {!isEdit && regionLoadError && (
+        {regionLoadError && (
           <p className="om-form-alert" role="alert">
             {regionLoadError}{" "}
             <button
@@ -427,168 +429,120 @@ function OfficerFormModal({
           </FormField>
 
           <FormField
-            id={isEdit ? "om-field-phone" : "om-field-phone_number"}
+            id="om-field-phone_number"
             label="Phone number"
             required
-            error={showError(isEdit ? "phone" : "phone_number")}
+            error={showError("phone_number")}
             hint="10-digit Indian mobile number"
           >
             <input
-              id={isEdit ? "om-field-phone" : "om-field-phone_number"}
+              id="om-field-phone_number"
               className="om-input"
               type="tel"
               inputMode="numeric"
-              value={isEdit ? values.phone : values.phone_number}
+              value={values.phone_number}
               onChange={handlePhoneChange}
-              onBlur={handleBlur(isEdit ? "phone" : "phone_number")}
+              onBlur={handleBlur("phone_number")}
               autoComplete="tel-national"
-              maxLength={isEdit ? 16 : 10}
+              maxLength={10}
               aria-required="true"
               aria-invalid={
-                showError(isEdit ? "phone" : "phone_number") ? "true" : undefined
+                showError("phone_number") ? "true" : undefined
               }
               aria-describedby={describedBy(
-                isEdit ? "om-field-phone" : "om-field-phone_number",
-                showError(isEdit ? "phone" : "phone_number"),
+                "om-field-phone_number",
+                showError("phone_number"),
                 "10-digit Indian mobile number"
               )}
             />
           </FormField>
 
-          {isEdit ? (
-            <>
-              <FormField
-                id="om-field-department"
-                label="Department"
-                required
-                error={showError("department")}
-              >
-                <input
-                  id="om-field-department"
-                  className="om-input"
-                  type="text"
-                  value={values.department}
-                  onChange={handleChange("department")}
-                  onBlur={handleBlur("department")}
-                  autoComplete="off"
-                  maxLength={50}
-                  aria-required="true"
-                  aria-invalid={showError("department") ? "true" : undefined}
-                  aria-describedby={describedBy("om-field-department", showError("department"))}
-                />
-              </FormField>
-
-              <FormField
-                id="om-field-region"
-                label="Assigned region"
-                required
-                error={showError("region")}
-              >
-                <input
-                  id="om-field-region"
-                  className="om-input"
-                  type="text"
-                  value={values.region}
-                  onChange={handleChange("region")}
-                  onBlur={handleBlur("region")}
-                  autoComplete="off"
-                  maxLength={80}
-                  aria-required="true"
-                  aria-invalid={showError("region") ? "true" : undefined}
-                  aria-describedby={describedBy("om-field-region", showError("region"))}
-                />
-              </FormField>
-            </>
-          ) : (
-            <>
-              <FormField
-                id="om-field-department_id"
-                label="Department"
-                required
-                error={showError("department_id")}
-                hint={
-                  isLoadingDepartments
-                    ? "Loading active departments..."
-                    : departments.length === 0 && !departmentLoadError
-                      ? "No active departments are available."
-                      : undefined
-                }
-              >
-                <select
-                  id="om-field-department_id"
-                  className="om-input"
-                  value={values.department_id}
-                  onChange={handleChange("department_id")}
-                  onBlur={handleBlur("department_id")}
-                  disabled={isLoadingDepartments || departments.length === 0}
-                  aria-required="true"
-                  aria-invalid={showError("department_id") ? "true" : undefined}
-                  aria-describedby={describedBy(
-                    "om-field-department_id",
-                    showError("department_id"),
-                    isLoadingDepartments ||
-                      (departments.length === 0 && !departmentLoadError)
-                      ? "om-field-department_id-hint"
-                      : undefined
-                  )}
+          <FormField
+            id="om-field-department_id"
+            label="Department"
+            required
+            error={showError("department_id")}
+            hint={
+              isLoadingDepartments
+                ? "Loading active departments..."
+                : departments.length === 0 && !departmentLoadError
+                  ? "No active departments are available."
+                  : undefined
+            }
+          >
+            <select
+              id="om-field-department_id"
+              className="om-input"
+              value={values.department_id}
+              onChange={handleChange("department_id")}
+              onBlur={handleBlur("department_id")}
+              disabled={isLoadingDepartments || departments.length === 0}
+              aria-required="true"
+              aria-invalid={showError("department_id") ? "true" : undefined}
+              aria-describedby={describedBy(
+                "om-field-department_id",
+                showError("department_id"),
+                isLoadingDepartments ||
+                  (departments.length === 0 && !departmentLoadError)
+                  ? "om-field-department_id-hint"
+                  : undefined
+              )}
+            >
+              <option value="">Select a department</option>
+              {departments.map((department) => (
+                <option
+                  key={department.department_id}
+                  value={department.department_id}
                 >
-                  <option value="">Select a department</option>
-                  {departments.map((department) => (
-                    <option
-                      key={department.department_id}
-                      value={department.department_id}
-                    >
-                      {department.department_name}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-              <FormField
-                id="om-field-region_id"
-                label="Region"
-                required
-                error={showError("region_id")}
-                hint={
-                  isLoadingRegions
-                    ? "Loading active regions..."
-                    : activeRegions.length === 0 && !regionLoadError
-                      ? "No active regions are available."
-                      : undefined
-                }
-              >
-                <select
-                  id="om-field-region_id"
-                  className="om-input"
-                  value={values.region_id}
-                  onChange={handleChange("region_id")}
-                  onBlur={handleBlur("region_id")}
-                  disabled={isLoadingRegions || activeRegions.length === 0}
-                  aria-required="true"
-                  aria-invalid={showError("region_id") ? "true" : undefined}
-                  aria-describedby={describedBy(
-                    "om-field-region_id",
-                    showError("region_id"),
-                    isLoadingRegions ||
-                      (activeRegions.length === 0 && !regionLoadError)
-                      ? "om-field-region_id-hint"
-                      : undefined
-                  )}
-                >
-                  <option value="">Select a region</option>
-                  {activeRegions.map((region) => (
-                    <option key={region.region_id} value={region.region_id}>
-                      {region.region_name}
-                    </option>
-                  ))}
-                </select>
-              </FormField>
-            </>
-          )}
+                  {department.department_name}
+                </option>
+              ))}
+            </select>
+          </FormField>
+          <FormField
+            id="om-field-region_id"
+            label="Region"
+            required
+            error={showError("region_id")}
+            hint={
+              isLoadingRegions
+                ? "Loading active regions..."
+                : activeRegions.length === 0 && !regionLoadError
+                  ? "No active regions are available."
+                  : undefined
+            }
+          >
+            <select
+              id="om-field-region_id"
+              className="om-input"
+              value={values.region_id}
+              onChange={handleChange("region_id")}
+              onBlur={handleBlur("region_id")}
+              disabled={isLoadingRegions || activeRegions.length === 0}
+              aria-required="true"
+              aria-invalid={showError("region_id") ? "true" : undefined}
+              aria-describedby={describedBy(
+                "om-field-region_id",
+                showError("region_id"),
+                isLoadingRegions ||
+                  (activeRegions.length === 0 && !regionLoadError)
+                  ? "om-field-region_id-hint"
+                  : undefined
+              )}
+            >
+              <option value="">Select a region</option>
+              {activeRegions.map((region) => (
+                <option key={region.region_id} value={region.region_id}>
+                  {region.region_name}
+                </option>
+              ))}
+            </select>
+          </FormField>
         </div>
 
         {assignmentScopeChanged && (
           <p className="om-form-note">
-            This officer has {officer.assignedIds.length} open assigned complaints. Saving a new department or region will not silently transfer them; review the affected complaints in Assignment &amp; Tracking.
+            This officer has {officer.assignedIds.length} open assigned complaints. Saving a new department or region will not silently transfer them; existing complaint assignments will remain unchanged.
           </p>
         )}
 
@@ -602,7 +556,13 @@ function OfficerFormModal({
             Cancel
           </button>
           <button type="submit" className="ad-primary-btn" disabled={!canSubmit}>
-            {isSaving ? "Creating..." : isEdit ? "Save changes" : "Add officer"}
+            {isSaving
+              ? isEdit
+                ? "Saving..."
+                : "Creating..."
+              : isEdit
+                ? "Save changes"
+                : "Add officer"}
           </button>
         </div>
       </form>
@@ -727,6 +687,9 @@ function OfficerCreationResultModal({
 function OfficerDetailsModal({
   officer,
   regionName,
+  isLoading,
+  errorMessage,
+  onRetry,
   onClose,
   onEdit,
   onToggleStatus,
@@ -739,7 +702,7 @@ function OfficerDetailsModal({
   const assigned = officer.assignedIds.map((id) => complaintsById.get(id)).filter(Boolean);
   const pending = assigned.filter((c) => c.status === "Pending").length;
   const inProgress = assigned.filter((c) => c.status === "In Progress").length;
-  const isActive = officer.status === "Active";
+  const isActive = officer.isActive;
   const statusAction =
     officer.status === "Active"
       ? "Deactivate"
@@ -770,12 +733,30 @@ function OfficerDetailsModal({
         </button>
       </div>
 
+      {isLoading ? (
+        <div className="om-empty" role="status">
+          <p>Loading officer details...</p>
+        </div>
+      ) : errorMessage ? (
+        <div className="om-empty" role="alert">
+          <h3>Unable to load officer details</h3>
+          <p>{errorMessage}</p>
+          <button type="button" className="ad-secondary-btn" onClick={onRetry}>
+            Retry
+          </button>
+        </div>
+      ) : (
+      <>
       <dl className="ad-details">
         <div>
-          <dt>Status</dt>
+          <dt>Availability</dt>
           <dd>
             <span className={officerBadgeClass(officer.status)}>{officer.status}</span>
           </dd>
+        </div>
+        <div>
+          <dt>Account status</dt>
+          <dd>{officer.accountStatus}</dd>
         </div>
         <div>
           <dt>Department</dt>
@@ -795,8 +776,8 @@ function OfficerDetailsModal({
           </dd>
         </div>
         <div>
-          <dt>Joined</dt>
-          <dd>{officer.joinedOn}</dd>
+          <dt>Created</dt>
+          <dd>{officer.createdAt}</dd>
         </div>
         <div>
           <dt>Assigned complaints</dt>
@@ -827,7 +808,7 @@ function OfficerDetailsModal({
                 <li key={complaint.id}>
                   <strong>{complaint.id}</strong>
                   <span className="om-assigned-text">
-                    {complaint.type} Â· {complaint.location}
+                    {complaint.type} · {complaint.location}
                   </span>
                   <span className={statusClass(complaint.status)}>{complaint.status}</span>
                 </li>
@@ -863,20 +844,30 @@ function OfficerDetailsModal({
           Close
         </button>
       </div>
+      </>
+      )}
     </ModalShell>
   );
 }
 
 /* ------------------------------------------------------------------ */
-/* Deactivate confirmation modal                                       */
+/* Officer availability confirmation modal                             */
 /* ------------------------------------------------------------------ */
 
-function DeactivateModal({ officer, onCancel, onConfirm, isSaving }) {
+function OfficerStatusModal({
+  officer,
+  targetIsActive,
+  errorMessage,
+  isSaving,
+  onCancel,
+  onConfirm,
+}) {
   const count = officer.assignedIds.length;
+  const action = targetIsActive ? "Activate" : "Deactivate";
   return (
     <ModalShell labelledBy="om-confirm-title" onClose={onCancel}>
       <div className="ad-modal-head">
-        <h2 id="om-confirm-title">Deactivate officer?</h2>
+        <h2 id="om-confirm-title">{action} officer?</h2>
         <button
           type="button"
           className="ad-icon-btn"
@@ -888,12 +879,20 @@ function DeactivateModal({ officer, onCancel, onConfirm, isSaving }) {
       </div>
 
       <p className="om-confirm-text">
-        <strong>{officer.name}</strong> ({officer.id}) will be marked inactive.
-        {count > 0
-          ? ` Their ${count} assigned complaints will return to automatic assignment until an active Officer is available.`
-          : " They have no assigned complaints."}
+        <strong>{officer.name}</strong> ({officer.id}) will be marked{" "}
+        {targetIsActive ? "active and available for new assignments" : "inactive"}.
+        {!targetIsActive && count > 0
+          ? ` They currently have ${count} assigned complaints. Those assignments will remain unchanged.`
+          : !targetIsActive
+            ? " They have no assigned complaints."
+            : ""}
       </p>
 
+      {errorMessage && (
+        <p className="om-form-alert" role="alert">
+          {errorMessage}
+        </p>
+      )}
       <div className="ad-modal-actions">
         <button
           type="button"
@@ -906,11 +905,11 @@ function DeactivateModal({ officer, onCancel, onConfirm, isSaving }) {
         </button>
         <button
           type="button"
-          className="om-danger-btn"
+          className={targetIsActive ? "ad-primary-btn" : "om-danger-btn"}
           onClick={onConfirm}
           disabled={isSaving}
         >
-          {isSaving ? "Deactivating..." : "Deactivate"}
+          {isSaving ? "Saving..." : action}
         </button>
       </div>
     </ModalShell>
@@ -934,8 +933,15 @@ function OfficerManagement() {
   const [isLoadingOfficers, setIsLoadingOfficers] = useState(true);
   const [officerLoadError, setOfficerLoadError] = useState("");
   const [isCreatingOfficer, setIsCreatingOfficer] = useState(false);
+  const [isSavingOfficer, setIsSavingOfficer] = useState(false);
   const [creationError, setCreationError] = useState("");
   const [creationRefreshError, setCreationRefreshError] = useState("");
+  const [officerEditError, setOfficerEditError] = useState("");
+  const [officerStatusError, setOfficerStatusError] = useState("");
+  const [officerDetails, setOfficerDetails] = useState(null);
+  const [isLoadingOfficerDetails, setIsLoadingOfficerDetails] = useState(false);
+  const [officerDetailsError, setOfficerDetailsError] = useState("");
+  const detailRequestId = useRef(0);
   const [createdOfficer, setCreatedOfficer] = useState(null);
   const [statusUpdatingId, setStatusUpdatingId] = useState(null);
 
@@ -980,7 +986,7 @@ function OfficerManagement() {
     [regions]
   );
 
-  // modal: null | { type: "details" | "add" | "edit" | "deactivate", officerId?: string }
+  // modal: null | { type: "details" | "add" | "edit" | "status", officerId?: string }
   const [modal, setModal] = useState(null);
 
   const loadActiveDepartments = useCallback(async () => {
@@ -1075,7 +1081,13 @@ function OfficerManagement() {
   }, [officers]);
 
   const officerStatusOptions = useMemo(
-    () => [...new Set(officers.map((officer) => officer.status))].sort(),
+    () =>
+      [...new Set(
+        officers.flatMap((officer) => [
+          officer.status,
+          officer.accountStatus,
+        ])
+      )].sort(),
     [officers]
   );
 
@@ -1096,7 +1108,11 @@ function OfficerManagement() {
       const matchesRegion =
         regionFilter === "All" ||
         getOfficerRegionName(officer, regions) === regionFilter;
-      const matchesStatus = statusFilter === "All" || officer.status === statusFilter;
+      const matchesStatus =
+        statusFilter === "All" ||
+        (statusFilter === "Active" || statusFilter === "Inactive"
+          ? officer.status === statusFilter
+          : officer.accountStatus === statusFilter);
       return matchesSearch && matchesDepartment && matchesRegion && matchesStatus;
     });
   }, [officers, searchText, departmentFilter, regionFilter, statusFilter, regions]);
@@ -1232,8 +1248,68 @@ function OfficerManagement() {
     setModal(null);
   }
 
-  function handleEditOfficer() {
-    showUnavailable("Officer detail updates");
+  async function loadOfficerDetails(officerId) {
+    const requestId = ++detailRequestId.current;
+    setOfficerDetails(null);
+    setOfficerDetailsError("");
+    setIsLoadingOfficerDetails(true);
+    try {
+      const record = await getOfficer(officerId);
+      if (requestId === detailRequestId.current) {
+        setOfficerDetails(formatOfficerRecord(record));
+      }
+    } catch (error) {
+      if (requestId === detailRequestId.current) {
+        setOfficerDetailsError(
+          error instanceof Error
+            ? error.message
+            : "Unable to load officer details. Please try again."
+        );
+      }
+    } finally {
+      if (requestId === detailRequestId.current) {
+        setIsLoadingOfficerDetails(false);
+      }
+    }
+  }
+
+  function openOfficerDetails(officer) {
+    setModal({ type: "details", officerId: officer.id });
+    void loadOfficerDetails(officer.id);
+  }
+
+  function handleEditOfficer(officer = activeOfficer) {
+    if (!officer) return;
+    setOfficerEditError("");
+    setModal({ type: "edit", officerId: officer.id });
+    void loadActiveDepartments();
+    void loadRegions();
+  }
+
+  async function handleUpdateOfficer(values) {
+    if (!activeOfficer || isSavingOfficer) return;
+    setOfficerEditError("");
+    setIsSavingOfficer(true);
+    try {
+      await updateOfficer(activeOfficer.id, values);
+      setModal(null);
+      try {
+        await loadOfficers();
+        setNotice("Officer details updated and directory refreshed.");
+      } catch {
+        setNotice(
+          "Officer details were updated, but the directory could not be refreshed. Retry loading the directory."
+        );
+      }
+    } catch (error) {
+      setOfficerEditError(
+        error instanceof Error
+          ? error.message
+          : "Unable to update the officer. Please try again."
+      );
+    } finally {
+      setIsSavingOfficer(false);
+    }
   }
 
   async function saveOfficerStatus(officer, status) {
@@ -1258,22 +1334,42 @@ function OfficerManagement() {
   }
 
   function handleToggleStatus(officer) {
-    if (officer.status === "Pending setup") {
-      setNotice("The Officer must complete account setup before activation.");
-      return;
-    }
-    if (officer.status === "Active") {
-      setModal({ type: "deactivate", officerId: officer.id });
-      return;
-    }
-    if (officer.status === "Inactive") {
-      void saveOfficerStatus(officer, "active");
-    }
+    setOfficerStatusError("");
+    setModal({
+      type: "status",
+      officerId: officer.id,
+      targetIsActive: !officer.isActive,
+    });
   }
 
-  function handleConfirmDeactivate() {
-    if (activeOfficer) {
-      void saveOfficerStatus(activeOfficer, "inactive");
+  async function handleConfirmStatusChange() {
+    if (!activeOfficer || isSavingOfficer) return;
+    setOfficerStatusError("");
+    setIsSavingOfficer(true);
+    try {
+      await updateOfficerAvailability(
+        activeOfficer.id,
+        modal.targetIsActive
+      );
+      setModal(null);
+      try {
+        await loadOfficers();
+        setNotice(
+          `Officer ${modal.targetIsActive ? "activated" : "deactivated"} and directory refreshed.`
+        );
+      } catch {
+        setNotice(
+          `Officer ${modal.targetIsActive ? "activated" : "deactivated"}, but the directory could not be refreshed. Retry loading the directory.`
+        );
+      }
+    } catch (error) {
+      setOfficerStatusError(
+        error instanceof Error
+          ? error.message
+          : "Unable to change officer availability. Please try again."
+      );
+    } finally {
+      setIsSavingOfficer(false);
     }
   }
 
@@ -1382,7 +1478,7 @@ function OfficerManagement() {
               </button>
             </div>
             <p className="om-demo-note">
-              Officer records are loaded from the server. Editing and status changes are not currently available.
+              Officer availability and account setup status are managed separately.
             </p>
 
             <div className="om-filters">
@@ -1487,7 +1583,7 @@ function OfficerManagement() {
                   {officers.length === 0
                     ? "No officer records are available yet."
                     : searchText.trim() !== ""
-                    ? `Nothing matches â€œ${searchText.trim()}â€ with the current filters.`
+                    ? `Nothing matches “${searchText.trim()}” with the current filters.`
                     : "No officers match the selected filters."}{" "}
                   {officers.length > 0 && "Try a different search or clear the filters."}
                 </p>
@@ -1498,13 +1594,8 @@ function OfficerManagement() {
             ) : (
               <ul className="om-grid">
                 {filteredOfficers.map((officer) => {
-                  const isActive = officer.status === "Active";
-                  const statusAction =
-                    officer.status === "Active"
-                      ? "Deactivate"
-                      : officer.status === "Inactive"
-                      ? "Activate"
-                        : "Awaiting setup";
+                  const isActive = officer.isActive;
+                  const statusAction = isActive ? "Deactivate" : "Activate";
                   return (
                     <li key={officer.id}>
                       <article
@@ -1554,7 +1645,7 @@ function OfficerManagement() {
                           <button
                             type="button"
                             className="ad-view-btn"
-                            onClick={() => setModal({ type: "details", officerId: officer.id })}
+                            onClick={() => openOfficerDetails(officer)}
                             aria-label={`View details for ${officer.name}`}
                           >
                             <Eye size={13} aria-hidden="true" /> View
@@ -1562,9 +1653,8 @@ function OfficerManagement() {
                           <button
                             type="button"
                             className="ad-view-btn"
-                            onClick={handleEditOfficer}
+                            onClick={() => handleEditOfficer(officer)}
                             aria-label={`Edit ${officer.name}`}
-                            title="Editing is not connected to the backend."
                           >
                             <Pencil size={13} aria-hidden="true" /> Edit
                           </button>
@@ -1577,11 +1667,6 @@ function OfficerManagement() {
                               statusUpdatingId === officer.id
                             }
                             aria-label={`${statusAction} for ${officer.name}`}
-                            title={
-                              officer.status === "Pending setup"
-                                ? "The Officer must complete account setup first."
-                                : "Update the Officer's authenticated status."
-                            }
                           >
                             <Power size={13} aria-hidden="true" />{" "}
                             {statusUpdatingId === officer.id
@@ -1607,7 +1692,6 @@ function OfficerManagement() {
           officers={officers}
           departments={activeDepartments}
           activeRegions={activeRegions}
-          regions={regions}
           isLoadingDepartments={isLoadingDepartments}
           departmentLoadError={departmentLoadError}
           onRetryDepartments={loadActiveDepartments}
@@ -1636,9 +1720,17 @@ function OfficerManagement() {
           mode="edit"
           officer={activeOfficer}
           officers={officers}
-          regions={regions}
+          departments={activeDepartments}
           activeRegions={activeRegions}
-          onSubmit={handleEditOfficer}
+          isLoadingDepartments={isLoadingDepartments}
+          departmentLoadError={departmentLoadError}
+          onRetryDepartments={loadActiveDepartments}
+          isLoadingRegions={isLoadingRegions}
+          regionLoadError={regionLoadError}
+          onRetryRegions={loadRegions}
+          isSaving={isSavingOfficer}
+          errorMessage={officerEditError}
+          onSubmit={handleUpdateOfficer}
           onClose={() => setModal(null)}
         />
       )}
@@ -1646,21 +1738,33 @@ function OfficerManagement() {
       {modal && modal.type === "details" && activeOfficer && (
         <OfficerDetailsModal
           key={`details-${activeOfficer.id}`}
-          officer={activeOfficer}
-          regionName={getOfficerRegionName(activeOfficer, regions)}
+          officer={{
+            ...activeOfficer,
+            ...(officerDetails || {}),
+            assignedIds: activeOfficer.assignedIds,
+          }}
+          regionName={getOfficerRegionName(
+            { ...activeOfficer, ...(officerDetails || {}) },
+            regions
+          )}
+          isLoading={isLoadingOfficerDetails}
+          errorMessage={officerDetailsError}
+          onRetry={() => void loadOfficerDetails(activeOfficer.id)}
           onClose={() => setModal(null)}
-          onEdit={handleEditOfficer}
+          onEdit={() => handleEditOfficer(activeOfficer)}
           onToggleStatus={() => handleToggleStatus(activeOfficer)}
         />
       )}
 
-      {modal && modal.type === "deactivate" && activeOfficer && (
-        <DeactivateModal
-          key={`deactivate-${activeOfficer.id}`}
+      {modal && modal.type === "status" && activeOfficer && (
+        <OfficerStatusModal
+          key={`status-${activeOfficer.id}`}
           officer={activeOfficer}
+          targetIsActive={modal.targetIsActive}
+          errorMessage={officerStatusError}
+          isSaving={isSavingOfficer}
           onCancel={() => setModal(null)}
-          onConfirm={handleConfirmDeactivate}
-          isSaving={statusUpdatingId === activeOfficer.id}
+          onConfirm={handleConfirmStatusChange}
         />
       )}
 

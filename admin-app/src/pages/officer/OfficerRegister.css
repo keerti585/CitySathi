@@ -1,0 +1,335 @@
+/* =========================================
+   OFFICER REGISTER PAGE
+   Matching Existing Officer Login Theme
+========================================= */
+
+.officer-register-page {
+  min-height: 100vh;
+  background: #f5f4e9;
+  font-family: inherit;
+  position: relative;
+}
+
+/* =========================================
+   HEADER AND LOGO
+========================================= */
+
+.register-header {
+  height: 115px;
+  width: 100%;
+  padding: 12px 5%;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  position: relative;
+  background: transparent;
+  box-shadow: none;
+}
+
+.register-header img {
+  position: absolute;
+  top: 8px;
+  left: 5%;
+  width: auto;
+  height: 90px;
+  max-width: 180px;
+  object-fit: contain;
+  display: block;
+}
+
+.register-header button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: transparent;
+  color: #174e3d;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.register-header button:hover {
+  color: #205d49;
+}
+
+/* =========================================
+   MAIN SECTION
+========================================= */
+
+.register-main {
+  min-height: calc(100vh - 115px);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  padding: 25px 18px 45px;
+}
+
+/* =========================================
+   REGISTRATION CARD
+========================================= */
+
+.register-card {
+  width: 100%;
+  max-width: 540px;
+  padding: 35px;
+  background: #eef3e6;
+  border: 1px solid #dce3d5;
+  border-radius: 16px;
+  box-shadow: 0 8px 30px rgba(23, 78, 61, 0.09);
+}
+
+/* =========================================
+   ICON
+========================================= */
+
+.register-icon {
+  width: 62px;
+  height: 62px;
+  margin: 0 auto 18px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: #dce9d8;
+  color: #205d49;
+}
+
+/* =========================================
+   HEADINGS
+========================================= */
+
+.register-card h1 {
+  margin: 0;
+  text-align: center;
+  color: #174e3d;
+  font-size: 25px;
+  font-weight: 700;
+}
+
+.register-subtitle {
+  margin: 12px 0 22px;
+  text-align: center;
+  color: #64796d;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+/* =========================================
+   SECURITY NOTICE
+========================================= */
+
+.register-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 14px;
+  margin-bottom: 23px;
+  border-radius: 9px;
+  background: #e3ecdf;
+  color: #205d49;
+  border-left: 3px solid #cba13b;
+}
+
+.register-notice svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.register-notice p {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+/* =========================================
+   FORM FIELDS
+========================================= */
+
+.register-field {
+  margin-bottom: 18px;
+}
+
+.register-field label {
+  display: block;
+  margin-bottom: 8px;
+  color: #174e3d;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.register-input-wrapper {
+  min-height: 48px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 13px;
+  border: 1px solid #dce3d5;
+  border-radius: 8px;
+  color: #64796d;
+  background: #ffffff;
+  transition: 0.2s ease;
+}
+
+.register-input-wrapper:focus-within {
+  border-color: #205d49;
+  box-shadow: 0 0 0 3px rgba(32, 93, 73, 0.09);
+}
+
+.register-input-wrapper input {
+  width: 100%;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: #174e3d;
+  font-size: 13px;
+}
+
+.register-input-wrapper input::placeholder {
+  color: #9aa89e;
+}
+
+.register-input-wrapper button {
+  display: flex;
+  align-items: center;
+  border: none;
+  background: transparent;
+  color: #64796d;
+  cursor: pointer;
+}
+
+.register-input-wrapper button:hover {
+  color: #205d49;
+}
+
+.register-field small {
+  display: block;
+  margin-top: 6px;
+  color: #64796d;
+  font-size: 11px;
+}
+
+/* =========================================
+   ERROR MESSAGE
+========================================= */
+
+.register-error {
+  margin-bottom: 15px;
+  padding: 11px;
+  border-radius: 7px;
+  background: #fbe9e5;
+  color: #a33d2c;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+/* =========================================
+   ACTIVATE BUTTON
+========================================= */
+
+.register-submit-btn {
+  width: 100%;
+  min-height: 48px;
+  margin-top: 5px;
+  border: none;
+  border-radius: 8px;
+  background: #205d49;
+  color: #ffffff;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: 0.2s ease;
+}
+
+.register-submit-btn:hover {
+  background: #174e3d;
+}
+
+.register-submit-btn:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+/* =========================================
+   FOOTER
+========================================= */
+
+.register-footer {
+  margin-top: 22px;
+  text-align: center;
+  color: #64796d;
+  font-size: 13px;
+}
+
+.register-footer button {
+  margin-left: 5px;
+  border: none;
+  background: transparent;
+  color: #205d49;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.register-footer button:hover {
+  color: #cba13b;
+}
+
+/* =========================================
+   RESPONSIVE DESIGN
+========================================= */
+
+@media (max-width: 820px) {
+  .register-header {
+    height: 100px;
+  }
+
+  .register-header img {
+    height: 75px;
+    left: 18px;
+  }
+
+  .register-main {
+    min-height: calc(100vh - 100px);
+  }
+}
+
+@media (max-width: 520px) {
+  .register-header {
+    padding: 10px 18px;
+  }
+
+  .register-header img {
+    height: 65px;
+    left: 15px;
+  }
+
+  .register-card {
+    padding: 25px 20px;
+  }
+
+  .register-card h1 {
+    font-size: 21px;
+  }
+
+  .register-subtitle {
+    font-size: 13px;
+  }
+}
+/* Increase CitySathi Logo Size */
+.register-header img {
+  width: 155px;
+  height: auto;
+  max-width: none;
+  object-fit: contain;
+  top: 8px;
+  left: 5%;
+}
+
+@media (max-width: 520px) {
+  .register-header img {
+    width: 125px;
+    height: auto;
+    left: 15px;
+  }
+}

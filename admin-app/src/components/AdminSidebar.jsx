@@ -6,18 +6,17 @@ import {
   endAdminSession,
   markAdminSessionStarted,
 } from "../data/settingsStore";
-
 import { clearAuthoritySession } from "../services/auth";
 import {
   LayoutDashboard,
   ClipboardList,
-  ClipboardCheck,
   Users,
   Building2,
   MapPin,
   Map as MapIcon,
   TrendingUp,
   Settings,
+  Bell,
   LogOut,
   X,
 } from "lucide-react";
@@ -35,12 +34,6 @@ const NAV_ITEMS = [
     label: "All Complaints",
     icon: ClipboardList,
     path: "/admin/complaints",
-  },
-  {
-    key: "tracking",
-    label: "Assignment & Tracking",
-    icon: ClipboardCheck,
-    path: "/admin/tracking",
   },
   {
     key: "officers",
@@ -71,6 +64,12 @@ const NAV_ITEMS = [
     label: "Reports & Analytics",
     icon: TrendingUp,
     path: "/admin/reports",
+  },
+  {
+    key: "notifications",
+    label: "Notifications",
+    icon: Bell,
+    path: "/admin/notifications",
   },
   {
     key: "settings",
@@ -109,8 +108,18 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
     }
   }
 
-function handleLogout() {
-  onClose();
+  function handleLogout() {
+    onClose();
+
+    // Clear administrator authentication credentials.
+    for (const storage of [window.localStorage, window.sessionStorage]) {
+      storage.removeItem("adminAccessToken");
+      storage.removeItem("adminTokenType");
+    }
+
+    // Clear both administrator and authority sessions.
+    clearAuthoritySession();
+    endAdminSession();
 
   for (const storage of [window.localStorage, window.sessionStorage]) {
     storage.removeItem("adminAccessToken");
@@ -174,8 +183,9 @@ function handleLogout() {
               <button
                 key={item.key}
                 type="button"
-                className={`ad-nav-item ${isActive ? "ad-nav-active" : ""
-                  }`}
+                className={`ad-nav-item ${
+                  isActive ? "ad-nav-active" : ""
+                }`}
                 onClick={() => handleNavClick(item)}
                 aria-current={isActive ? "page" : undefined}
                 title={
@@ -186,6 +196,7 @@ function handleLogout() {
               >
                 <Icon size={17} />
                 <span className="ad-nav-label">{item.label}</span>
+
                 {!item.path && (
                   <span className="ad-soon">Soon</span>
                 )}
