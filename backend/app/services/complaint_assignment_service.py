@@ -61,31 +61,35 @@ CATEGORY_ALIASES = {
     },
 }
 
-DEPARTMENT_LABELS = {
-    "pothole": "PWD / Road Maintenance",
-    "streetlight": "Electrical",
-    "garbage": "Sanitation",
-    "water_issue": "Water Supply",
+DEPARTMENT_CATEGORY_KEYS = {
+    "pothole": "pothole",
+    "garbage": "garbage",
+    "water_issue": "water_leakage",
+    "streetlight": "streetlight_fault",
 }
 
-DEPARTMENT_ALIASES = {
+DEPARTMENT_ROUTING = {
     "pothole": {
-        "pwd",
-        "pwd road maintenance",
-        "road maintenance",
-        "roads infrastructure",
-        "roads and infrastructure",
-        "public works",
-        "public works department",
+        "department_id": "DEP1003",
+        "department_name": "Public Works Department (PWD)",
     },
-    "streetlight": {
-        "electrical",
-        "electrical department",
-        "electrical street lighting",
-        "street lighting",
+    "garbage": {
+        "department_id": "DEP1001",
+        "department_name": "Sanitation",
     },
-    "garbage": {"sanitation", "sanitation department", "waste management"},
-    "water_issue": {"water supply", "water supply department", "waterworks"},
+    "water_leakage": {
+        "department_id": "DEP1004",
+        "department_name": "Water Supply Department",
+    },
+    "streetlight_fault": {
+        "department_id": "DEP1002",
+        "department_name": "Electricity",
+    },
+}
+
+DEPARTMENT_LABELS = {
+    category: DEPARTMENT_ROUTING[routing_key]["department_name"]
+    for category, routing_key in DEPARTMENT_CATEGORY_KEYS.items()
 }
 
 PENDING_ASSIGNMENT = "pending_assignment"
@@ -511,45 +515,122 @@ def resolve_department(category: str, departments=None) -> tuple[dict | None, st
     if canonical_category is None:
         return None, "The AI category is not supported."
 
+    routing_key = DEPARTMENT_CATEGORY_KEYS[canonical_category]
+    route = DEPARTMENT_ROUTING[routing_key]
     if departments is None:
-        departments = list(departments_collection.find({}))
-
-    aliases = DEPARTMENT_ALIASES[canonical_category]
-    matches = []
-    inactive_matches = []
-    for department in departments:
-        fields = (
-            department.get("department_name"),
-            department.get("department_code"),
-            department.get("department_id"),
+        departments = list(
+            departments_collection.find(
+                {"department_id": route["department_id"]}
+            )
         )
-        if not any(
-            isinstance(value, str) and _normalize_text(value) in aliases
-            for value in fields
-        ):
-            continue
-        if _department_is_active(department):
-            matches.append(department)
-        else:
-            inactive_matches.append(department)
 
-    if len(matches) == 1:
-        department = matches[0]
-        if not all(
-            isinstance(department.get(field), str) and department[field].strip()
-            for field in ("department_id", "department_name")
-        ):
-            return None, "The matched department record is missing a valid ID or name."
-        return department, ""
+    matches = [
+        department
+        for department in departments
+        if department.get("department_id") == route["department_id"]
+    ]
+    if not matches:
+        return (
+            None,
+            f"No active {route['department_name']} department "
+            f"({route['department_id']}) is configured.",
+        )
     if len(matches) > 1:
         return (
             None,
-            "Multiple active departments match "
-            f"{DEPARTMENT_LABELS[canonical_category]}.",
+            f"Multiple department records use ID {route['department_id']}.",
         )
-    if inactive_matches:
-        return None, f"The {DEPARTMENT_LABELS[canonical_category]} department is inactive."
-    return None, f"No active {DEPARTMENT_LABELS[canonical_category]} department is configured."
+
+    department = matches[0]
+    if not _department_is_active(department):
+        return None, f"The {route['department_name']} department is inactive."
+    if not all(
+        isinstance(department.get(field), str) and department[field].strip()
+        for field in ("department_id", "department_name")
+    ):
+        return None, "The mapped department record is missing a valid ID or name."
+    return department, ""
+
+
+def backfill_complaint_departments(complaint_codes: list[str]) -> dict:
+    report = {
+        "updated": [],
+        "unchanged": [],
+        "missing": [],
+        "unsupported_category": [],
+        "department_unavailable": [],
+        "concurrent_change": [],
+    }
+    department_fields = (
+        "department_id",
+        "department_name",
+        "department",
+        "assigned_department_id",
+        "assigned_department_name",
+    )
+
+    for raw_code in complaint_codes:
+        code = raw_code.strip().upper()
+        complaint = complaints_collection.find_one(
+            {
+                "$or": [
+                    {"complaint_code": code},
+                    {"complaint_id": code},
+                    {"id": code},
+                ]
+            }
+        )
+        if complaint is None:
+            report["missing"].append(code)
+            continue
+
+        category = (
+            complaint.get("category")
+            or complaint.get("issue_type")
+            or complaint.get("issueType")
+            or complaint.get("type")
+        )
+        if normalize_category(category) is None:
+            report["unsupported_category"].append(code)
+            continue
+        department, reason = resolve_department(category)
+        if department is None:
+            report["department_unavailable"].append(
+                {"complaint_code": code, "reason": reason}
+            )
+            continue
+
+        department_values = {
+            "department_id": department["department_id"],
+            "department_name": department["department_name"],
+            "department": department["department_name"],
+            "assigned_department_id": department["department_id"],
+            "assigned_department_name": department["department_name"],
+        }
+        if (
+            complaint.get("department_id") == department["department_id"]
+            and complaint.get("department_name") == department["department_name"]
+        ):
+            report["unchanged"].append(code)
+            continue
+
+        unchanged_fields = {
+            "_id": complaint["_id"],
+            **{
+                field: complaint.get(field)
+                for field in department_fields
+            },
+        }
+        result = complaints_collection.update_one(
+            unchanged_fields,
+            {"$set": department_values},
+        )
+        if result.matched_count == 1:
+            report["updated"].append(code)
+        else:
+            report["concurrent_change"].append(code)
+
+    return report
 
 
 def _active_officer_account(officer: dict) -> bool:
@@ -643,6 +724,17 @@ def assign_complaint(complaint_id) -> dict:
     }
 
     confidence = complaint.get("confidence")
+    department = None
+    department_reason = "The AI category is not supported."
+    if canonical_category is not None:
+        department, department_reason = resolve_department(canonical_category)
+        if department is not None:
+            updates.update(
+                department_id=department["department_id"],
+                department_name=department["department_name"],
+                department=department["department_name"],
+            )
+
     if (
         "ai_analysis" in complaint
         and (
@@ -664,6 +756,11 @@ def assign_complaint(complaint_id) -> dict:
         updates.update(
             assignment_status=PENDING_ASSIGNMENT,
             assignment_reason="AI category could not be mapped to a supported category.",
+        )
+    elif department is None:
+        updates.update(
+            assignment_status=PENDING_ASSIGNMENT,
+            assignment_reason=department_reason,
         )
     else:
         location = complaint.get("location") or {}
@@ -690,101 +787,89 @@ def assign_complaint(complaint_id) -> dict:
                 city_name=region.get("city_name"),
                 district_name=region.get("district_name"),
             )
-            department, department_reason = resolve_department(canonical_category)
-            if department is None:
+            officer_candidates = list(
+                officers_collection.find(
+                    {
+                        "department_id": department.get("department_id"),
+                        "region_id": region.get("region_id"),
+                    }
+                )
+            )
+            eligible = [
+                officer
+                for officer in officer_candidates
+                if str(officer.get("status", "")).strip().casefold() == "active"
+                and isinstance(officer.get("name"), str)
+                and officer["name"].strip()
+                and isinstance(officer.get("officer_id"), str)
+                and officer["officer_id"].strip()
+                and _active_officer_account(officer)
+            ]
+            if eligible:
+                workloads = {
+                    officer["_id"]: {"open": 0, "high": 0}
+                    for officer in eligible
+                }
+                for assigned_complaint in complaints_collection.find(
+                    {
+                        "assigned_officer_mongo_id": {
+                            "$in": list(workloads)
+                        }
+                    }
+                ):
+                    if (
+                        str(assigned_complaint.get("status", ""))
+                        .strip()
+                        .casefold()
+                        == "resolved"
+                    ):
+                        continue
+                    officer_load = workloads.get(
+                        assigned_complaint.get("assigned_officer_mongo_id")
+                    )
+                    if officer_load is None:
+                        continue
+                    officer_load["open"] += 1
+                    if (
+                        str(assigned_complaint.get("priority", ""))
+                        .strip()
+                        .casefold()
+                        == "high"
+                    ):
+                        officer_load["high"] += 1
+
+                is_high_priority = (
+                    str(complaint.get("priority", "")).strip().casefold()
+                    == "high"
+                )
+                officer = min(
+                    eligible,
+                    key=lambda candidate: (
+                        workloads[candidate["_id"]]["open"],
+                        (
+                            workloads[candidate["_id"]]["high"]
+                            if is_high_priority
+                            else 0
+                        ),
+                        candidate["officer_id"],
+                    ),
+                )
                 updates.update(
-                    assignment_status=PENDING_ASSIGNMENT,
-                    assignment_reason=department_reason,
+                    assignment_status=ASSIGNED,
+                    assignment_reason=None,
+                    assigned_officer_mongo_id=officer["_id"],
+                    assigned_officer_id=officer["officer_id"],
+                    assigned_officer_name=officer["name"],
+                    assigned_at=now,
+                    status="Assigned",
                 )
             else:
                 updates.update(
-                    department_id=department.get("department_id"),
-                    department_name=department.get("department_name"),
-                    department=department.get("department_name"),
+                    assignment_status=PENDING_ASSIGNMENT,
+                    assignment_reason=(
+                        "No matching active officer with a completed account is available."
+                    ),
                 )
-                officer_candidates = list(
-                    officers_collection.find(
-                        {
-                            "department_id": department.get("department_id"),
-                            "region_id": region.get("region_id"),
-                        }
-                    )
-                )
-                eligible = [
-                    officer
-                    for officer in officer_candidates
-                    if str(officer.get("status", "")).strip().casefold() == "active"
-                    and isinstance(officer.get("name"), str)
-                    and officer["name"].strip()
-                    and isinstance(officer.get("officer_id"), str)
-                    and officer["officer_id"].strip()
-                    and _active_officer_account(officer)
-                ]
-                if eligible:
-                    workloads = {
-                        officer["_id"]: {"open": 0, "high": 0}
-                        for officer in eligible
-                    }
-                    for assigned_complaint in complaints_collection.find(
-                        {
-                            "assigned_officer_mongo_id": {
-                                "$in": list(workloads)
-                            }
-                        }
-                    ):
-                        if (
-                            str(assigned_complaint.get("status", ""))
-                            .strip()
-                            .casefold()
-                            == "resolved"
-                        ):
-                            continue
-                        officer_load = workloads.get(
-                            assigned_complaint.get("assigned_officer_mongo_id")
-                        )
-                        if officer_load is None:
-                            continue
-                        officer_load["open"] += 1
-                        if (
-                            str(assigned_complaint.get("priority", ""))
-                            .strip()
-                            .casefold()
-                            == "high"
-                        ):
-                            officer_load["high"] += 1
-
-                    is_high_priority = (
-                        str(complaint.get("priority", "")).strip().casefold()
-                        == "high"
-                    )
-                    officer = min(
-                        eligible,
-                        key=lambda candidate: (
-                            workloads[candidate["_id"]]["open"],
-                            (
-                                workloads[candidate["_id"]]["high"]
-                                if is_high_priority
-                                else 0
-                            ),
-                            candidate["officer_id"],
-                        ),
-                    )
-                    updates.update(
-                        assignment_status=ASSIGNED,
-                        assignment_reason=None,
-                        assigned_officer_mongo_id=officer["_id"],
-                        assigned_officer_id=officer["officer_id"],
-                        assigned_officer_name=officer["name"],
-                        assigned_at=now,
-                        status="Assigned",
-                    )
-                else:
-                    updates.update(
-                        assignment_status=PENDING_ASSIGNMENT,
-                        assignment_reason=(
-                            "No matching active officer with a completed account is available."
-                        ),
-                    )
 
     result = complaints_collection.update_one(
         {

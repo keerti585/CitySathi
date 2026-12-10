@@ -367,12 +367,22 @@ class ComplaintImageTests(unittest.TestCase):
                 FakeUpload(),
                 prediction=citizen_prediction,
                 authoritative_prediction=backend_prediction,
+                assignment_result={
+                    "assignment_status": "pending_region_verification",
+                    "assignment_reason": "No verified region contains the complaint.",
+                    "department_id": "DEP1003",
+                    "department_name": "Public Works Department (PWD)",
+                },
             )
 
         stored = self.collection.insert_one.call_args.args[0]
         self.assertEqual(stored["category"], "pothole")
         self.assertEqual(stored["ai_analysis"], backend_prediction)
         self.assertEqual(result["category"], "pothole")
+        self.assertEqual(result["department_id"], "DEP1003")
+        self.assertEqual(
+            result["department_name"], "Public Works Department (PWD)"
+        )
 
     def test_notification_persistence_failure_is_reported_without_losing_complaint(self):
         with (

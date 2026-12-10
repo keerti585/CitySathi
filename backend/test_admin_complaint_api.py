@@ -249,14 +249,17 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "assignment_history": [],
                     "status_history": [],
                     "assigned_officer_id": "OFF1002",
-                    "assigned_department_id": "DEP1001",
+                    "assigned_department_id": "DEP1003",
                 },
             ]
         )
         self.departments = FakeCollection(
             [
-                {"department_id": "DEP1001", "department_name": "Public Works", "status": "active"},
-                {"department_id": "DEP1002", "department_name": "Sanitation", "status": "inactive"},
+                {"department_id": "DEP1001", "department_name": "Sanitation", "status": "active"},
+                {"department_id": "DEP1002", "department_name": "Electricity", "status": "active"},
+                {"department_id": "DEP1003", "department_name": "Public Works Department (PWD)", "status": "active"},
+                {"department_id": "DEP1004", "department_name": "Water Supply Department", "status": "active"},
+                {"department_id": "DEP9999", "department_name": "Inactive Department", "status": "inactive"},
             ]
         )
         self.officers = FakeCollection(
@@ -264,7 +267,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                 {
                     "officer_id": "OFF1001",
                     "name": "Officer One",
-                    "department_id": "DEP1001",
+                    "department_id": "DEP1003",
                     "region_id": "REG1001",
                     "is_active": True,
                     "status": "active",
@@ -272,7 +275,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                 {
                     "officer_id": "OFF1002",
                     "name": "Officer Two",
-                    "department_id": "DEP1001",
+                    "department_id": "DEP1003",
                     "region_id": "REG1001",
                     "is_active": True,
                     "status": "active",
@@ -280,7 +283,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                 {
                     "officer_id": "OFF1003",
                     "name": "Inactive Officer",
-                    "department_id": "DEP1001",
+                    "department_id": "DEP1003",
                     "region_id": "REG1001",
                     "is_active": False,
                     "status": "active",
@@ -288,7 +291,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                 {
                     "officer_id": "OFF1004",
                     "name": "Officer Pending Setup",
-                    "department_id": "DEP1001",
+                    "department_id": "DEP1003",
                     "region_id": "REG1001",
                     "is_active": True,
                     "status": "pending_setup",
@@ -323,7 +326,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                     {"_id": "resolved", "count": 1},
                 ],
                 "categories": [{"_id": "Pothole", "count": 2}],
-                "departments": [{"_id": "DEP1001", "count": 2}],
+                "departments": [{"_id": "DEP1003", "count": 2}],
                 "regions": [{"_id": "REG1001", "count": 1}],
                 "assignments": [{"_id": "assigned", "count": 1}, {"_id": "unassigned", "count": 3}],
                 "recent": [self.complaints.documents[0]],
@@ -335,7 +338,10 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(result["statuses"]["pending"], 2)
         self.assertEqual(result["statuses"]["in_progress"], 1)
         self.assertEqual(result["statuses"]["resolved"], 1)
-        self.assertEqual(result["departments"][0]["department"], "Public Works")
+        self.assertEqual(
+            result["departments"][0]["department"],
+            "Public Works Department (PWD)",
+        )
         self.assertIn("$facet", self.complaints.aggregate_calls[0][0])
         id_index = next(
             options
@@ -440,13 +446,13 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "latitude": 16.25,
                     "longitude": 75.72,
                 },
-                "department_id": "DEP1001",
+                "department_id": "DEP1004",
             }
         )
         self.assertEqual(complaint["latitude"], 16.25)
         self.assertEqual(complaint["longitude"], 75.72)
-        self.assertEqual(complaint["department_name"], "Public Works")
-        self.assertEqual(complaint["assigned_department"], "Public Works")
+        self.assertEqual(complaint["department_name"], "Water Supply Department")
+        self.assertEqual(complaint["assigned_department"], "Water Supply Department")
 
     def test_missing_complaint_returns_not_found_and_invalid_id_returns_bad_request(self):
         self.assertEqual(request("GET", "/admin/complaints/CMP-MISSING")[0], 404)
@@ -456,7 +462,7 @@ class AdminComplaintAPITests(unittest.TestCase):
         first_status, first = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1001", "officer_id": "OFF1001"},
+            {"department_id": "DEP1003", "officer_id": "OFF1001"},
         )
         self.assertEqual(first_status, 200)
         self.assertEqual(first["assigned_officer_id"], "OFF1001")
@@ -465,7 +471,7 @@ class AdminComplaintAPITests(unittest.TestCase):
         second_status, second = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1001", "officer_id": "OFF1002"},
+            {"department_id": "DEP1003", "officer_id": "OFF1002"},
         )
         self.assertEqual(second_status, 200)
         self.assertEqual(second["assigned_officer_id"], "OFF1002")
@@ -485,26 +491,25 @@ class AdminComplaintAPITests(unittest.TestCase):
         inactive_department = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1002", "officer_id": "OFF1001"},
+            {"department_id": "DEP9999", "officer_id": "OFF1001"},
         )
         inactive_officer = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1001", "officer_id": "OFF1003"},
+            {"department_id": "DEP1003", "officer_id": "OFF1003"},
         )
         wrong_department = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1001", "officer_id": "OFF-MISSING"},
+            {"department_id": "DEP1003", "officer_id": "OFF-MISSING"},
         )
         self.assertEqual(inactive_department[0], 400)
         self.assertEqual(inactive_officer[0], 400)
         self.assertEqual(wrong_department[0], 400)
-        self.departments.documents[1]["status"] = "active"
         category_department_mismatch = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1002", "officer_id": "OFF1001"},
+            {"department_id": "DEP1001", "officer_id": "OFF1001"},
         )
         self.assertEqual(category_department_mismatch[0], 400)
         self.assertIn("does not match the complaint category", category_department_mismatch[1]["detail"])
@@ -513,13 +518,13 @@ class AdminComplaintAPITests(unittest.TestCase):
         pending_setup = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1001", "officer_id": "OFF1004"},
+            {"department_id": "DEP1003", "officer_id": "OFF1004"},
         )
         self.officers.documents.append(
             {
                 "officer_id": "OFF1005",
                 "name": "Officer Other Region",
-                "department_id": "DEP1001",
+                "department_id": "DEP1003",
                 "region_id": "REG1002",
                 "is_active": True,
                 "status": "active",
@@ -528,7 +533,7 @@ class AdminComplaintAPITests(unittest.TestCase):
         wrong_region = request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1001", "officer_id": "OFF1005"},
+            {"department_id": "DEP1003", "officer_id": "OFF1005"},
         )
 
         self.assertEqual(pending_setup[0], 400)
@@ -548,7 +553,7 @@ class AdminComplaintAPITests(unittest.TestCase):
         request(
             "POST",
             f"/admin/complaints/{self.complaint_id}/assignment",
-            {"department_id": "DEP1001", "officer_id": "OFF1001"},
+            {"department_id": "DEP1003", "officer_id": "OFF1001"},
         )
         status_code, updated = request(
             "PATCH",

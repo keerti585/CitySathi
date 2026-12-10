@@ -8,7 +8,6 @@ import {
   priorityClass,
 } from "../data/complaintsData";
 import { useComplaintStore } from "../data/complaintStore";
-import { getComplaintDepartment } from "../data/departmentsData";
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -30,9 +29,15 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
       ? `${officer.name} (${officer.id})`
       : "Not assigned";
   const department =
-    live.assigned_department ||
+    live.department ||
     live.department_name ||
-    getComplaintDepartment(live);
+    live.assigned_department_name ||
+    (live.assigned_department !== "Unassigned" && live.assigned_department) ||
+    live.department_id ||
+    live.assigned_department_id ||
+    "Unassigned";
+  const departmentId =
+    live.department_id || live.assigned_department_id || null;
   const assignmentEvent = Array.isArray(live.assignment_history)
     ? live.assignment_history[live.assignment_history.length - 1]
     : null;
@@ -139,6 +144,10 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
           <div>
             <dt>Department</dt>
             <dd>{department}</dd>
+          </div>
+          <div>
+            <dt>Department ID</dt>
+            <dd>{departmentId || "—"}</dd>
           </div>
           <div>
             <dt>Assignment status</dt>

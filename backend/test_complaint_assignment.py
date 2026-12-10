@@ -11,7 +11,9 @@ from app.services.complaint_assignment_service import (
     ASSIGNED,
     PENDING_ASSIGNMENT,
     assign_complaint,
+    backfill_complaint_departments,
     category_label,
+    department_label,
     normalize_boundary_geojson,
     normalize_category,
     point_in_boundary,
@@ -68,6 +70,13 @@ class FakeCollection:
     @staticmethod
     def _matches(document, query):
         for key, expected in query.items():
+            if key == "$or":
+                if not any(
+                    FakeCollection._matches(document, clause)
+                    for clause in expected
+                ):
+                    return False
+                continue
             actual = document.get(key)
             if isinstance(expected, dict):
                 if "$in" in expected and actual not in expected["$in"]:
@@ -90,6 +99,17 @@ class ComplaintAssignmentTests(unittest.TestCase):
             with self.subTest(prediction=prediction):
                 self.assertEqual(normalize_category(prediction), category)
                 self.assertEqual(category_label(prediction), label)
+
+    def test_department_labels_use_the_canonical_category_aliases(self):
+        cases = {
+            "Pothole": "Public Works Department (PWD)",
+            "Garbage": "Sanitation",
+            "Water Leakage": "Water Supply Department",
+            "Streetlight Fault": "Electricity",
+        }
+        for category, expected in cases.items():
+            with self.subTest(category=category):
+                self.assertEqual(department_label(category), expected)
 
     def test_polygon_hole_is_excluded_and_boundary_is_included(self):
         boundary = {
@@ -295,13 +315,13 @@ class ComplaintAssignmentTests(unittest.TestCase):
 
     def test_department_resolution_requires_one_active_match(self):
         department = {
-            "department_id": "DEP1001",
-            "department_name": "Water Supply",
+            "department_id": "DEP1004",
+            "department_name": "Water Supply Department",
             "status": "active",
         }
 
         matched, reason = resolve_department("water_leakage", [department])
-        self.assertEqual(matched["department_id"], "DEP1001")
+        self.assertEqual(matched["department_id"], "DEP1004")
         self.assertEqual(reason, "")
 
         missing, reason = resolve_department("water_leakage", [])
@@ -310,8 +330,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
 
     def test_department_resolution_rejects_inactive_and_ambiguous_matches(self):
         department = {
-            "department_id": "DEP1001",
-            "department_name": "Electrical",
+            "department_id": "DEP1002",
+            "department_name": "Electricity",
             "status": "active",
         }
 
@@ -324,34 +344,68 @@ class ComplaintAssignmentTests(unittest.TestCase):
 
         ambiguous, reason = resolve_department(
             "streetlight_fault",
-            [department, {**department, "department_id": "DEP1002"}],
+            [department, {**department, "department_name": "Electricity Duplicate"}],
         )
         self.assertIsNone(ambiguous)
-        self.assertIn("Multiple active", reason)
+        self.assertIn("Multiple department records", reason)
 
-    def test_supported_categories_resolve_to_existing_department_names(self):
+    def test_supported_categories_resolve_to_the_configured_active_department_ids(self):
         cases = {
-            "pothole": "PWD / Road Maintenance",
-            "garbage": "Sanitation",
-            "water_leakage": "Water Supply",
-            "streetlight_fault": "Electrical",
+            "pothole": ("DEP1003", "Public Works Department (PWD)"),
+            "garbage": ("DEP1001", "Sanitation"),
+            "water_leakage": ("DEP1004", "Water Supply Department"),
+            "streetlight_fault": ("DEP1002", "Electricity"),
         }
+        departments = [
+            {
+                "department_id": department_id,
+                "department_name": department_name,
+                "status": "active",
+                "is_active": True,
+            }
+            for department_id, department_name in cases.values()
+        ]
 
-        for category, department_name in cases.items():
+        aliases = {
+            "Pothole": "pothole",
+            "overflowing bin": "garbage",
+            "Water Leakage": "water_leakage",
+            "streetlight fault": "streetlight_fault",
+        }
+        for category, expected in cases.items():
             with self.subTest(category=category):
                 department, reason = resolve_department(
                     category,
-                    [
-                        {
-                            "department_id": f"DEP{len(department_name):04d}",
-                            "department_name": department_name,
-                            "status": "active",
-                            "is_active": True,
-                        }
-                    ],
+                    departments,
                 )
-                self.assertEqual(department["department_name"], department_name)
+                self.assertEqual(
+                    (department["department_id"], department["department_name"]),
+                    expected,
+                )
                 self.assertEqual(reason, "")
+        for alias, category in aliases.items():
+            with self.subTest(alias=alias):
+                department, reason = resolve_department(alias, departments)
+                self.assertEqual(department["department_id"], cases[category][0])
+                self.assertEqual(reason, "")
+
+    def test_department_resolution_rejects_missing_or_inactive_mapped_record(self):
+        missing, reason = resolve_department("pothole", [])
+        self.assertIsNone(missing)
+        self.assertIn("DEP1003", reason)
+
+        inactive, reason = resolve_department(
+            "pothole",
+            [
+                {
+                    "department_id": "DEP1003",
+                    "department_name": "Public Works Department (PWD)",
+                    "status": "inactive",
+                }
+            ],
+        )
+        self.assertIsNone(inactive)
+        self.assertIn("inactive", reason)
 
     def test_unique_completed_officer_assignment_updates_status_and_history(self):
         complaint_id = ObjectId()
@@ -384,7 +438,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "officer_id": "OFF1001",
             "name": "Officer One",
             "email": "officer@example.com",
-            "department_id": "DEP1001",
+            "department_id": "DEP1002",
             "region_id": "REG1001",
             "status": "active",
             "password_hash": "profile-hash",
@@ -407,8 +461,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "departments_collection": FakeCollection(
                 [
                     {
-                        "department_id": "DEP1001",
-                        "department_name": "Electrical",
+                        "department_id": "DEP1002",
+                        "department_name": "Electricity",
                         "status": "active",
                         "is_active": True,
                     }
@@ -441,8 +495,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
         self.assertEqual(stored["assigned_officer_mongo_id"], officer_mongo_id)
         self.assertEqual(stored["assigned_officer_id"], "OFF1001")
         self.assertEqual(stored["assigned_officer_name"], "Officer One")
-        self.assertEqual(stored["department_id"], "DEP1001")
-        self.assertEqual(stored["department_name"], "Electrical")
+        self.assertEqual(stored["department_id"], "DEP1002")
+        self.assertEqual(stored["department_name"], "Electricity")
         self.assertEqual(stored["region_id"], "REG1001")
         self.assertEqual(stored["region_name"], "Vidyagiri")
         self.assertEqual(stored["status"], "Assigned")
@@ -452,7 +506,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
         self.assertEqual(event["status"], "Assigned")
         self.assertEqual(event["actor_role"], "system")
         self.assertEqual(event["assigned_officer_mongo_id"], officer_mongo_id)
-        self.assertEqual(event["department_id"], "DEP1001")
+        self.assertEqual(event["department_id"], "DEP1002")
         self.assertEqual(event["region_id"], "REG1001")
         self.assertIsNotNone(event["created_at"])
 
@@ -463,7 +517,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "officer_id": "OFF1001",
             "name": "Officer One",
             "email": "officer@example.com",
-            "department_id": "DEP1001",
+            "department_id": "DEP1003",
             "region_id": "REG1001",
             "status": "active",
             "password_hash": "profile-hash",
@@ -503,8 +557,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "departments_collection": FakeCollection(
                 [
                     {
-                        "department_id": "DEP1001",
-                        "department_name": "PWD / Road Maintenance",
+                        "department_id": "DEP1003",
+                        "department_name": "Public Works Department (PWD)",
                         "status": "active",
                         "is_active": True,
                     }
@@ -552,7 +606,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
                 "_id": ObjectId(),
                 "officer_id": f"OFF{index}",
                 "name": f"Officer {index}",
-                "department_id": "DEP1001",
+                "department_id": "DEP1003",
                 "region_id": "REG1001",
                 "status": "active",
             }
@@ -595,8 +649,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "departments_collection": FakeCollection(
                 [
                     {
-                        "department_id": "DEP1001",
-                        "department_name": "PWD / Road Maintenance",
+                        "department_id": "DEP1003",
+                        "department_name": "Public Works Department (PWD)",
                         "status": "active",
                         "is_active": True,
                     }
@@ -646,7 +700,16 @@ class ComplaintAssignmentTests(unittest.TestCase):
                     }
                 ]
             ),
-            "departments_collection": FakeCollection([]),
+            "departments_collection": FakeCollection(
+                [
+                    {
+                        "department_id": "DEP1003",
+                        "department_name": "Public Works Department (PWD)",
+                        "status": "active",
+                        "is_active": True,
+                    }
+                ]
+            ),
             "officers_collection": FakeCollection([]),
             "users_collection": FakeCollection([]),
         }
@@ -660,8 +723,66 @@ class ComplaintAssignmentTests(unittest.TestCase):
         self.assertEqual(assignment["assignment_status"], "pending_region_verification")
         self.assertIn("missing or invalid", assignment["assignment_reason"])
         self.assertEqual(stored["status"], "Pending")
+        self.assertEqual(stored["department_id"], "DEP1003")
+        self.assertEqual(
+            stored["department_name"], "Public Works Department (PWD)"
+        )
         self.assertIsNone(stored["assigned_officer_mongo_id"])
         self.assertEqual(len(stored["status_history"]), 1)
+
+    def test_backfill_updates_only_department_fields_for_pothole_complaints(self):
+        preserved_fields = {
+            "status": "In Progress",
+            "priority": "High",
+            "location": {"latitude": 16.2, "longitude": 75.7},
+            "image_id": ObjectId(),
+            "assigned_officer_id": "OFF1001",
+            "assignment_history": [{"officer_id": "OFF1001"}],
+        }
+        complaint_codes = ["CI000016", "CI000015", "CI000014", "CI000013"]
+        documents = [
+            {
+                "_id": ObjectId(),
+                "complaint_code": code,
+                "category": "Pothole",
+                **deepcopy(preserved_fields),
+                **(
+                    {
+                        "department_id": "DEP1003",
+                        "department_name": "Public Works Department (PWD)",
+                    }
+                    if code == "CI000016"
+                    else {}
+                ),
+            }
+            for code in complaint_codes
+        ]
+        collections = {
+            "complaints_collection": FakeCollection(documents),
+            "departments_collection": FakeCollection(
+                [
+                    {
+                        "department_id": "DEP1003",
+                        "department_name": "Public Works Department (PWD)",
+                        "status": "active",
+                        "is_active": True,
+                    }
+                ]
+            ),
+        }
+
+        with patch.multiple(complaint_assignment_service, **collections):
+            report = backfill_complaint_departments(complaint_codes)
+
+        self.assertEqual(report["updated"], complaint_codes[1:])
+        self.assertEqual(report["unchanged"], ["CI000016"])
+        for document in collections["complaints_collection"].documents:
+            self.assertEqual(document["department_id"], "DEP1003")
+            self.assertEqual(
+                document["department_name"], "Public Works Department (PWD)"
+            )
+            for key, value in preserved_fields.items():
+                self.assertEqual(document[key], value)
 
     def test_missing_department_and_missing_officer_remain_pending(self):
         boundary = {
@@ -680,8 +801,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "boundary_geojson": boundary,
         }
         department = {
-            "department_id": "DEP1001",
-            "department_name": "PWD / Road Maintenance",
+            "department_id": "DEP1003",
+            "department_name": "Public Works Department (PWD)",
             "status": "active",
             "is_active": True,
         }
@@ -718,6 +839,15 @@ class ComplaintAssignmentTests(unittest.TestCase):
             self.assertIn(expected_reason, assignment["assignment_reason"])
             self.assertIsNone(assignment["assigned_officer_mongo_id"])
             self.assertIsNone(assignment["assigned_officer_id"])
+            if departments:
+                stored = collections["complaints_collection"].find_one(
+                    {"_id": complaint_id}
+                )
+                self.assertEqual(stored["department_id"], "DEP1003")
+                self.assertEqual(
+                    stored["department_name"],
+                    "Public Works Department (PWD)",
+                )
 
     def test_inactive_officer_is_not_selected(self):
         complaint_id = ObjectId()
@@ -758,8 +888,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "departments_collection": FakeCollection(
                 [
                     {
-                        "department_id": "DEP1001",
-                        "department_name": "PWD / Road Maintenance",
+                        "department_id": "DEP1003",
+                        "department_name": "Public Works Department (PWD)",
                         "status": "active",
                         "is_active": True,
                     }
@@ -771,7 +901,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
                         "_id": officer_id,
                         "officer_id": "OFF1001",
                         "name": "Inactive Officer",
-                        "department_id": "DEP1001",
+                        "department_id": "DEP1003",
                         "region_id": "REG1001",
                         "status": "inactive",
                     }
@@ -813,8 +943,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "assigned_officer_mongo_id": former_officer_id,
             "assigned_officer_id": "OFF1001",
             "assigned_officer_name": "Former Officer",
-            "department_id": "DEP1001",
-            "department_name": "PWD / Road Maintenance",
+            "department_id": "DEP1003",
+            "department_name": "Public Works Department (PWD)",
             "region_id": "REG1001",
             "region_name": "Vidyagiri",
             "assigned_at": datetime.now(timezone.utc),
@@ -841,8 +971,8 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "departments_collection": FakeCollection(
                 [
                     {
-                        "department_id": "DEP1001",
-                        "department_name": "PWD / Road Maintenance",
+                        "department_id": "DEP1003",
+                        "department_name": "Public Works Department (PWD)",
                         "status": "active",
                         "is_active": True,
                     }
@@ -854,7 +984,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
                         "_id": former_officer_id,
                         "officer_id": "OFF1001",
                         "name": "Former Officer",
-                        "department_id": "DEP1001",
+                        "department_id": "DEP1003",
                         "region_id": "REG1001",
                         "status": "inactive",
                     },
@@ -863,7 +993,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
                         "officer_id": "OFF1002",
                         "name": "Replacement Officer",
                         "email": "replacement@example.com",
-                        "department_id": "DEP1001",
+                        "department_id": "DEP1003",
                         "region_id": "REG1001",
                         "status": "active",
                         "password_hash": "profile-hash",

@@ -80,6 +80,19 @@ function normalizeComplaint(complaint) {
   }
   const createdAt = complaint.created_at || complaint.createdAt || complaint.timestamp;
   const parsedDate = createdAt ? new Date(createdAt) : null;
+  const departmentId =
+    complaint.department_id || complaint.assigned_department_id || null;
+  const departmentName = [
+    complaint.assigned_department,
+    complaint.department_name,
+    complaint.assigned_department_name,
+    complaint.department,
+  ].find(
+    (value) =>
+      typeof value === "string" &&
+      value.trim() &&
+      value.trim().toLowerCase() !== "unassigned"
+  );
   return {
     ...complaint,
     id: complaint.complaint_code || complaint.complaint_id || complaint.id || "",
@@ -94,13 +107,8 @@ function normalizeComplaint(complaint) {
         : "—",
     status: complaint.status || "Pending",
     priority: complaint.priority || "Medium",
-    department:
-      complaint.assigned_department ||
-      complaint.department_name ||
-      complaint.department ||
-      complaint.department_id ||
-      complaint.assigned_department_id ||
-      "Unassigned",
+    department_id: departmentId,
+    department: departmentName || departmentId || "Unassigned",
     regionLabel:
       complaint.region_name ||
       complaint.region ||

@@ -148,6 +148,12 @@
   white-space: nowrap;
 }
 
+.ac-department-id {
+  display: block;
+  color: #64746a;
+  font-size: 0.75rem;
+}
+
 .ac-table td.ac-location-cell {
   max-width: 260px;
   white-space: normal;

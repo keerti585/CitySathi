@@ -416,7 +416,12 @@ function AllComplaints() {
                           <td className="ac-location-cell" title={item.location}>{item.location}</td>
                           <td>{item.regionLabel}</td>
                           <td>{item.reportedOn}</td>
-                          <td>{item.department}</td>
+                          <td>
+                            <span>{item.department}</span>
+                            {item.department_id && (
+                              <small className="ac-department-id">{item.department_id}</small>
+                            )}
+                          </td>
                           <td>{item.assigned_officer_name || "Unassigned"}</td>
                           <td>{item.assigned_officer_id ? "Assigned" : "Unassigned"}</td>
                           <td>
