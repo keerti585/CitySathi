@@ -163,63 +163,6 @@ function Profile({
           </div>
         </div>
       </div>
-
-      {/* Officer Responsibilities */}
-      <div className="profile-summary">
-
-        <div className="summary-title">
-          <h2>Officer Responsibilities</h2>
-          <p>Your role in the CitySathi workflow</p>
-        </div>
-
-        <div className="responsibility-grid">
-
-          <div className="responsibility-card">
-            <div className="responsibility-icon">🤖</div>
-
-            <h3>AI Assigned Complaints</h3>
-
-            <p>
-              Receive complaints automatically assigned by
-              CitySathi AI based on department and location.
-            </p>
-          </div>
-
-          <div className="responsibility-card">
-            <div className="responsibility-icon">👷</div>
-
-            <h3>Worker Progress Monitoring</h3>
-
-            <p>
-              Monitor AI-assigned workers and track their
-              task progress.
-            </p>
-          </div>
-
-          <div className="responsibility-card">
-            <div className="responsibility-icon">📍</div>
-
-            <h3>AI Map Monitoring</h3>
-
-            <p>
-              Monitor complaint locations and assigned work
-              through the AI map.
-            </p>
-          </div>
-
-          <div className="responsibility-card">
-            <div className="responsibility-icon">✅</div>
-
-            <h3>Complaint Resolution</h3>
-
-            <p>
-              Update complaint progress, add resolution
-              remarks and submit proof after completing work.
-            </p>
-          </div>
-
-        </div>
-      </div>
     </div>
   );
 }

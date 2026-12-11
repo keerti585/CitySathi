@@ -202,6 +202,12 @@ class ComplaintImageTests(unittest.TestCase):
         stored = self.collection.insert_one.call_args.args[0]
         self.assertEqual(stored["image_id"], self.image_id)
         self.assertEqual(stored["complaint_code"], "CI000001")
+        self.assertEqual(stored["priority"], "Medium")
+        self.assertEqual(stored["severity"], "Medium")
+        self.assertEqual(
+            stored["road_classification_status"],
+            "missing_coordinates",
+        )
         self.assertIsNone(stored["category"])
         self.assertNotIn("ai_analysis", stored)
         self.assertNotIn("image_url", stored)
@@ -695,6 +701,17 @@ class ComplaintImageTests(unittest.TestCase):
                     "latitude": 12.5,
                     "longitude": 77.6,
                     "status": "Pending",
+                    "priority": "Medium",
+                    "severity": "Medium",
+                    "severity_source": None,
+                    "is_emergency": False,
+                    "priority_score": None,
+                    "priority_basis": None,
+                    "road_type": None,
+                    "road_importance": None,
+                    "road_importance_score": None,
+                    "road_distance_m": None,
+                    "road_classification_status": "not_classified",
                     "status_remarks": None,
                     "status_history": [],
                     "assignment_status": "pending_assignment",
@@ -742,6 +759,17 @@ class ComplaintImageTests(unittest.TestCase):
                 "image_id": 1,
                 "image_url": 1,
                 "complaint_code": 1,
+                "severity": 1,
+                "severity_source": 1,
+                "is_emergency": 1,
+                "priority": 1,
+                "priority_score": 1,
+                "priority_basis": 1,
+                "road_type": 1,
+                "road_importance": 1,
+                "road_importance_score": 1,
+                "road_distance_m": 1,
+                "road_classification_status": 1,
             },
         )
 

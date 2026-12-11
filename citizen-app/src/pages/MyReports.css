@@ -593,6 +593,29 @@
   overflow-wrap: anywhere;
 }
 
+.citizen-priority-badge {
+  display: inline-block;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.citizen-priority-badge.priority-high {
+  background: #fbdcd8;
+  color: #b23a30;
+}
+
+.citizen-priority-badge.priority-medium {
+  background: #fdebc8;
+  color: #a2670c;
+}
+
+.citizen-priority-badge.priority-low {
+  background: #e2eed4;
+  color: #4a7a20;
+}
+
 .citizen-complaint-details-photo {
   margin-top: 18px;
 }

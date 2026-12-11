@@ -483,8 +483,25 @@ function TrackComplaint() {
 
                       <div>
                         <span>{t("tracking.priority")}</span>
-                        <strong className="track-priority">
+                        <strong
+                          className={`track-priority priority-${String(
+                            complaint.priority || "medium"
+                          ).toLowerCase()}`}
+                        >
                           {complaint.priority || t("common.notSpecified")}
+                        </strong>
+                      </div>
+
+                      <div>
+                        <span>{t("tracking.severity")}</span>
+                        <strong>{complaint.severity || t("tracking.notSpecified")}</strong>
+                      </div>
+
+                      <div>
+                        <span>{t("tracking.roadType")}</span>
+                        <strong>
+                          {complaint.road_type ||
+                            t("tracking.roadUnavailable")}
                         </strong>
                       </div>
 

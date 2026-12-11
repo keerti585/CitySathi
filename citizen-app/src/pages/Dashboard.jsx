@@ -502,6 +502,13 @@ function Dashboard() {
                 >
                   {complaint.status || t("dashboard.pending")}
                 </span>
+                <span
+                  className={`citizen-priority-badge priority-${String(
+                    complaint.priority || "medium"
+                  ).toLowerCase()}`}
+                >
+                  {complaint.priority || t("common.notSpecified")}
+                </span>
               </div>
             ))}
           </div>

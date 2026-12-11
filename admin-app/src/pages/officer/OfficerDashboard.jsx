@@ -27,6 +27,7 @@ import Profile from "./Profile";
 
 import { clearAuthoritySession } from "../../services/auth";
 import { apiRequest, getOfficerToken } from "../../services/api";
+import { updateOfficerComplaint } from "../../services/complaintService";
 
 // ====================================================
 // LEAFLET MARKER ICON
@@ -287,7 +288,7 @@ const Sidebar = memo(function Sidebar({
           onClick={() => setCurrentPage("map-monitoring")}
         >
           <span>⌖</span>
-          AI Map Monitoring
+          Map Monitoring
         </button>
 
         <button
@@ -723,14 +724,37 @@ function OfficerDashboard() {
       );
     }
 
-    /*
-      The existing backend status-update endpoint must be used here.
-      It was not included in the supplied code, so no endpoint is
-      invented in this replacement.
-    */
+    await updateOfficerComplaint(complaintId, {
+      status: newStatus,
+      remarks: updateData.remarks || updateData.resolutionRemarks || "",
+      resolutionPhoto: updateData.resolutionPhoto || null,
+    });
 
-    throw new Error(
-      "The complaint status-update API function needs to be connected to the existing backend endpoint."
+    setOfficerComplaints((current) =>
+      current.map((complaint) =>
+        complaint.id === complaintId
+          ? {
+              ...complaint,
+              status: newStatus,
+              resolutionRemarks:
+                updateData.resolutionRemarks ||
+                updateData.remarks ||
+                complaint.resolutionRemarks,
+            }
+          : complaint
+      )
+    );
+    setSelectedComplaint((current) =>
+      current?.id === complaintId
+        ? {
+            ...current,
+            status: newStatus,
+            resolutionRemarks:
+              updateData.resolutionRemarks ||
+              updateData.remarks ||
+              current.resolutionRemarks,
+          }
+        : current
     );
   };
 
@@ -1027,7 +1051,6 @@ function OfficerDashboard() {
           </h1>
 
           <p>
-            Here's your assigned work for today.
           </p>
         </div>
 
@@ -1075,7 +1098,6 @@ function OfficerDashboard() {
             <small>Officer dashboard</small>
           </div>
 
-          <span>⌄</span>
         </div>
       </header>
 
@@ -1405,7 +1427,7 @@ function OfficerDashboard() {
             >
               <span>🗺️</span>
               <div>
-                <strong>AI Map Monitoring</strong>
+                <strong>Map Monitoring</strong>
                 <small>View your complaint locations</small>
               </div>
             </button>

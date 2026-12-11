@@ -19,6 +19,7 @@ from app.services.complaint_assignment_service import (
     resolve_department,
     resolve_complaint_region,
 )
+from app.services.priority_service import evaluate_complaint_priority
 
 logger = logging.getLogger(__name__)
 
@@ -310,6 +311,18 @@ def serialize_complaint(
         "gps_accuracy": document.get("gps_accuracy", document.get("gpsAccuracy")),
         "location_source": document.get("location_source", document.get("locationSource")),
         "priority": _string(document.get("priority"), "Medium"),
+        "severity": _string(document.get("severity"), "Medium"),
+        "severity_source": document.get("severity_source"),
+        "is_emergency": bool(document.get("is_emergency", False)),
+        "priority_score": document.get("priority_score"),
+        "priority_basis": document.get("priority_basis"),
+        "road_type": document.get("road_type"),
+        "road_importance": document.get("road_importance"),
+        "road_importance_score": document.get("road_importance_score"),
+        "road_distance_m": document.get("road_distance_m"),
+        "road_classification_status": document.get(
+            "road_classification_status", "not_classified"
+        ),
         "status": _string(document.get("status"), "Pending"),
         "created_at": _iso_datetime(created_at),
         "department_id": department_id,
@@ -393,6 +406,12 @@ def create_complaint(
     now = datetime.now(timezone.utc)
     complaint_id = f"CMP-{ObjectId()}"
     department, department_reason = resolve_department(category)
+    priority_data = evaluate_complaint_priority(
+        category=category,
+        description=description,
+        latitude=latitude,
+        longitude=longitude,
+    )
     document = {
         "complaint_id": complaint_id,
         "citizen_id": str(citizen_id),
@@ -405,7 +424,7 @@ def create_complaint(
         "longitude": longitude,
         "gps_accuracy": gps_accuracy,
         "location_source": location_source,
-        "priority": "Medium",
+        **priority_data,
         "status": "Pending",
         "created_at": now,
         "updated_at": now,
