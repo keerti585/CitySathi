@@ -134,6 +134,20 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             </dd>
           </div>
           <div>
+            <dt>Severity</dt>
+            <dd>{live.severity || "Not classified"}</dd>
+          </div>
+          <div>
+            <dt>OSM road type</dt>
+            <dd>
+              {live.road_type
+                ? `${live.road_type} (${live.road_importance})`
+                : live.road_classification_status === "missing_coordinates"
+                  ? "Unavailable — no GPS coordinates"
+                  : "Unavailable — OSM road not classified"}
+            </dd>
+          </div>
+          <div>
             <dt>Reported on</dt>
             <dd>{live.reportedOn}</dd>
           </div>

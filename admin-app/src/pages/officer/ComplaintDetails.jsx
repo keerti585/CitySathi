@@ -180,8 +180,10 @@ function ComplaintDetails({
       "No complaint description provided.",
 
     location:
-      complaint?.location ||
-      "Location not provided",
+      String(
+        complaint?.location ||
+        "Location not provided"
+      ).replace(/Bagalakote/gi, "Bagalkote"),
 
     department:
       complaint?.department ||
@@ -193,8 +195,22 @@ function ComplaintDetails({
 
     priority:
       complaint?.priority ||
-      complaint?.severity ||
       "Not set",
+    severity:
+      complaint?.severity ||
+      "Not classified",
+    roadType:
+      complaint?.roadType ||
+      complaint?.road_type ||
+      "",
+    roadImportance:
+      complaint?.roadImportance ||
+      complaint?.road_importance ||
+      "",
+    roadClassificationStatus:
+      complaint?.roadClassificationStatus ||
+      complaint?.road_classification_status ||
+      "not_classified",
 
     date:
       complaint?.date ||
@@ -585,7 +601,23 @@ function ComplaintDetails({
 
               <div className="info-item">
                 <span>Detected Severity</span>
+                <strong>{complaintData.severity}</strong>
+              </div>
+
+              <div className="info-item">
+                <span>Calculated Priority</span>
                 <strong>{complaintData.priority}</strong>
+              </div>
+
+              <div className="info-item">
+                <span>OSM Road Type</span>
+                <strong>
+                  {complaintData.roadType
+                    ? `${complaintData.roadType} (${complaintData.roadImportance})`
+                    : complaintData.roadClassificationStatus === "missing_coordinates"
+                      ? "Unavailable — no GPS coordinates"
+                      : "Unavailable — OSM road not classified"}
+                </strong>
               </div>
 
               <div className="info-item">
@@ -1148,7 +1180,19 @@ function ComplaintDetails({
               <span>Severity</span>
 
               <strong>
-                {complaintData.priority}
+                {complaintData.severity}
+              </strong>
+            </div>
+
+            <div className="info-item">
+              <span>Calculated Priority</span>
+              <strong>{complaintData.priority}</strong>
+            </div>
+
+            <div className="info-item">
+              <span>OSM Road Type</span>
+              <strong>
+                {complaintData.roadType || "Unavailable"}
               </strong>
             </div>
 

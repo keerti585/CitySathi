@@ -692,6 +692,29 @@ function MyReports() {
                   <p>{getIssue(selectedComplaint)}</p>
                 </div>
                 <div>
+                  <span>{t("reports.priority")}</span>
+                  <p>
+                    <strong
+                      className={`citizen-priority-badge priority-${String(
+                        selectedComplaint.priority || "medium"
+                      ).toLowerCase()}`}
+                    >
+                      {selectedComplaint.priority || t("common.notSpecified")}
+                    </strong>
+                  </p>
+                </div>
+                <div>
+                  <span>{t("reports.severity")}</span>
+                  <p>{selectedComplaint.severity || t("common.notSpecified")}</p>
+                </div>
+                <div>
+                  <span>{t("reports.roadType")}</span>
+                  <p>
+                    {selectedComplaint.road_type ||
+                      t("reports.roadUnavailable")}
+                  </p>
+                </div>
+                <div>
                   <span>{t("reports.description")}</span>
 
                   <p>

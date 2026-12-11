@@ -1059,13 +1059,28 @@ def serialize_complaint(complaint: dict, *, image_route: str, regions=None) -> d
         "assigned_officer_name": complaint.get("assigned_officer_name"),
         "assigned_at": complaint.get("assigned_at"),
         "status": complaint.get("status", "Pending"),
+        "priority": complaint.get("priority", "Medium"),
+        "severity": complaint.get("severity", "Medium"),
+        "severity_source": complaint.get("severity_source"),
+        "is_emergency": complaint.get("is_emergency", False),
+        "priority_score": complaint.get("priority_score"),
+        "priority_basis": complaint.get("priority_basis"),
+        "road_type": complaint.get("road_type"),
+        "road_importance": complaint.get("road_importance"),
+        "road_importance_score": complaint.get("road_importance_score"),
+        "road_distance_m": complaint.get("road_distance_m"),
+        "road_classification_status": complaint.get(
+            "road_classification_status", "not_classified"
+        ),
         "status_remarks": complaint.get("status_remarks"),
         "status_history": complaint.get("status_history", []),
         "created_at": complaint.get("created_at"),
         "updated_at": complaint.get("updated_at"),
         "image_id": str(image_id) if image_id is not None else None,
         "image_url": (
-            f"{image_route}/{complaint['_id']}/image" if image_id is not None else None
+            f"{image_route}/{complaint['_id']}/image"
+            if image_id is not None or complaint.get("photo") is not None
+            else None
         ),
         "resolution_image_id": (
             str(complaint["resolution_image_id"])

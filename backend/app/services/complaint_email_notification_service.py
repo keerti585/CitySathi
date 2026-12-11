@@ -33,7 +33,7 @@ def notify_citizen_complaint_resolved(
 
         preferences = user.get("preferences")
         email_notifications = (
-            preferences.get("email_notifications", True)
+            preferences.get("email_notifications", False)
             if isinstance(preferences, dict)
             else True
         )

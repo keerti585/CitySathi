@@ -163,7 +163,7 @@ function OfficerLogin() {
               </label>
 
               <Link className="forgot-button" to="/officer/register">
-                Activate account
+                Register
               </Link>
             </div>
 
@@ -182,9 +182,6 @@ function OfficerLogin() {
             </button>
           </form>
 
-          <p className="card-description">
-            First time here? <Link to="/officer/register">Set up your Officer account</Link>.
-          </p>
 
           <div className="security-notice">
             <div className="security-icon">

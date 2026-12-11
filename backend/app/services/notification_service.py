@@ -8,6 +8,31 @@ from app.db.mongodb import database
 notifications_collection = database["notifications"]
 
 
+def create_complaint_resolved_notification(
+    citizen_id: ObjectId,
+    complaint_id: ObjectId,
+    complaint_code: str,
+    resolved_at: datetime,
+) -> None:
+    notifications_collection.insert_one(
+        {
+            "citizen_id": citizen_id,
+            "complaint_id": complaint_id,
+            "complaint_code": complaint_code,
+            "type": "resolved",
+            "title": "Complaint resolved",
+            "message": (
+                f"Your complaint {complaint_code} has been resolved by the "
+                "assigned officer. The resolution photograph and remarks are "
+                "available. Thank you for helping us improve our city!"
+            ),
+            "is_read": False,
+            "created_at": resolved_at,
+            "read_at": None,
+        }
+    )
+
+
 def create_complaint_submitted_notification(
     citizen_id: ObjectId,
     complaint_id: ObjectId,

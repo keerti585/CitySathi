@@ -349,7 +349,29 @@
 }
 
 .track-priority {
-  color: #a53229 !important;
+  display: inline-block;
+  width: fit-content;
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.track-priority.priority-high,
+.citizen-priority-badge.priority-high {
+  background: #fbdcd8;
+  color: #b23a30;
+}
+
+.track-priority.priority-medium,
+.citizen-priority-badge.priority-medium {
+  background: #fdebc8;
+  color: #a2670c;
+}
+
+.track-priority.priority-low,
+.citizen-priority-badge.priority-low {
+  background: #e2eed4;
+  color: #4a7a20;
 }
 
 /* Description */

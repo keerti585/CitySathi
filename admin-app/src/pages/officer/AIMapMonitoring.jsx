@@ -139,23 +139,13 @@ function AIMapMonitoring({
           </button>
 
           <h1>
-            AI Map Monitoring
+            Map Monitoring
           </h1>
 
           <p>
             Monitor your assigned complaints and
             available worker locations.
           </p>
-
-        </div>
-
-        <div className="map-ai-status">
-
-          <span>
-            ●
-          </span>
-
-          AI Monitoring Active
 
         </div>
 
@@ -237,30 +227,6 @@ function AIMapMonitoring({
           AI INFORMATION
       ================================================== */}
 
-      <div className="map-info-banner">
-
-        <div className="map-info-icon">
-          🤖
-        </div>
-
-        <div>
-
-          <strong>
-            AI Assignment Monitoring
-          </strong>
-
-          <p>
-            CitySathi AI assigns complaints to the
-            appropriate officer and automatically selects
-            the suitable worker. This map allows the officer
-            to monitor the assigned complaint and worker.
-          </p>
-
-        </div>
-
-      </div>
-
-
       {/* ==================================================
           MAP CARD
       ================================================== */}
@@ -308,15 +274,6 @@ function AIMapMonitoring({
 
           </div>
 
-          <div>
-
-            <span className="legend-worker">
-              👷
-            </span>
-
-            AI Assigned Worker
-
-          </div>
 
         </div>
 
@@ -402,29 +359,6 @@ function AIMapMonitoring({
                           Status:
                         </strong>{" "}
                         {complaint.status}
-                      </p>
-
-                      <hr />
-
-                      <p>
-                        <strong>
-                          Assigned Officer:
-                        </strong>{" "}
-                        {complaint.assignedOfficer}
-                      </p>
-
-                      <p>
-                        <strong>
-                          AI Assigned Worker:
-                        </strong>{" "}
-                        {complaint.worker}
-                      </p>
-
-                      <p>
-                        <strong>
-                          AI Task:
-                        </strong>{" "}
-                        {complaint.task}
                       </p>
 
                     </div>
@@ -564,33 +498,6 @@ function AIMapMonitoring({
       )}
 
 
-      {/* ==================================================
-          MONITORING NOTE
-      ================================================== */}
-
-      <div className="map-monitor-note">
-
-        <span>
-          🔐
-        </span>
-
-        <div>
-
-          <strong>
-            Officer Monitoring Only
-          </strong>
-
-          <p>
-            Worker assignments are controlled by
-            CitySathi AI. Officers can monitor
-            worker locations, complaint progress,
-            and task status but cannot manually
-            assign workers.
-          </p>
-
-        </div>
-
-      </div>
 
     </div>
   );

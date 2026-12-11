@@ -256,6 +256,16 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "longitude": 1,
             "status": 1,
             "priority": 1,
+            "severity": 1,
+            "severity_source": 1,
+            "is_emergency": 1,
+            "priority_score": 1,
+            "priority_basis": 1,
+            "road_type": 1,
+            "road_importance": 1,
+            "road_importance_score": 1,
+            "road_distance_m": 1,
+            "road_classification_status": 1,
             "department": 1,
             "assigned_department": 1,
             "department_id": 1,
@@ -281,6 +291,15 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "worker_longitude": 1,
             "task": 1,
             "created_at": 1,
+            "image_id": 1,
+            "photo": 1,
+            "photo_content_type": 1,
+            "resolution_image_id": 1,
+            "resolution_remarks": 1,
+            "status_remarks": 1,
+            "resolution_date": 1,
+            "_id": 1,
+            "complaint_code": 1,
         }
         records = list(
             complaints_collection.find(assignment_query, projection).sort(
@@ -346,6 +365,15 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                     or ""
                 ),
                 "priority": complaint.get("priority") or "",
+                "severity": complaint.get("severity", "Medium"),
+                "isEmergency": complaint.get("is_emergency", False),
+                "priorityScore": complaint.get("priority_score"),
+                "roadType": complaint.get("road_type"),
+                "roadImportance": complaint.get("road_importance"),
+                "roadDistanceM": complaint.get("road_distance_m"),
+                "roadClassificationStatus": complaint.get(
+                    "road_classification_status", "not_classified"
+                ),
                 "status": complaint.get("status") or "",
                 "department": (
                     complaint.get("department")
@@ -406,6 +434,24 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                 ),
                 "task": complaint.get("task") or "",
                 "date": complaint.get("created_at"),
+                "mongoId": str(complaint["_id"]),
+                "imageUrl": (
+                    f"/api/complaints/officer/{complaint['_id']}/image"
+                    if complaint.get("image_id") is not None
+                    or complaint.get("photo") is not None
+                    else None
+                ),
+                "resolutionPhotoUrl": (
+                    f"/api/complaints/officer/{complaint['_id']}/resolution-image"
+                    if complaint.get("resolution_image_id") is not None
+                    else None
+                ),
+                "resolutionRemarks": (
+                    complaint.get("resolution_remarks")
+                    or complaint.get("status_remarks")
+                    or ""
+                ),
+                "resolutionDate": complaint.get("resolution_date"),
             }
         )
 
