@@ -273,7 +273,7 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(response["region_id"], "REG1001")
         self.assertEqual(response["region_name"], "Central Ward")
         self.assertEqual(response["status"], "inactive")
-        self.assertEqual(response["boundary_verification_status"], "missing")
+        self.assertEqual(response["boundary_status"], "missing")
         self.assertEqual(
             region_service.regions_collection.documents[0]["region_name_key"],
             "central ward",
@@ -351,7 +351,7 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(get_status, 200)
         self.assertEqual(created["boundary_geojson"], self.boundary())
         self.assertEqual(retrieved["boundary_geojson"], self.boundary())
-        self.assertEqual(created["boundary_verification_status"], "unverified")
+        self.assertEqual(created["boundary_status"], "available")
         self.assertEqual(created["status"], "inactive")
 
     def test_imports_qgis_boundaries_using_feature_ids_and_preserves_region_fields(self):
@@ -386,12 +386,10 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(import_status, 200)
         self.assertEqual(
             set(result["imported_region_ids"]),
-            {"REG1002", "REG1003", "REG1004"},
+            {"REG1001", "REG1002", "REG1003", "REG1004"},
         )
-        self.assertEqual(len(result["rejected"]), 1)
-        self.assertEqual(result["rejected"][0]["filename"], "Vidyagiri.geojson")
-        self.assertIn("self-intersect", result["rejected"][0]["reason"])
-        self.assertFalse(result["boundary_verified"])
+        self.assertEqual(result["rejected"], [])
+        self.assertNotIn("boundary_verified", result)
         stored = {
             region["region_id"]: region
             for region in region_service.regions_collection.documents
@@ -403,40 +401,37 @@ class AdminRegionAPITests(unittest.TestCase):
                 self.assertEqual(region["status"], "active")
                 self.assertEqual(region["description"], "Existing description")
                 self.assertEqual(region["unrelated_metadata"], {"kept": True})
-                if region_id == "REG1001":
-                    self.assertIsNone(region["boundary_geojson"])
-                    continue
-                self.assertIsNone(region["boundary_verified_by"])
-                self.assertIsNone(region["boundary_verified_at"])
                 self.assertEqual(
                     region_service.get_region(region_id)[
-                        "boundary_verification_status"
+                        "boundary_status"
                     ],
-                    "unverified",
+                    "available",
                 )
                 self.assertIn(
                     region["boundary_geojson"]["type"],
                     {"Polygon", "MultiPolygon"},
                 )
-        self.assertEqual(len(region_service.region_audit_collection.documents), 3)
+        self.assertEqual(len(region_service.region_audit_collection.documents), 4)
 
-        region_service.verify_region_boundary(
-            "REG1002",
-            ObjectId(self.admin_id),
-            "Reviewed from official QGIS boundary",
-        )
         repeated_result = region_service.import_qgis_region_boundaries(
             admin_id=ObjectId(self.admin_id)
         )
         self.assertEqual(
             set(repeated_result["imported_region_ids"]),
-            {"REG1002", "REG1003", "REG1004"},
+            {"REG1001", "REG1002", "REG1003", "REG1004"},
         )
+        vidyagiri_point, vidyagiri_reason = resolve_region(
+            16.172629531084777,
+            75.65716145025829,
+            list(region_service.regions_collection.find({})),
+        )
+        self.assertEqual(vidyagiri_point["region_id"], "REG1001")
+        self.assertEqual(vidyagiri_reason, "")
         self.assertEqual(
             region_service.get_region("REG1002")[
-                "boundary_verification_status"
+                "boundary_status"
             ],
-            "verified",
+            "available",
         )
         matched, reason = resolve_region(
             16.17,
@@ -500,7 +495,7 @@ class AdminRegionAPITests(unittest.TestCase):
 
         self.assertEqual(status_code, 200)
         self.assertEqual(updated["boundary_geojson"], self.boundary())
-        self.assertEqual(updated["boundary_verification_status"], "unverified")
+        self.assertEqual(updated["boundary_status"], "available")
 
     def test_explicit_null_update_cannot_clear_boundary(self):
         _, created = self.create_region(
@@ -523,17 +518,20 @@ class AdminRegionAPITests(unittest.TestCase):
         self.assertEqual(status_code, 400)
         self.assertEqual(stored["boundary_geojson"], self.boundary())
 
-    def test_update_replaces_boundary_and_resets_verification(self):
+    def test_update_replaces_boundary_without_changing_legacy_metadata(self):
         _, created = self.create_region(
             boundary_geojson=self.boundary(),
             include_boundary=True,
         )
-        _, verified = request(
-            "POST",
-            f"/admin/regions/{created['region_id']}/boundary/verify",
-            {"source_reference": "Official district survey map 2025"},
+        legacy_metadata = {
+            "boundary_verified_by": ObjectId(self.admin_id),
+            "boundary_verified_at": datetime.now(timezone.utc),
+            "boundary_verification_source": "Existing legacy value",
+        }
+        region_service.regions_collection.update_one(
+            {"region_id": created["region_id"]},
+            {"$set": legacy_metadata},
         )
-        self.assertEqual(verified["boundary_verification_status"], "verified")
 
         replacement = self.boundary(offset=20)
         status_code, updated = request(
@@ -549,42 +547,31 @@ class AdminRegionAPITests(unittest.TestCase):
 
         self.assertEqual(status_code, 200)
         self.assertEqual(updated["boundary_geojson"], replacement)
-        self.assertEqual(updated["boundary_verification_status"], "unverified")
-        self.assertIsNone(updated["boundary_verification_source"])
+        self.assertEqual(updated["boundary_status"], "available")
+        stored = region_service.regions_collection.find_one(
+            {"region_id": created["region_id"]}
+        )
+        for field, value in legacy_metadata.items():
+            self.assertEqual(stored[field], value)
 
-    def test_verification_persists_admin_timestamp_and_audit_event(self):
+    def test_boundary_verification_endpoint_is_removed(self):
         _, created = self.create_region(
             boundary_geojson=self.boundary(),
             include_boundary=True,
         )
 
-        status_code, verified = request(
+        status_code, _ = request(
             "POST",
             f"/admin/regions/{created['region_id']}/boundary/verify",
             {"source_reference": "Official district survey map 2025"},
         )
 
-        self.assertEqual(status_code, 200)
-        self.assertEqual(verified["boundary_verification_status"], "verified")
-        self.assertEqual(verified["boundary_verified_by"], self.admin_id)
-        self.assertIsNotNone(verified["boundary_verified_at"])
-        audit = region_service.region_audit_collection.documents[-1]
-        self.assertEqual(audit["operation"], "boundary_verified")
-        self.assertEqual(audit["admin_id"], ObjectId(self.admin_id))
-        self.assertEqual(
-            audit["details"]["source_reference"],
-            "Official district survey map 2025",
-        )
+        self.assertEqual(status_code, 404)
 
     def test_explicit_clear_requires_inactive_region_and_confirmation_endpoint(self):
         _, created = self.create_region(
             boundary_geojson=self.boundary(),
             include_boundary=True,
-        )
-        _, verified = request(
-            "POST",
-            f"/admin/regions/{created['region_id']}/boundary/verify",
-            {"source_reference": "Official district survey map 2025"},
         )
         with patch.object(admin_region_routes, "reconcile_pending_complaints"):
             active_status, _ = request(
@@ -607,15 +594,14 @@ class AdminRegionAPITests(unittest.TestCase):
             f"/admin/regions/{created['region_id']}/boundary",
         )
 
-        self.assertEqual(verified["boundary_verification_status"], "verified")
         self.assertEqual(active_status, 200)
         self.assertEqual(clear_active_status, 409)
         self.assertEqual(inactive_status, 200)
         self.assertEqual(clear_status, 200)
         self.assertIsNone(cleared["boundary_geojson"])
-        self.assertEqual(cleared["boundary_verification_status"], "missing")
+        self.assertEqual(cleared["boundary_status"], "missing")
 
-    def test_activation_requires_valid_and_verified_boundary(self):
+    def test_activation_requires_only_a_valid_boundary(self):
         _, missing = self.create_region()
         missing_status, _ = request(
             "PATCH",
@@ -627,14 +613,16 @@ class AdminRegionAPITests(unittest.TestCase):
             boundary_geojson=self.boundary(),
             include_boundary=True,
         )
-        unverified_status, _ = request(
+        valid_boundary_status, activated = request(
             "PATCH",
             f"/admin/regions/{present['region_id']}/status",
             {"status": "active"},
         )
 
         self.assertEqual(missing_status, 400)
-        self.assertEqual(unverified_status, 409)
+        self.assertEqual(valid_boundary_status, 200)
+        self.assertEqual(activated["status"], "active")
+        self.assertEqual(activated["boundary_status"], "available")
 
     def test_existing_active_regions_are_not_changed_by_reading_them(self):
         now = region_service.datetime.now(region_service.timezone.utc)
@@ -654,7 +642,7 @@ class AdminRegionAPITests(unittest.TestCase):
 
         self.assertEqual(status_code, 200)
         self.assertEqual(listed[0]["status"], "active")
-        self.assertEqual(listed[0]["boundary_verification_status"], "missing")
+        self.assertEqual(listed[0]["boundary_status"], "missing")
         self.assertEqual(region_service.regions_collection.documents[0], existing)
 
     def test_update_region_details_and_reject_duplicate_name(self):
@@ -779,11 +767,6 @@ class AdminRegionAPITests(unittest.TestCase):
             ("GET", "/admin/regions", None),
             ("GET", "/admin/regions/REG1001", None),
             ("PUT", "/admin/regions/REG1001", self.payload()),
-            (
-                "POST",
-                "/admin/regions/REG1001/boundary/verify",
-                {"source_reference": "Official source"},
-            ),
             ("DELETE", "/admin/regions/REG1001/boundary", None),
             (
                 "PATCH",

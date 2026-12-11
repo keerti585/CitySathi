@@ -17,7 +17,6 @@ from app.services.admin_region_service import (
     InvalidRegionNameError,
     RegionNotFoundError,
     RegionUpdateConflictError,
-    UnverifiedRegionBoundaryError,
     clear_region_boundary as clear_saved_boundary,
     create_region as save_region,
     get_region as find_region,
@@ -26,7 +25,6 @@ from app.services.admin_region_service import (
     normalize_region_name,
     update_region as save_region_details,
     update_region_status as save_region_status,
-    verify_region_boundary as save_boundary_verification,
 )
 
 logger = logging.getLogger(__name__)
@@ -70,20 +68,6 @@ class RegionStatusUpdate(BaseModel):
     status: Literal["active", "inactive"]
 
 
-class BoundaryVerificationRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    source_reference: str = Field(min_length=5, max_length=300)
-
-    @field_validator("source_reference")
-    @classmethod
-    def normalize_source_reference(cls, value: str) -> str:
-        normalized = " ".join(value.split())
-        if len(normalized) < 5:
-            raise ValueError("A verification source reference is required.")
-        return normalized
-
-
 class RegionResponse(BaseModel):
     region_id: str
     region_name: str
@@ -91,12 +75,7 @@ class RegionResponse(BaseModel):
     city_name: str | None = None
     district_name: str | None = None
     boundary_geojson: dict | None = None
-    boundary_verification_status: Literal[
-        "missing", "invalid", "unverified", "verified"
-    ]
-    boundary_verified_by: str | None = None
-    boundary_verification_source: str | None = None
-    boundary_verified_at: datetime | None = None
+    boundary_status: Literal["missing", "invalid", "available"]
     assignment_reconciliation_warning: str | None = None
     complaint_count: int = 0
     assigned_officer_count: int = 0
@@ -145,7 +124,6 @@ def _raise_region_error(exc: Exception) -> None:
         (
             ActiveRegionBoundaryClearError,
             RegionUpdateConflictError,
-            UnverifiedRegionBoundaryError,
         ),
     ):
         raise HTTPException(
@@ -214,7 +192,19 @@ def list_regions(admin: dict = Depends(get_current_admin)):
 @router.post("/import/qgis")
 def import_qgis_boundaries(admin: dict = Depends(get_current_admin)):
     try:
-        return import_qgis_region_boundaries(admin_id=ObjectId(admin["id"]))
+        result = import_qgis_region_boundaries(admin_id=ObjectId(admin["id"]))
+        if result["imported_region_ids"]:
+            try:
+                reconcile_pending_complaints()
+            except PyMongoError:
+                logger.exception(
+                    "GeoJSON import succeeded but pending complaint reconciliation failed."
+                )
+                result["assignment_reconciliation_warning"] = (
+                    "Boundaries were imported, but pending complaint assignments "
+                    "could not be refreshed. Retry after service recovery."
+                )
+        return result
     except PyMongoError as exc:
         _database_unavailable(exc)
 
@@ -256,11 +246,12 @@ def update_region(
             admin_id=ObjectId(admin["id"]),
             **updates,
         )
+        if "boundary_geojson" in updates and region["status"] == "active":
+            region = _reconcile_after_region_save(region, "Boundary update")
         return region
     except (
         InvalidRegionIdError,
         InvalidRegionBoundaryError,
-        UnverifiedRegionBoundaryError,
         RegionUpdateConflictError,
         InvalidRegionNameError,
         RegionNotFoundError,
@@ -281,36 +272,6 @@ def update_region_status(
         region = save_region_status(region_id, body.status)
         if body.status == "active":
             region = _reconcile_after_region_save(region, "Region activation")
-        return region
-    except (
-        InvalidRegionIdError,
-        InvalidRegionBoundaryError,
-        UnverifiedRegionBoundaryError,
-        RegionUpdateConflictError,
-        RegionNotFoundError,
-    ) as exc:
-        _raise_region_error(exc)
-    except PyMongoError as exc:
-        _database_unavailable(exc)
-
-
-@router.post(
-    "/{region_id}/boundary/verify",
-    response_model=RegionResponse,
-)
-def verify_region_boundary(
-    region_id: str,
-    body: BoundaryVerificationRequest,
-    admin: dict = Depends(get_current_admin),
-):
-    try:
-        region = save_boundary_verification(
-            region_id,
-            ObjectId(admin["id"]),
-            body.source_reference,
-        )
-        if region["status"] == "active":
-            region = _reconcile_after_region_save(region, "Boundary verification")
         return region
     except (
         InvalidRegionIdError,

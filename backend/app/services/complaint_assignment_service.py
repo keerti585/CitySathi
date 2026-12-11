@@ -13,7 +13,6 @@ complaints_collection = database["complaints"]
 departments_collection = database["departments"]
 regions_collection = database["regions"]
 officers_collection = database["officers"]
-users_collection = database["users"]
 
 CATEGORY_LABELS = {
     "pothole": "Pothole",
@@ -61,43 +60,26 @@ CATEGORY_ALIASES = {
     },
 }
 
-DEPARTMENT_CATEGORY_KEYS = {
-    "pothole": "pothole",
-    "garbage": "garbage",
-    "water_issue": "water_leakage",
-    "streetlight": "streetlight_fault",
-}
-
-DEPARTMENT_ROUTING = {
-    "pothole": {
-        "department_id": "DEP1003",
-        "department_name": "Public Works Department (PWD)",
-    },
-    "garbage": {
-        "department_id": "DEP1001",
-        "department_name": "Sanitation",
-    },
-    "water_leakage": {
-        "department_id": "DEP1004",
-        "department_name": "Water Supply Department",
-    },
-    "streetlight_fault": {
-        "department_id": "DEP1002",
-        "department_name": "Electricity",
-    },
+DEPARTMENT_NAME_ALIASES = {
+    "pothole": {"public works department pwd", "public works department", "pwd"},
+    "garbage": {"sanitation", "sanitation department", "waste management department"},
+    "water_issue": {"water supply department", "water supply"},
+    "streetlight": {"electricity", "electricity department", "electrical department"},
 }
 
 DEPARTMENT_LABELS = {
-    category: DEPARTMENT_ROUTING[routing_key]["department_name"]
-    for category, routing_key in DEPARTMENT_CATEGORY_KEYS.items()
+    "pothole": "Public Works Department (PWD)",
+    "garbage": "Sanitation",
+    "water_issue": "Water Supply Department",
+    "streetlight": "Electricity",
 }
 
 PENDING_ASSIGNMENT = "pending_assignment"
-PENDING_REGION_VERIFICATION = "pending_region_verification"
+PENDING_REGION_MATCH = "pending_region_verification"
 ASSIGNED = "assigned"
 PENDING_ASSIGNMENT_STATUSES = (
     PENDING_ASSIGNMENT,
-    PENDING_REGION_VERIFICATION,
+    PENDING_REGION_MATCH,
 )
 
 MAX_BOUNDARY_POSITIONS = 5000
@@ -108,7 +90,7 @@ def _normalize_text(value: str) -> str:
     value = value.strip().casefold().replace("_", " ").replace("-", " ")
     value = value.replace("&", " and ").replace("/", " ")
     value = re.sub(r"[^a-z0-9 ]", " ", value)
-    return re.sub(r"\s+", " ", value)
+    return re.sub(r"\s+", " ", value).strip()
 
 
 def normalize_category(value: str | None) -> str | None:
@@ -413,15 +395,6 @@ def _point_in_normalized_boundary(longitude, latitude, geometry: dict) -> bool:
     )
 
 
-def _boundary_is_verified(region: dict) -> bool:
-    return (
-        isinstance(region.get("boundary_verified_by"), ObjectId)
-        and isinstance(region.get("boundary_verified_at"), datetime)
-        and isinstance(region.get("boundary_verification_source"), str)
-        and bool(region["boundary_verification_source"].strip())
-    )
-
-
 def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]:
     if (
         not _valid_coordinate(latitude)
@@ -429,14 +402,13 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
         or not -90 <= latitude <= 90
         or not -180 <= longitude <= 180
     ):
-        return None, "Valid complaint coordinates are required for region verification."
+        return None, "Valid complaint latitude and longitude are required for region routing."
 
     if regions is None:
         regions = list(regions_collection.find({"status": "active"}))
 
     matching_regions = []
-    matching_unverified_regions = []
-    configured_boundaries = 0
+    valid_boundaries = 0
     unresolved_boundaries = 0
     for region in regions:
         if str(region.get("status", "active")).casefold() != "active":
@@ -445,22 +417,19 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
         if not boundary:
             unresolved_boundaries += 1
             continue
-        configured_boundaries += 1
         try:
             normalized_boundary = normalize_boundary_geojson(boundary)
-            if normalized_boundary is not None and _point_in_normalized_boundary(
-                longitude,
-                latitude,
-                normalized_boundary,
+            if normalized_boundary is None:
+                unresolved_boundaries += 1
+                continue
+            valid_boundaries += 1
+            if _point_in_normalized_boundary(
+                longitude, latitude, normalized_boundary
+            ) and all(
+                isinstance(region.get(field), str) and region[field].strip()
+                for field in ("region_id", "region_name")
             ):
-                if all(
-                    isinstance(region.get(field), str) and region[field].strip()
-                    for field in ("region_id", "region_name")
-                ):
-                    if _boundary_is_verified(region):
-                        matching_regions.append(region)
-                    else:
-                        matching_unverified_regions.append(region)
+                matching_regions.append(region)
         except ValueError:
             unresolved_boundaries += 1
             logger.error(
@@ -468,17 +437,11 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
                 region.get("region_id", "unknown"),
             )
 
-    if len(matching_regions) + len(matching_unverified_regions) > 1:
+    if len(matching_regions) > 1:
         return (
             None,
-            "Coordinates fall within multiple region boundaries; "
-            "verification is required.",
-        )
-    if matching_unverified_regions:
-        return (
-            None,
-            f"The boundary for {matching_unverified_regions[0].get('region_name', 'the matched region')} "
-            "has not been verified by an administrator.",
+            "Coordinates fall within multiple active region boundaries; "
+            "region assignment is ambiguous.",
         )
     if len(matching_regions) == 1:
         region = matching_regions[0]
@@ -491,12 +454,37 @@ def resolve_region(latitude, longitude, regions=None) -> tuple[dict | None, str]
     if unresolved_boundaries:
         return (
             None,
-            "Coordinates do not match a valid active boundary. At least one "
-            "active boundary is missing or invalid; region verification is required.",
+            "Coordinates do not match a valid active region boundary. At least one "
+            "active region has a missing or invalid polygon; correct its geometry "
+            "before automatic routing.",
         )
-    if configured_boundaries == 0:
-        return None, "No verified region boundaries are configured; verification is required."
-    return None, "Coordinates do not fall within a verified region boundary."
+    if valid_boundaries == 0:
+        return None, "No valid active region polygons are configured for automatic routing."
+    return None, "Coordinates do not fall within any valid active region polygon."
+
+
+def complaint_coordinates(complaint: dict) -> tuple[object, object]:
+    location = complaint.get("location")
+    if isinstance(location, dict):
+        coordinate_pairs = (
+            (location.get("latitude"), location.get("longitude")),
+            (location.get("lat"), location.get("lng")),
+        )
+    else:
+        coordinate_pairs = ()
+    coordinate_pairs += (
+        (complaint.get("latitude"), complaint.get("longitude")),
+        (complaint.get("lat"), complaint.get("lng")),
+    )
+    for latitude, longitude in coordinate_pairs:
+        if latitude is not None and longitude is not None:
+            return latitude, longitude
+    return None, None
+
+
+def resolve_complaint_region(complaint: dict, regions=None) -> tuple[dict | None, str]:
+    latitude, longitude = complaint_coordinates(complaint)
+    return resolve_region(latitude, longitude, regions)
 
 
 def _department_is_active(department: dict) -> bool:
@@ -515,35 +503,30 @@ def resolve_department(category: str, departments=None) -> tuple[dict | None, st
     if canonical_category is None:
         return None, "The AI category is not supported."
 
-    routing_key = DEPARTMENT_CATEGORY_KEYS[canonical_category]
-    route = DEPARTMENT_ROUTING[routing_key]
     if departments is None:
-        departments = list(
-            departments_collection.find(
-                {"department_id": route["department_id"]}
-            )
-        )
+        departments = list(departments_collection.find({}))
 
     matches = [
         department
         for department in departments
-        if department.get("department_id") == route["department_id"]
+        if isinstance(department.get("department_name"), str)
+        and _normalize_text(department["department_name"])
+        in DEPARTMENT_NAME_ALIASES[canonical_category]
     ]
     if not matches:
         return (
             None,
-            f"No active {route['department_name']} department "
-            f"({route['department_id']}) is configured.",
+            f"No active department record matches the {category_label(category)} category.",
         )
     if len(matches) > 1:
         return (
             None,
-            f"Multiple department records use ID {route['department_id']}.",
+            f"Multiple department records match the {category_label(category)} category.",
         )
 
     department = matches[0]
     if not _department_is_active(department):
-        return None, f"The {route['department_name']} department is inactive."
+        return None, f"The {department.get('department_name')} department is inactive."
     if not all(
         isinstance(department.get(field), str) and department[field].strip()
         for field in ("department_id", "department_name")
@@ -633,35 +616,17 @@ def backfill_complaint_departments(complaint_codes: list[str]) -> dict:
     return report
 
 
-def _active_officer_account(officer: dict) -> bool:
-    email = officer.get("email")
-    officer_id = officer.get("officer_id")
-    if (
-        not isinstance(officer.get("_id"), ObjectId)
-        or not isinstance(email, str)
-        or not email.strip()
-        or not isinstance(officer_id, str)
-        or not officer_id.strip()
-        or not isinstance(officer.get("password_hash"), str)
-        or not officer["password_hash"]
-    ):
-        return False
-    account = users_collection.find_one(
+def _serialize_history(history) -> list[dict]:
+    if not isinstance(history, list):
+        return []
+    return [
         {
-            "role": "officer",
-            "officer_id": officer_id,
-            "email": email.casefold(),
-        },
-        {"_id": 1, "status": 1, "is_active": 1, "password_hash": 1},
-    )
-    if account is None:
-        return False
-    return (
-        str(account.get("status", "")).strip().casefold() == "active"
-        and account.get("is_active") is True
-        and isinstance(account.get("password_hash"), str)
-        and bool(account["password_hash"])
-    )
+            key: str(value) if isinstance(value, ObjectId) else value
+            for key, value in event.items()
+        }
+        for event in history
+        if isinstance(event, dict)
+    ]
 
 
 def _serialize_assignment(complaint: dict) -> dict:
@@ -683,7 +648,21 @@ def _serialize_assignment(complaint: dict) -> dict:
         "assigned_officer_id": complaint.get("assigned_officer_id"),
         "assigned_officer_name": complaint.get("assigned_officer_name"),
         "assigned_at": complaint.get("assigned_at"),
+        "assignment_history": _serialize_history(complaint.get("assignment_history")),
+        "status_history": _serialize_history(complaint.get("status_history")),
+        "status": complaint.get("status"),
     }
+
+
+def _officer_profile_is_active(officer: dict) -> bool:
+    activated = officer.get("activated")
+    return (
+        str(officer.get("status", "")).strip().casefold() == "active"
+        and isinstance(officer.get("password_hash"), str)
+        and bool(officer["password_hash"])
+        and (activated is True or "activated" not in officer)
+        and officer.get("is_active", True) is not False
+    )
 
 
 def assign_complaint(complaint_id) -> dict:
@@ -733,6 +712,8 @@ def assign_complaint(complaint_id) -> dict:
                 department_id=department["department_id"],
                 department_name=department["department_name"],
                 department=department["department_name"],
+                assigned_department_id=department["department_id"],
+                assigned_department_name=department["department_name"],
             )
 
     if (
@@ -763,21 +744,10 @@ def assign_complaint(complaint_id) -> dict:
             assignment_reason=department_reason,
         )
     else:
-        location = complaint.get("location") or {}
-        latitude = (
-            location.get("latitude")
-            if isinstance(location, dict)
-            else complaint.get("latitude")
-        )
-        longitude = (
-            location.get("longitude")
-            if isinstance(location, dict)
-            else complaint.get("longitude")
-        )
-        region, region_reason = resolve_region(latitude, longitude)
+        region, region_reason = resolve_complaint_region(complaint)
         if region is None:
             updates.update(
-                assignment_status=PENDING_REGION_VERIFICATION,
+                assignment_status=PENDING_REGION_MATCH,
                 assignment_reason=region_reason,
             )
         else:
@@ -798,12 +768,11 @@ def assign_complaint(complaint_id) -> dict:
             eligible = [
                 officer
                 for officer in officer_candidates
-                if str(officer.get("status", "")).strip().casefold() == "active"
+                if _officer_profile_is_active(officer)
                 and isinstance(officer.get("name"), str)
                 and officer["name"].strip()
                 and isinstance(officer.get("officer_id"), str)
                 and officer["officer_id"].strip()
-                and _active_officer_account(officer)
             ]
             if eligible:
                 workloads = {
@@ -864,13 +833,44 @@ def assign_complaint(complaint_id) -> dict:
                     status="Assigned",
                 )
             else:
+                matching_active = [
+                    officer
+                    for officer in officer_candidates
+                    if _officer_profile_is_active(officer)
+                ]
+                if matching_active:
+                    reason = (
+                        f"Matching active officer records are missing a valid officer ID or name for "
+                        f"{department['department_name']} in {region['region_name']}."
+                    )
+                else:
+                    reason = (
+                        f"No matching active officer is configured for "
+                        f"{department['department_name']} in {region['region_name']}."
+                    )
                 updates.update(
                     assignment_status=PENDING_ASSIGNMENT,
-                    assignment_reason=(
-                        "No matching active officer with a completed account is available."
-                    ),
+                    assignment_reason=reason,
                 )
 
+    assignment_event = {
+        "department_id": updates.get("department_id"),
+        "department_name": updates.get("department_name"),
+        "region_id": updates.get("region_id"),
+        "region_name": updates.get("region_name"),
+        "officer_id": updates.get("assigned_officer_id"),
+        "officer_name": updates.get("assigned_officer_name"),
+        "assigned_officer_mongo_id": updates.get("assigned_officer_mongo_id"),
+        "assigned_at": now,
+        "assigned_by_admin_id": None,
+        "previous_assignment": {
+            "department_id": complaint.get("assigned_department_id"),
+            "department_name": complaint.get("assigned_department_name"),
+            "officer_id": complaint.get("assigned_officer_id"),
+            "officer_name": complaint.get("assigned_officer_name"),
+        },
+        "actor_role": "system",
+    }
     result = complaints_collection.update_one(
         {
             "_id": complaint_id,
@@ -883,6 +883,7 @@ def assign_complaint(complaint_id) -> dict:
             **(
                 {
                     "$push": {
+                        "assignment_history": assignment_event,
                         "status_history": {
                             "status": "Assigned",
                             "remarks": (
@@ -902,7 +903,7 @@ def assign_complaint(complaint_id) -> dict:
                             "region_id": updates["region_id"],
                             "region_name": updates["region_name"],
                             "created_at": now,
-                        }
+                        },
                     }
                 }
                 if updates.get("assignment_status") == ASSIGNED
@@ -916,7 +917,10 @@ def assign_complaint(complaint_id) -> dict:
             raise LookupError("Complaint not found.")
         return _serialize_assignment(latest)
 
-    return _serialize_assignment({**complaint, **updates})
+    latest = complaints_collection.find_one({"_id": complaint_id})
+    if latest is None:
+        raise LookupError("Complaint not found.")
+    return _serialize_assignment(latest)
 
 
 def reconcile_pending_complaints(
@@ -953,7 +957,7 @@ def release_officer_complaints(officer_mongo_id) -> int:
     released_count = 0
     release_reason = (
         "The assigned Officer is inactive; the complaint is awaiting "
-        "an active Officer for its verified department and region."
+        "an active Officer for its matching department and region."
     )
     assigned_complaints = complaints_collection.find(
         {
@@ -1009,10 +1013,17 @@ def release_officer_complaints(officer_mongo_id) -> int:
     return released_count
 
 
-def serialize_complaint(complaint: dict, *, image_route: str) -> dict:
+def serialize_complaint(complaint: dict, *, image_route: str, regions=None) -> dict:
     location = complaint.get("location") or {}
     if not isinstance(location, dict):
         location = {"address": location}
+    latitude, longitude = complaint_coordinates(complaint)
+    region_id = complaint.get("region_id")
+    region_name = complaint.get("region_name")
+    if regions is not None:
+        region, _reason = resolve_complaint_region(complaint, regions)
+        region_id = region.get("region_id") if region is not None else None
+        region_name = region.get("region_name") if region is not None else None
     image_id = complaint.get("image_id")
     serialized = {
         "complaint_id": str(complaint["_id"]),
@@ -1029,10 +1040,10 @@ def serialize_complaint(complaint: dict, *, image_route: str) -> dict:
         "department_id": complaint.get("department_id"),
         "department_name": complaint.get("department_name"),
         "address": location.get("address"),
-        "latitude": location.get("latitude"),
-        "longitude": location.get("longitude"),
-        "region_id": complaint.get("region_id"),
-        "region_name": complaint.get("region_name"),
+        "latitude": latitude,
+        "longitude": longitude,
+        "region_id": region_id,
+        "region_name": region_name,
         "city_name": complaint.get("city_name"),
         "district_name": complaint.get("district_name"),
         "assignment_status": complaint.get(

@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Outlet, useLocation } from "react-router-dom";
-import {
-  getAdminComplaints,
-} from "../services/complaintService";
+import { getAllAdminComplaints } from "../services/adminComplaintService";
 import { getOfficers } from "../services/adminOfficerService";
 import { replaceComplaintData } from "../data/complaintStore";
 import AdminComplaintDataContext from "./adminComplaintDataContext";
@@ -16,9 +14,10 @@ function mapComplaint(record) {
   const assignmentStatus = record.assignment_status || "pending_assignment";
   const location =
     record.address ||
+    record.location ||
     record.region_name ||
     (assignmentStatus === "pending_region_verification"
-      ? "Pending region verification"
+      ? "Region lookup pending"
       : "Location not provided");
 
   return {
@@ -31,7 +30,7 @@ function mapComplaint(record) {
     region:
       record.region_name ||
       (assignmentStatus === "pending_region_verification"
-        ? "Pending region verification"
+        ? "Region lookup pending"
         : ""),
     department: record.department_name || "Unassigned",
     priority: record.priority || "Not set",
@@ -79,7 +78,7 @@ export function AdminComplaintDataProvider() {
     setErrorMessage("");
     try {
       const [complaintRecords, officerRecords] = await Promise.all([
-        getAdminComplaints(),
+        getAllAdminComplaints(),
         getOfficers(),
       ]);
       replaceComplaintData({

@@ -7,6 +7,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import urlsplit
 
 from bson import ObjectId
@@ -17,7 +18,11 @@ os.environ.setdefault("OTP_HASH_SECRET", "complaint-test-hmac-secret-at-least-32
 from app.main import app
 from app.routes.admin_auth_routes import get_current_admin
 from app.routes.citizen_complaint_routes import get_current_citizen
-from app.services import admin_portal_service, complaint_service
+from app.services import (
+    admin_portal_service,
+    complaint_assignment_service,
+    complaint_service,
+)
 
 
 def _matches(document, query):
@@ -200,9 +205,19 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.original_complaints = complaint_service.complaints_collection
         self.original_departments = complaint_service.departments_collection
         self.original_officers = complaint_service.officers_collection
+        self.original_regions = complaint_service.regions_collection
         self.original_indexes_ready = complaint_service._indexes_ready
         self.original_notifications = admin_portal_service.notifications_collection
         self.original_notification_indexes = admin_portal_service._notification_indexes_ready
+        self.original_assignment_collections = {
+            name: getattr(complaint_assignment_service, name)
+            for name in (
+                "complaints_collection",
+                "departments_collection",
+                "regions_collection",
+                "officers_collection",
+            )
+        }
         now = datetime.now(timezone.utc)
         self.complaint_id = "CMP-TEST-1001"
         self.complaints = FakeCollection(
@@ -265,6 +280,7 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.officers = FakeCollection(
             [
                 {
+                    "_id": ObjectId(),
                     "officer_id": "OFF1001",
                     "name": "Officer One",
                     "department_id": "DEP1003",
@@ -273,6 +289,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "status": "active",
                 },
                 {
+                    "_id": ObjectId(),
                     "officer_id": "OFF1002",
                     "name": "Officer Two",
                     "department_id": "DEP1003",
@@ -281,6 +298,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "status": "active",
                 },
                 {
+                    "_id": ObjectId(),
                     "officer_id": "OFF1003",
                     "name": "Inactive Officer",
                     "department_id": "DEP1003",
@@ -289,6 +307,7 @@ class AdminComplaintAPITests(unittest.TestCase):
                     "status": "active",
                 },
                 {
+                    "_id": ObjectId(),
                     "officer_id": "OFF1004",
                     "name": "Officer Pending Setup",
                     "department_id": "DEP1003",
@@ -302,7 +321,49 @@ class AdminComplaintAPITests(unittest.TestCase):
         complaint_service.complaints_collection = self.complaints
         complaint_service.departments_collection = self.departments
         complaint_service.officers_collection = self.officers
+        complaint_service.regions_collection = FakeCollection(
+            [
+                {
+                    "region_id": "REG1001",
+                    "region_name": "Vidyagiri",
+                    "status": "active",
+                    "boundary_geojson": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [72.7, 19.0],
+                                [72.9, 19.0],
+                                [72.9, 19.2],
+                                [72.7, 19.2],
+                                [72.7, 19.0],
+                            ]
+                        ],
+                    },
+                },
+                {
+                    "region_id": "REG1002",
+                    "region_name": "South Region",
+                    "status": "active",
+                    "boundary_geojson": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [75.0, 16.0],
+                                [75.2, 16.0],
+                                [75.2, 16.2],
+                                [75.0, 16.2],
+                                [75.0, 16.0],
+                            ]
+                        ],
+                    },
+                },
+            ]
+        )
         complaint_service._indexes_ready = False
+        complaint_assignment_service.complaints_collection = self.complaints
+        complaint_assignment_service.departments_collection = self.departments
+        complaint_assignment_service.regions_collection = FakeCollection()
+        complaint_assignment_service.officers_collection = FakeCollection()
         admin_portal_service.notifications_collection = FakeCollection()
         admin_portal_service._notification_indexes_ready = False
         self.admin = {"id": "admin-1", "email": "admin@example.test", "role": "admin"}
@@ -312,7 +373,10 @@ class AdminComplaintAPITests(unittest.TestCase):
         complaint_service.complaints_collection = self.original_complaints
         complaint_service.departments_collection = self.original_departments
         complaint_service.officers_collection = self.original_officers
+        complaint_service.regions_collection = self.original_regions
         complaint_service._indexes_ready = self.original_indexes_ready
+        for name, collection in self.original_assignment_collections.items():
+            setattr(complaint_assignment_service, name, collection)
         admin_portal_service.notifications_collection = self.original_notifications
         admin_portal_service._notification_indexes_ready = self.original_notification_indexes
         app.dependency_overrides.clear()
@@ -413,6 +477,8 @@ class AdminComplaintAPITests(unittest.TestCase):
                 "complaint_code": "CI000456",
                 "category": "Garbage",
                 "location": "South Road",
+                "latitude": 16.1,
+                "longitude": 75.1,
                 "region_id": "REG1002",
                 "status": "Pending",
                 "priority": "Medium",
@@ -428,6 +494,83 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(result["total"], 1)
         self.assertEqual(result["items"][0]["region_id"], "REG1002")
 
+    def test_admin_directory_resolves_same_address_using_each_complaints_coordinates(self):
+        same_address = "Navanagara, Gaddanakeri Tanda, Bagalkote"
+        self.complaints.documents.extend(
+            [
+                {
+                    "_id": ObjectId(),
+                    "complaint_code": "CI000701",
+                    "category": "Garbage",
+                    "location": {
+                        "address": same_address,
+                        "latitude": 19.1,
+                        "longitude": 72.8,
+                    },
+                    "status": "Pending",
+                    "priority": "Medium",
+                    "created_at": datetime.now(timezone.utc),
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_code": "CI000702",
+                    "category": "Garbage",
+                    "location": {
+                        "address": same_address,
+                        "latitude": 16.1,
+                        "longitude": 75.1,
+                    },
+                    "status": "Pending",
+                    "priority": "Medium",
+                    "created_at": datetime.now(timezone.utc),
+                },
+            ]
+        )
+
+        status_code, listing = request(
+            "GET", "/admin/complaints?page=1&page_size=10"
+        )
+
+        self.assertEqual(status_code, 200)
+        resolved = {item["id"]: item for item in listing["items"]}
+        self.assertEqual(resolved["CI000701"]["region_name"], "Vidyagiri")
+        self.assertEqual(resolved["CI000702"]["region_name"], "South Region")
+        self.assertEqual(resolved["CI000701"]["location"], same_address)
+        self.assertEqual(resolved["CI000702"]["location"], same_address)
+
+        status_code, filtered = request(
+            "GET",
+            "/admin/complaints?region_id=REG1001&page=1&page_size=10",
+        )
+        self.assertEqual(status_code, 200)
+        self.assertIn(
+            "CI000701",
+            {item["id"] for item in filtered["items"]},
+        )
+
+    def test_admin_directory_does_not_display_stored_region_without_coordinates(self):
+        document = {
+            "_id": ObjectId(),
+            "complaint_code": "CI000703",
+            "category": "Garbage",
+            "location": "No coordinates",
+            "region_id": "REG1001",
+            "region_name": "Vidyagiri",
+            "status": "Pending",
+            "priority": "Medium",
+            "created_at": datetime.now(timezone.utc),
+        }
+
+        serialized = complaint_service.serialize_admin_complaint(
+            document,
+            regions=list(
+                complaint_service.regions_collection.find({"status": "active"})
+            ),
+        )
+
+        self.assertIsNone(serialized["region_id"])
+        self.assertIsNone(serialized["region_name"])
+
     def test_view_details_excludes_authentication_fields(self):
         status_code, result = request("GET", f"/admin/complaints/{self.complaint_id}")
         self.assertEqual(status_code, 200)
@@ -435,6 +578,23 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(result["latitude"], 19.1)
         self.assertNotIn("password_hash", result)
         self.assertNotIn("setup_code_hash", result)
+
+    def test_category_resolves_department_name_in_admin_details_and_directory(self):
+        detail_status, detail = request(
+            "GET",
+            f"/admin/complaints/{self.complaint_id}",
+        )
+        directory_status, directory = request("GET", "/admin/complaints")
+        listed = next(
+            item for item in directory["items"] if item["id"] == self.complaint_id
+        )
+
+        self.assertEqual(detail_status, 200)
+        self.assertEqual(detail["department_id"], "DEP1003")
+        self.assertEqual(detail["department_name"], "Public Works Department (PWD)")
+        self.assertEqual(directory_status, 200)
+        self.assertEqual(listed["department_name"], "Public Works Department (PWD)")
+        self.assertEqual(listed["assigned_department"], "Public Works Department (PWD)")
 
     def test_admin_serialization_reads_nested_coordinates_and_department_name(self):
         complaint = complaint_service.serialize_admin_complaint(
@@ -466,6 +626,9 @@ class AdminComplaintAPITests(unittest.TestCase):
         )
         self.assertEqual(first_status, 200)
         self.assertEqual(first["assigned_officer_id"], "OFF1001")
+        self.assertEqual(first["assignment_status"], "assigned")
+        self.assertEqual(first["region_id"], "REG1001")
+        self.assertEqual(first["region_name"], "Vidyagiri")
         self.assertEqual(len(first["assignment_history"]), 1)
 
         second_status, second = request(
@@ -540,6 +703,26 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertIn("completed account setup", pending_setup[1]["detail"])
         self.assertEqual(wrong_region[0], 400)
         self.assertIn("region must match", wrong_region[1]["detail"])
+
+    def test_manual_assignment_uses_coordinate_resolved_region_not_stale_id(self):
+        complaint = next(
+            document
+            for document in self.complaints.documents
+            if document.get("complaint_id") == self.complaint_id
+        )
+        complaint["region_id"] = "REG1002"
+        complaint["region_name"] = "South Region"
+
+        status_code, assigned = request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1003", "officer_id": "OFF1001"},
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(assigned["region_id"], "REG1001")
+        self.assertEqual(assigned["region_name"], "Vidyagiri")
+        self.assertEqual(assigned["assigned_officer_id"], "OFF1001")
 
     def test_status_changes_require_assignment_and_save_status_history(self):
         status_code, error = request(
@@ -705,6 +888,10 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(status_code, 201)
         self.assertEqual(response["priority"], "Medium")
         self.assertEqual(response["status"], "Pending")
+        self.assertEqual(response["department_id"], "DEP1002")
+        self.assertEqual(response["department_name"], "Electricity")
+        self.assertEqual(response["assignment_status"], "pending_region_verification")
+        self.assertIn("valid active region polygons", response["assignment_reason"])
         self.assertTrue(response["image_data_uri"].startswith("data:image/jpeg;base64,"))
         stored = next(
             document
@@ -714,8 +901,89 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(stored["citizen_id"], "citizen-2")
         self.assertEqual(stored["latitude"], 19.2)
         self.assertEqual(stored["longitude"], 72.9)
+        self.assertEqual(stored["department_id"], "DEP1002")
+        self.assertEqual(stored["assigned_department_name"], "Electricity")
+        self.assertIsNone(stored["assigned_officer_id"])
         self.assertIn("photo", stored)
         self.assertNotIn("password_hash", response)
+
+    def test_citizen_pothole_submission_routes_using_valid_region_polygon(self):
+        app.dependency_overrides[get_current_citizen] = lambda: {
+            "id": "citizen-3",
+            "name": "Citizen Three",
+            "email": "citizen3@example.test",
+        }
+        complaint_assignment_service.regions_collection = FakeCollection(
+            [
+                {
+                    "region_id": "REG1003",
+                    "region_name": "Navanagar",
+                    "status": "active",
+                    "boundary_geojson": {
+                        "type": "Polygon",
+                        "coordinates": [
+                            [
+                                [75.63, 16.145],
+                                [75.66, 16.145],
+                                [75.66, 16.165],
+                                [75.63, 16.165],
+                                [75.63, 16.145],
+                            ]
+                        ],
+                    },
+                }
+            ]
+        )
+        complaint_assignment_service.officers_collection = FakeCollection(
+            [
+                {
+                    "_id": ObjectId(),
+                    "officer_id": "OFF-NAV-PWD",
+                    "name": "Navanagar PWD Officer",
+                    "department_id": "DEP1003",
+                    "region_id": "REG1003",
+                    "status": "active",
+                    "is_active": True,
+                    "activated": True,
+                    "password_hash": "profile-hash",
+                }
+            ]
+        )
+
+        status_code, response = request(
+            "POST",
+            "/api/complaints",
+            {
+                "category": "Pothole",
+                "location": "Navanagar road",
+                "description": "A pothole needs repair.",
+                "latitude": 16.155,
+                "longitude": 75.65,
+            },
+        )
+
+        self.assertEqual(status_code, 201)
+        self.assertEqual(response["department_id"], "DEP1003")
+        self.assertEqual(response["department_name"], "Public Works Department (PWD)")
+        self.assertEqual(response["region_id"], "REG1003")
+        self.assertEqual(response["assigned_officer_id"], "OFF-NAV-PWD")
+        self.assertEqual(response["assignment_status"], "assigned")
+        self.assertEqual(len(response["assignment_history"]), 1)
+        stored = next(
+            document
+            for document in self.complaints.documents
+            if document.get("complaint_id") == response["complaint_id"]
+        )
+        self.assertEqual(stored["region_id"], "REG1003")
+        self.assertEqual(stored["department_id"], "DEP1003")
+        self.assertEqual(stored["assignment_history"][0]["officer_id"], "OFF-NAV-PWD")
+        status_code, updated = request(
+            "PATCH",
+            f"/admin/complaints/{response['complaint_id']}/status",
+            {"status": "In Progress"},
+        )
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["status"], "In Progress")
 
 
 if __name__ == "__main__":

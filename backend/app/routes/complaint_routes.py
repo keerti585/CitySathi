@@ -21,7 +21,7 @@ from app.routes.admin_auth_routes import get_current_admin
 from app.services.complaint_assignment_service import (
     ASSIGNED,
     PENDING_ASSIGNMENT,
-    PENDING_REGION_VERIFICATION,
+    PENDING_REGION_MATCH,
     assign_complaint,
     category_label,
     serialize_complaint,
@@ -46,6 +46,7 @@ router = APIRouter(
 )
 
 complaints_collection = database["complaints"]
+regions_collection = database["regions"]
 counters_collection = database["counters"]
 
 MAX_IMAGE_SIZE = 5 * 1024 * 1024
@@ -295,11 +296,13 @@ def _complaint_identifier_filter(complaint_id: str) -> dict:
 @router.get("/admin")
 def get_all_complaints(admin: dict = Depends(get_current_admin)):
     try:
+        regions = list(regions_collection.find({"status": "active"}))
         complaints = complaints_collection.find({}).sort("created_at", -1)
         return [
             serialize_complaint(
                 complaint,
                 image_route="/api/complaints/admin",
+                regions=regions,
             )
             for complaint in complaints
         ]
@@ -314,10 +317,11 @@ def get_all_complaints(admin: dict = Depends(get_current_admin)):
 @router.get("/admin/pending-assignment")
 def get_pending_assignments(admin: dict = Depends(get_current_admin)):
     try:
+        regions = list(regions_collection.find({"status": "active"}))
         complaints = complaints_collection.find(
             {
                 "assignment_status": {
-                    "$in": [PENDING_ASSIGNMENT, PENDING_REGION_VERIFICATION]
+                    "$in": [PENDING_ASSIGNMENT, PENDING_REGION_MATCH]
                 }
             }
         ).sort("created_at", -1)
@@ -325,6 +329,7 @@ def get_pending_assignments(admin: dict = Depends(get_current_admin)):
             serialize_complaint(
                 complaint,
                 image_route="/api/complaints/admin",
+                regions=regions,
             )
             for complaint in complaints
         ]
@@ -352,9 +357,11 @@ def get_admin_complaint(
         ) from exc
     if complaint is None:
         raise HTTPException(status_code=404, detail="Complaint not found.")
+    regions = list(regions_collection.find({"status": "active"}))
     return serialize_complaint(
         complaint,
         image_route="/api/complaints/admin",
+        regions=regions,
     )
 
 
@@ -598,7 +605,7 @@ async def create_complaint(
                 {
                     "_id": result.inserted_id,
                     "assignment_status": {
-                        "$in": [PENDING_ASSIGNMENT, PENDING_REGION_VERIFICATION]
+                        "$in": [PENDING_ASSIGNMENT, PENDING_REGION_MATCH]
                     },
                     "assigned_officer_mongo_id": None,
                     "status": "Pending",

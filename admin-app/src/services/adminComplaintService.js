@@ -208,6 +208,27 @@ export async function getAdminComplaint(complaintId) {
   return normalizeComplaint(data);
 }
 
+export async function assignAdminComplaint(
+  complaintId,
+  { departmentId, officerId }
+) {
+  const data = await request(
+    `${COMPLAINTS_PATH}/${encodeURIComponent(complaintId)}/assignment`,
+    {
+      method: "POST",
+      body: { department_id: departmentId, officer_id: officerId },
+    }
+  );
+  if (
+    !data ||
+    data.department_id !== departmentId ||
+    data.assigned_officer_id !== officerId
+  ) {
+    throw new Error("The server returned an invalid complaint assignment.");
+  }
+  return normalizeComplaint(data);
+}
+
 export function getComplaintHistory(complaintId) {
   return request(
     `${COMPLAINTS_PATH}/${encodeURIComponent(complaintId)}/history`

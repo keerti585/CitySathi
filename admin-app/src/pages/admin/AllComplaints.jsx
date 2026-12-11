@@ -279,7 +279,7 @@ function AllComplaints() {
           onSelectComplaint={(complaint) => showComplaint(complaint.id)}
         />
         <main className="ad-content">
-          <section className="ad-card" aria-labelledby="ac-filter-title">
+          <section className="ad-card ac-filter-card" aria-labelledby="ac-filter-title">
             <div className="ad-card-head">
               <h2 id="ac-filter-title">Search &amp; Filters</h2>
               <button
@@ -405,6 +405,20 @@ function AllComplaints() {
                 <div className="ac-table-wrap" role="region" aria-label="Complaints table, scrollable" tabIndex={0}>
                   <table className="ac-table">
                     <caption className="ac-sr-only">Complaint records, page {currentPage} of {totalPages}</caption>
+                    <colgroup>
+                      <col className="ac-col-id" />
+                      <col className="ac-col-type" />
+                      <col className="ac-col-location" />
+                      <col className="ac-col-region" />
+                      <col className="ac-col-submitted" />
+                      <col className="ac-col-department" />
+                      <col className="ac-col-officer" />
+                      <col className="ac-col-assignment" />
+                      <col className="ac-col-assigned-on" />
+                      <col className="ac-col-status" />
+                      <col className="ac-col-priority" />
+                      <col className="ac-col-action" />
+                    </colgroup>
                     <thead>
                       <tr><th>Complaint ID</th><th>Type</th><th>Location</th><th>Region</th><th>Submitted</th><th>Department</th><th>Officer</th><th>Assignment</th><th>Assigned on</th><th>Status</th><th>Priority</th><th>Action</th></tr>
                     </thead>

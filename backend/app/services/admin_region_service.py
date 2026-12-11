@@ -48,10 +48,6 @@ class InvalidRegionBoundaryError(ValueError):
     pass
 
 
-class UnverifiedRegionBoundaryError(ValueError):
-    pass
-
-
 class ActiveRegionBoundaryClearError(ValueError):
     pass
 
@@ -280,7 +276,7 @@ def import_qgis_region_boundaries(
     data_directory: str | Path | None = None,
     admin_id: ObjectId | None = None,
 ) -> dict:
-    """Import the four authoritative QGIS files without creating or guessing regions."""
+    """Import available GeoJSON files into their existing region records."""
     base_directory = (
         Path(data_directory)
         if data_directory is not None
@@ -409,17 +405,10 @@ def import_qgis_region_boundaries(
                 continue
 
             now = datetime.now(timezone.utc)
-            boundary_changed = region.get("boundary_geojson") != boundary
             boundary_updates = {
                 "boundary_geojson": boundary,
                 "updated_at": now,
             }
-            if boundary_changed:
-                boundary_updates.update(
-                    boundary_verified_by=None,
-                    boundary_verified_at=None,
-                    boundary_verification_source=None,
-                )
             update_result = regions_collection.update_one(
                 {
                     "region_id": normalized_id,
@@ -449,47 +438,29 @@ def import_qgis_region_boundaries(
     return {
         "imported_region_ids": imported,
         "rejected": rejected,
-        "boundary_verified": False,
     }
 
 
 def _serialize_region(region: dict) -> dict:
     boundary = region.get("boundary_geojson")
     if boundary is None:
-        verification_status = "missing"
+        boundary_status = "missing"
     else:
         try:
             normalized_boundary = _normalize_boundary(boundary)
         except InvalidRegionBoundaryError:
-            verification_status = "invalid"
+            boundary_status = "invalid"
         else:
-            if normalized_boundary is None:
-                verification_status = "missing"
-            elif (
-                isinstance(region.get("boundary_verified_by"), ObjectId)
-                and isinstance(region.get("boundary_verified_at"), datetime)
-                and isinstance(region.get("boundary_verification_source"), str)
-                and bool(region["boundary_verification_source"].strip())
-            ):
-                verification_status = "verified"
-            else:
-                verification_status = "unverified"
+            boundary_status = "available" if normalized_boundary is not None else "missing"
     return {
         "_id": str(region["_id"]),
         "region_id": region["region_id"],
         "region_name": region["region_name"],
-        "boundary_verified_by": (
-            str(region["boundary_verified_by"])
-            if isinstance(region.get("boundary_verified_by"), ObjectId)
-            else None
-        ),
         "description": region.get("description"),
         "city_name": region.get("city_name"),
         "district_name": region.get("district_name"),
         "boundary_geojson": boundary,
-        "boundary_verification_status": verification_status,
-        "boundary_verification_source": region.get("boundary_verification_source"),
-        "boundary_verified_at": region.get("boundary_verified_at"),
+        "boundary_status": boundary_status,
         "status": region["status"],
         "created_at": region["created_at"],
         "updated_at": region["updated_at"],
@@ -583,9 +554,6 @@ def create_region(
         "city_name": _normalize_scope_name(city_name),
         "district_name": _normalize_scope_name(district_name),
         "boundary_geojson": normalized_boundary,
-        "boundary_verified_by": None,
-        "boundary_verified_at": None,
-        "boundary_verification_source": None,
         "status": "inactive",
         "created_at": now,
         "updated_at": now,
@@ -655,9 +623,6 @@ def update_region(
                 "A boundary cannot be cleared with a region update. Use the explicit clear action."
             )
         updates["boundary_geojson"] = _normalize_boundary(boundary_geojson)
-        updates["boundary_verified_by"] = None
-        updates["boundary_verified_at"] = None
-        updates["boundary_verification_source"] = None
 
     try:
         regions_collection.update_one(
@@ -679,7 +644,7 @@ def update_region(
             region_id=normalized_id,
             operation="boundary_replaced",
             admin_id=admin_id,
-            details={"boundary_verified": False},
+            details={"geometry_validated": True},
         )
     return _serialize_region(updated)
 
@@ -696,17 +661,6 @@ def update_region_status(region_id: str, status: str) -> dict:
             raise InvalidRegionBoundaryError(
                 "A valid GeoJSON boundary is required before activating this region."
             )
-        if not (
-            isinstance(region.get("boundary_verified_by"), ObjectId)
-            and bool(region["boundary_verified_by"])
-            and isinstance(region.get("boundary_verified_at"), datetime)
-            and isinstance(region.get("boundary_verification_source"), str)
-            and bool(region["boundary_verification_source"].strip())
-        ):
-            raise UnverifiedRegionBoundaryError(
-                "The boundary must be verified by an administrator before activating this region."
-            )
-
     query = {
         "region_id": normalized_id,
         "status": region.get("status"),
@@ -735,62 +689,6 @@ def update_region_status(region_id: str, status: str) -> dict:
     return _serialize_region(updated)
 
 
-def verify_region_boundary(
-    region_id: str,
-    admin_id: ObjectId,
-    source_reference: str,
-) -> dict:
-    ensure_region_indexes()
-    normalized_id = _validate_region_id(region_id)
-    source = " ".join(source_reference.split())
-    if not 5 <= len(source) <= 300:
-        raise InvalidRegionBoundaryError(
-            "Verification source reference must be between 5 and 300 characters."
-        )
-
-    region = regions_collection.find_one({"region_id": normalized_id})
-    if region is None:
-        raise RegionNotFoundError("Region not found.")
-    boundary = _normalize_boundary(region.get("boundary_geojson"))
-    if boundary is None:
-        raise InvalidRegionBoundaryError(
-            "A valid GeoJSON boundary is required before it can be verified."
-        )
-
-    now = datetime.now(timezone.utc)
-    result = regions_collection.update_one(
-        {
-            "region_id": normalized_id,
-            "boundary_geojson": region.get("boundary_geojson"),
-        },
-        {
-            "$set": {
-                "boundary_verified_by": admin_id,
-                "boundary_verified_at": now,
-                "boundary_verification_source": source,
-                "updated_at": now,
-            }
-        },
-    )
-    if result.matched_count == 0:
-        if regions_collection.find_one({"region_id": normalized_id}) is None:
-            raise RegionNotFoundError("Region not found.")
-        raise RegionUpdateConflictError(
-            "The boundary changed during verification. Reload it and try again."
-        )
-
-    updated = regions_collection.find_one({"region_id": normalized_id})
-    if updated is None:
-        raise RegionNotFoundError("Region not found.")
-    _record_region_audit(
-        region_id=normalized_id,
-        operation="boundary_verified",
-        admin_id=admin_id,
-        details={"source_reference": source},
-    )
-    return _serialize_region(updated)
-
-
 def clear_region_boundary(region_id: str, admin_id: ObjectId | None = None) -> dict:
     ensure_region_indexes()
     normalized_id = _validate_region_id(region_id)
@@ -808,9 +706,6 @@ def clear_region_boundary(region_id: str, admin_id: ObjectId | None = None) -> d
         {
             "$set": {
                 "boundary_geojson": None,
-                "boundary_verified_by": None,
-                "boundary_verified_at": None,
-                "boundary_verification_source": None,
                 "updated_at": now,
             }
         },

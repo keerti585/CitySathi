@@ -9,10 +9,16 @@ from math import floor
 
 from bson import Binary, ObjectId
 from pymongo import ASCENDING, DESCENDING
-from pymongo.errors import DuplicateKeyError
+from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db.mongodb import database
-from app.services.complaint_assignment_service import resolve_department
+from app.services.complaint_assignment_service import (
+    PENDING_ASSIGNMENT,
+    assign_complaint as assign_complaint_by_category_and_region,
+    complaint_coordinates,
+    resolve_department,
+    resolve_complaint_region,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -127,7 +133,13 @@ def _safe_history(history):
             continue
         sanitized.append(
             {
-                key: _iso_datetime(value) if isinstance(value, datetime) else value
+                key: (
+                    _iso_datetime(value)
+                    if isinstance(value, datetime)
+                    else str(value)
+                    if isinstance(value, ObjectId)
+                    else value
+                )
                 for key, value in event.items()
                 if key not in {"password_hash", "setup_code_hash", "token"}
             }
@@ -145,6 +157,9 @@ def _photo_data_uri(document):
 
 
 def _department_id(document):
+    resolved_id = document.get("_resolved_department_id")
+    if isinstance(resolved_id, str) and resolved_id.strip():
+        return resolved_id.strip()
     for key in ("assigned_department_id", "department_id"):
         value = document.get(key)
         if isinstance(value, str) and value.strip():
@@ -161,6 +176,10 @@ def _department_id(document):
 
 
 def _department_name(document, department_names=None):
+    resolved_name = document.get("_resolved_department_name")
+    if isinstance(resolved_name, str) and resolved_name.strip():
+        return resolved_name.strip()
+
     for key in ("assigned_department_name", "department_name"):
         value = document.get(key)
         if isinstance(value, str) and value.strip():
@@ -193,6 +212,21 @@ def _department_name(document, department_names=None):
 
 
 def _department_names_for_documents(documents):
+    if not documents:
+        return {}
+    departments = list(departments_collection.find({}))
+    for complaint in documents:
+        category = (
+            complaint.get("category")
+            or complaint.get("issue_type")
+            or complaint.get("issueType")
+            or complaint.get("type")
+        )
+        department, _reason = resolve_department(category, departments=departments)
+        if department is not None:
+            complaint["_resolved_department_id"] = department["department_id"]
+            complaint["_resolved_department_name"] = department["department_name"]
+
     department_ids = {
         department_id
         for document in documents
@@ -210,7 +244,12 @@ def _department_names_for_documents(documents):
     }
 
 
-def serialize_complaint(document, include_image=False, department_names=None):
+def serialize_complaint(
+    document,
+    include_image=False,
+    department_names=None,
+    regions=None,
+):
     complaint_id = _string(
         document.get("complaint_id") or document.get("id") or document.get("_id")
     )
@@ -242,16 +281,19 @@ def serialize_complaint(document, include_image=False, department_names=None):
     )
     department_id = _department_id(document)
     department_name = _department_name(document, department_names)
-    latitude = document.get("latitude")
-    longitude = document.get("longitude")
-    if latitude is None:
-        latitude = document.get("lat")
-    if longitude is None:
-        longitude = document.get("lng")
-    if latitude is None:
-        latitude = location_object.get("latitude", location_object.get("lat"))
-    if longitude is None:
-        longitude = location_object.get("longitude", location_object.get("lng"))
+    latitude, longitude = complaint_coordinates(document)
+    region_id = document.get("region_id")
+    region_name = document.get("region_name")
+    region = document.get("region")
+    if regions is not None:
+        resolved_region, _reason = resolve_complaint_region(document, regions)
+        region_id = (
+            resolved_region.get("region_id") if resolved_region is not None else None
+        )
+        region_name = (
+            resolved_region.get("region_name") if resolved_region is not None else None
+        )
+        region = region_name
     result = {
         "id": complaint_id,
         "complaint_id": complaint_id,
@@ -262,9 +304,9 @@ def serialize_complaint(document, include_image=False, department_names=None):
         "location": location,
         "latitude": latitude,
         "longitude": longitude,
-        "region_id": document.get("region_id"),
-        "region_name": document.get("region_name"),
-        "region": document.get("region"),
+        "region_id": region_id,
+        "region_name": region_name,
+        "region": region,
         "gps_accuracy": document.get("gps_accuracy", document.get("gpsAccuracy")),
         "location_source": document.get("location_source", document.get("locationSource")),
         "priority": _string(document.get("priority"), "Medium"),
@@ -280,6 +322,8 @@ def serialize_complaint(document, include_image=False, department_names=None):
         "citizen_email": _string(document.get("citizen_email") or citizen.get("email")),
         "assignment_history": _safe_history(document.get("assignment_history")),
         "status_history": _safe_history(document.get("status_history")),
+        "assignment_status": document.get("assignment_status"),
+        "assignment_reason": document.get("assignment_reason"),
     }
     if include_image:
         result["image_data_uri"] = _photo_data_uri(document)
@@ -287,8 +331,20 @@ def serialize_complaint(document, include_image=False, department_names=None):
     return result
 
 
-def serialize_admin_complaint(document, include_image=False, department_names=None):
-    result = serialize_complaint(document, include_image, department_names)
+def serialize_admin_complaint(
+    document,
+    include_image=False,
+    department_names=None,
+    regions=None,
+):
+    if regions is None:
+        regions = list(regions_collection.find({"status": "active"}))
+    result = serialize_complaint(
+        document,
+        include_image,
+        department_names,
+        regions,
+    )
     complaint_code = _complaint_code(document)
     result["id"] = complaint_code
     result["complaint_id"] = complaint_code
@@ -336,6 +392,7 @@ def create_complaint(
     ensure_complaint_indexes()
     now = datetime.now(timezone.utc)
     complaint_id = f"CMP-{ObjectId()}"
+    department, department_reason = resolve_department(category)
     document = {
         "complaint_id": complaint_id,
         "citizen_id": str(citizen_id),
@@ -352,11 +409,24 @@ def create_complaint(
         "status": "Pending",
         "created_at": now,
         "updated_at": now,
-        "department_id": None,
-        "assigned_department_id": None,
-        "assigned_department_name": None,
+        "department_id": department.get("department_id") if department else None,
+        "department_name": department.get("department_name") if department else None,
+        "department": department.get("department_name") if department else None,
+        "assigned_department_id": department.get("department_id") if department else None,
+        "assigned_department_name": department.get("department_name") if department else None,
         "assigned_officer_id": None,
         "assigned_officer_name": None,
+        "assigned_officer_mongo_id": None,
+        "assigned_at": None,
+        "region_id": None,
+        "region_name": None,
+        "assignment_status": PENDING_ASSIGNMENT,
+        "assignment_reason": (
+            department_reason
+            if department is None
+            else "Automatic assignment has not yet been evaluated."
+        ),
+        "assignment_updated_at": now,
         "assignment_history": [],
         "status_history": [
             {
@@ -371,10 +441,39 @@ def create_complaint(
     if photo:
         document["photo_content_type"], document["photo"] = photo
     try:
-        complaints_collection.insert_one(document)
+        result = complaints_collection.insert_one(document)
     except DuplicateKeyError as exc:
         logger.exception("Complaint identifier uniqueness constraint was violated.")
         raise DuplicateComplaintError("Unable to create a unique complaint ID.") from exc
+    try:
+        assignment = assign_complaint_by_category_and_region(result.inserted_id)
+        document.update(assignment)
+    except PyMongoError:
+        logger.exception(
+            "Complaint was saved, but automatic assignment could not be evaluated."
+        )
+        document.update(
+            assignment_status=PENDING_ASSIGNMENT,
+            assignment_reason=(
+                "Automatic assignment could not be completed because a database "
+                "operation failed; retry is required."
+            ),
+        )
+        try:
+            complaints_collection.update_one(
+                {"_id": result.inserted_id},
+                {
+                    "$set": {
+                        "assignment_status": document["assignment_status"],
+                        "assignment_reason": document["assignment_reason"],
+                        "assignment_updated_at": datetime.now(timezone.utc),
+                    }
+                },
+            )
+        except PyMongoError:
+            logger.exception(
+                "The pending assignment failure reason could not be saved."
+            )
     return serialize_complaint(document, include_image=True)
 
 
@@ -427,8 +526,12 @@ def get_admin_complaint(complaint_id):
     if document is None:
         raise ComplaintNotFoundError("Complaint not found.")
     department_names = _department_names_for_documents([document])
+    regions = list(regions_collection.find({"status": "active"}))
     return serialize_admin_complaint(
-        document, include_image=True, department_names=department_names
+        document,
+        include_image=True,
+        department_names=department_names,
+        regions=regions,
     )
 
 
@@ -627,7 +730,7 @@ def list_admin_complaints(
         status_filter=status_filter,
         priority=priority,
         department_id=department_id,
-        region_id=region_id,
+        region_id=None,
         date_from=date_from,
         date_to=date_to,
         assignment=assignment,
@@ -635,11 +738,26 @@ def list_admin_complaints(
     )
     direction = DESCENDING if sort == "newest" else ASCENDING
     cursor = complaints_collection.find(query, {"photo": 0}).sort("created_at", direction)
-    total = complaints_collection.count_documents(query)
-    documents = list(cursor.skip((page - 1) * page_size).limit(page_size))
+    regions = list(regions_collection.find({"status": "active"}))
+    if region_id:
+        documents = []
+        for document in cursor:
+            matched_region, _reason = resolve_complaint_region(document, regions)
+            if matched_region is not None and matched_region.get("region_id") == region_id:
+                documents.append(document)
+        total = len(documents)
+        start = (page - 1) * page_size
+        documents = documents[start : start + page_size]
+    else:
+        total = complaints_collection.count_documents(query)
+        documents = list(cursor.skip((page - 1) * page_size).limit(page_size))
     department_names = _department_names_for_documents(documents)
     records = [
-        serialize_admin_complaint(document, department_names=department_names)
+        serialize_admin_complaint(
+            document,
+            department_names=department_names,
+            regions=regions,
+        )
         for document in documents
     ]
     return {
@@ -703,18 +821,19 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
         raise InvalidComplaintAssignmentError(
             "Officer must belong to the selected department."
         )
-    complaint_region = document.get("region_id") or document.get("region")
-    region_id = complaint_region
-    if isinstance(complaint_region, str) and not complaint_region.upper().startswith("REG"):
-        region = regions_collection.find_one({"region_name": complaint_region})
-        if region is None:
-            raise InvalidComplaintAssignmentError(
-                "Complaint region could not be matched to an active region."
-            )
-        region_id = region.get("region_id")
+    region, region_reason = resolve_complaint_region(
+        document,
+        regions=list(regions_collection.find({"status": "active"})),
+    )
+    if region is None:
+        raise InvalidComplaintAssignmentError(
+            f"Complaint region could not be resolved from its coordinates: {region_reason}"
+        )
+    region_id = region.get("region_id")
+    region_name = region.get("region_name")
     if not isinstance(region_id, str) or not region_id:
         raise InvalidComplaintAssignmentError(
-            "Complaint region is missing; assign it to a verified region before selecting an officer."
+            "The resolved complaint region is missing a valid ID."
         )
     if officer.get("region_id") != region_id:
         raise InvalidComplaintAssignmentError(
@@ -738,10 +857,14 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
     event = {
         "department_id": department_id,
         "department_name": department.get("department_name"),
+        "region_id": region_id,
+        "region_name": region_name,
         "officer_id": officer_id,
         "officer_name": officer.get("name"),
+        "assigned_officer_mongo_id": officer.get("_id"),
         "assigned_at": now,
         "assigned_by_admin_id": str(admin_id),
+        "actor_role": "admin",
         "previous_assignment": previous_assignment,
     }
     complaints_collection.update_one(
@@ -749,10 +872,19 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
         {
             "$set": {
                 "department_id": department_id,
+                "department_name": department.get("department_name"),
+                "department": department.get("department_name"),
                 "assigned_department_id": department_id,
                 "assigned_department_name": department.get("department_name"),
+                "region_id": region_id,
+                "region_name": region_name,
+                "assigned_officer_mongo_id": officer.get("_id"),
                 "assigned_officer_id": officer_id,
                 "assigned_officer_name": officer.get("name"),
+                "assigned_at": now,
+                "assignment_status": "assigned",
+                "assignment_reason": None,
+                "assignment_updated_at": now,
                 "updated_at": now,
             },
             "$push": {"assignment_history": event},
@@ -763,6 +895,7 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
 
 STATUS_TRANSITIONS = {
     "Pending": {"In Progress"},
+    "Assigned": {"In Progress"},
     "In Progress": {"Pending", "Resolved"},
     "Resolved": {"Pending"},
 }
@@ -904,9 +1037,11 @@ def dashboard_summary():
         if item.get("_id")
     ]
     assignments = {item.get("_id"): item.get("count", 0) for item in facets.get("assignments", [])}
+    recent_documents = facets.get("recent", [])
+    active_regions = list(regions_collection.find({"status": "active"}))
     recent = [
-        serialize_admin_complaint(document)
-        for document in facets.get("recent", [])
+        serialize_admin_complaint(document, regions=active_regions)
+        for document in recent_documents
     ]
     return {
         "total": total,

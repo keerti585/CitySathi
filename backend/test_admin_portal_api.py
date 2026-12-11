@@ -188,6 +188,7 @@ class AdminPortalAPITests(unittest.TestCase):
         self.original_departments = admin_portal_service.departments_collection
         self.original_regions = admin_portal_service.regions_collection
         self.original_complaints = complaint_service.complaints_collection
+        self.original_complaint_departments = complaint_service.departments_collection
         self.original_notification_indexes = admin_portal_service._notification_indexes_ready
 
         self.administrators = FakeCollection(
@@ -210,7 +211,14 @@ class AdminPortalAPITests(unittest.TestCase):
         )
         self.notifications = FakeCollection()
         self.departments = FakeCollection(
-            [{"department_id": "DEP1001", "department_name": "Public Works"}]
+            [
+                {"department_id": "DEP1001", "department_name": "Public Works"},
+                {
+                    "department_id": "DEP1002",
+                    "department_name": "Sanitation",
+                    "status": "active",
+                },
+            ]
         )
         self.regions = FakeCollection(
             [{"region_id": "REG1001", "region_name": "North Region"}]
@@ -222,6 +230,7 @@ class AdminPortalAPITests(unittest.TestCase):
         admin_portal_service.departments_collection = self.departments
         admin_portal_service.regions_collection = self.regions
         complaint_service.complaints_collection = self.complaints
+        complaint_service.departments_collection = self.departments
         admin_portal_service._notification_indexes_ready = False
         app.dependency_overrides[get_current_admin] = lambda: {
             "id": str(self.admin_id),
@@ -238,6 +247,7 @@ class AdminPortalAPITests(unittest.TestCase):
         admin_portal_service.departments_collection = self.original_departments
         admin_portal_service.regions_collection = self.original_regions
         complaint_service.complaints_collection = self.original_complaints
+        complaint_service.departments_collection = self.original_complaint_departments
         admin_portal_service._notification_indexes_ready = self.original_notification_indexes
         app.dependency_overrides.clear()
 
@@ -384,15 +394,15 @@ class AdminPortalAPITests(unittest.TestCase):
         )
         status_code, result = request(
             "GET",
-            "/admin/reports/analytics?department=Unassigned&include_complaints=true",
+            "/admin/reports/analytics?department=Sanitation&include_complaints=true",
         )
         self.assertEqual(status_code, 200)
         self.assertEqual(len(result["complaints"]), 1)
         self.assertEqual(result["complaints"][0]["id"], "CMP-REPORT-1001")
         self.assertEqual(result["complaints"][0]["category"], "Garbage")
-        self.assertEqual(result["complaints"][0]["department"], "Unassigned")
+        self.assertEqual(result["complaints"][0]["department"], "Sanitation")
         self.assertNotIn("citizen_email", result["complaints"][0])
-        self.assertIn("$in", str(self.complaints.aggregate_calls[-1][0]["$match"]))
+        self.assertIn("$regex", str(self.complaints.aggregate_calls[-1][0]["$match"]))
 
     def test_notifications_are_idempotent_and_support_read_states(self):
         event = {

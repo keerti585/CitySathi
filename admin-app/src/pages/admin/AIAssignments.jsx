@@ -14,7 +14,11 @@ import {
 import AdminSidebar from "../../components/AdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
 import ModalShell from "../../components/ModalShell";
-import { useComplaintStore } from "../../data/complaintStore";
+import {
+  replaceComplaintData,
+  useComplaintStore,
+} from "../../data/complaintStore";
+import { assignAdminComplaint } from "../../services/adminComplaintService";
 import { PRIORITY_OPTIONS, STATUS_OPTIONS, priorityClass, statusClass } from "../../data/complaintsData";
 
 /* ------------------------------------------------------------------ */
@@ -55,7 +59,7 @@ function recommendationChip(rec) {
     return { label: "Officer needs review", className: "ai-chip ai-chip-none" };
   }
   if (rec.assignmentStatus === "pending_region_verification") {
-    return { label: "Region verification pending", className: "ai-chip ai-chip-none" };
+    return { label: "Region lookup pending", className: "ai-chip ai-chip-none" };
   }
   return { label: "Assignment pending", className: "ai-chip ai-chip-muted" };
 }
@@ -96,8 +100,8 @@ function getAssignmentRecord(complaint, snapshot) {
     reasons: [
       complaint.assignmentReason ||
         (state === "assigned"
-          ? "Automatically assigned using the complaint's category and verified region."
-          : "The complaint remains saved and unassigned until its prerequisites are verified."),
+          ? "Automatically assigned using the complaint's category and matching region."
+          : "The complaint remains saved and unassigned until its region and department can be resolved."),
     ],
   };
 }
@@ -128,8 +132,36 @@ function OfficerCell({ rec }) {
 /* Recommendation modal                                                */
 /* ------------------------------------------------------------------ */
 
-function RecommendationModal({ row, onClose }) {
+function RecommendationModal({ row, onClose, officers, onAssign }) {
   const { complaint, rec } = row;
+  const [selectedOfficerId, setSelectedOfficerId] = useState(
+    complaint.assignedOfficerId || ""
+  );
+  const [assignmentPending, setAssignmentPending] = useState(false);
+  const [assignmentMessage, setAssignmentMessage] = useState("");
+  const departmentId = complaint.department_id || complaint.assigned_department_id;
+  const regionId = complaint.region_id;
+  const eligibleOfficers = officers.filter(
+    (officer) =>
+      officer.status === "Active" &&
+      officer.department_id === departmentId &&
+      officer.region_id === regionId
+  );
+
+  async function assignSelectedOfficer() {
+    setAssignmentPending(true);
+    setAssignmentMessage("");
+    try {
+      await onAssign(complaint, selectedOfficerId);
+      setAssignmentMessage("Officer assignment saved.");
+    } catch (error) {
+      setAssignmentMessage(
+        error instanceof Error ? error.message : "Unable to assign this officer."
+      );
+    } finally {
+      setAssignmentPending(false);
+    }
+  }
 
   return (
     <ModalShell labelledBy="ai-modal-title" onClose={onClose} className="ai-modal-wide">
@@ -208,6 +240,61 @@ function RecommendationModal({ row, onClose }) {
         This view reflects persisted assignment data from the backend. No estimated
         officer recommendations are applied here.
       </p>
+
+      <section className="ai-panel ai-panel-unassigned" aria-labelledby="ai-manual-title">
+        <h3 id="ai-manual-title">Manual assignment</h3>
+        {!departmentId || !regionId ? (
+          <p>
+            A department and matching region must be recorded before an officer can
+            be assigned.
+          </p>
+        ) : eligibleOfficers.length === 0 ? (
+          <p>
+            No active officer is available for {rec.department} in{" "}
+            {complaint.region_name || complaint.region || regionId}. Add or activate
+            an officer for this exact department and region before assigning.
+          </p>
+        ) : complaint.status === "Resolved" ? (
+          <p>Reopen this complaint before assigning an officer.</p>
+        ) : (
+          <>
+            <label className="ai-field" htmlFor="ai-manual-officer">
+              <span>Officer</span>
+              <select
+                id="ai-manual-officer"
+                className="ai-input"
+                value={selectedOfficerId}
+                onChange={(event) => setSelectedOfficerId(event.target.value)}
+                disabled={assignmentPending}
+              >
+                <option value="">Select an active officer</option>
+                {eligibleOfficers.map((officer) => (
+                  <option key={officer.id} value={officer.id}>
+                    {officer.name} ({officer.id})
+                  </option>
+                ))}
+              </select>
+            </label>
+            <button
+              type="button"
+              className="ad-primary-btn"
+              onClick={assignSelectedOfficer}
+              disabled={
+                !selectedOfficerId ||
+                selectedOfficerId === complaint.assignedOfficerId ||
+                assignmentPending
+              }
+            >
+              {assignmentPending ? "Saving assignment..." : "Assign officer"}
+            </button>
+          </>
+        )}
+        {assignmentMessage && (
+          <p role="status" aria-live="polite">
+            {assignmentMessage}
+          </p>
+        )}
+      </section>
 
       <div className="ad-modal-actions">
         <button type="button" className="ad-primary-btn" onClick={onClose}>
@@ -414,6 +501,36 @@ function AIAssignments() {
   const needsAction = summary.unassigned + summary.reassign;
   const pageNumbers = getPageItems(currentPage, totalPages);
 
+  async function manuallyAssign(complaint, officerId) {
+    const updated = await assignAdminComplaint(complaint.id, {
+      departmentId: complaint.department_id || complaint.assigned_department_id,
+      officerId,
+    });
+    replaceComplaintData({
+      complaints: snapshot.complaints.map((item) =>
+        item.id === complaint.id
+          ? {
+              ...item,
+              department_id: updated.department_id,
+              department_name: updated.department_name,
+              department: updated.department_name,
+              region_id: updated.region_id,
+              region_name: updated.region_name,
+              assignedOfficerId: updated.assigned_officer_id,
+              assignedOfficerName: updated.assigned_officer_name,
+              assignmentStatus: updated.assignment_status,
+              assignmentReason: updated.assignment_reason || "",
+              assignment_history: updated.assignment_history,
+            }
+          : item
+      ),
+      officers: snapshot.officers,
+    });
+    setNotice(
+      `${updated.assigned_officer_name} assigned to ${complaint.id}.`
+    );
+  }
+
   /* ---------------------------------------------------------------- */
   /* Render                                                            */
   /* ---------------------------------------------------------------- */
@@ -501,7 +618,7 @@ function AIAssignments() {
               <summary>How automatic assignment works</summary>
               <ul>
                 <li>The backend uses the complaint category to resolve an active department.</li>
-                <li>A verified region boundary must uniquely contain the complaint coordinates.</li>
+                <li>A valid active region polygon must uniquely contain the complaint coordinates.</li>
                 <li>Exactly one active Officer with a completed account must match that department and region.</li>
                 <li>When any prerequisite is missing or ambiguous, the complaint stays saved and pending.</li>
               </ul>
@@ -737,6 +854,8 @@ function AIAssignments() {
         <RecommendationModal
           key={selectedRow.complaint.id}
           row={selectedRow}
+          officers={snapshot.officers}
+          onAssign={manuallyAssign}
           onClose={() => setSelectedId(null)}
         />
       )}

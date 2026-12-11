@@ -20,13 +20,30 @@
   text-decoration: none;
 }
 
+/* Keep both page panels consistent with the Administrator dashboard theme. */
+.ac-filter-card,
+.ac-results {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 18px;
+  background: var(--ad-card);
+  border: 1px solid var(--ad-border);
+  border-radius: 14px;
+  box-shadow: 0 2px 8px rgba(15, 74, 49, 0.05);
+}
+
 /* ---------------- Filters ---------------- */
 
 .ac-filters {
   display: grid;
-  grid-template-columns: minmax(220px, 2fr) repeat(3, minmax(130px, 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 14px 12px;
   align-items: end;
+}
+
+.ac-field-search {
+  grid-column: span 2;
 }
 
 .ac-field {
@@ -34,10 +51,13 @@
   flex-direction: column;
   gap: 4px;
   min-width: 0;
+  max-width: 100%;
 }
 
 .ac-field label,
 .ac-rows label {
+  min-height: 15px;
+  line-height: 1.3;
   font-size: 11px;
   font-weight: 600;
   color: var(--ad-muted);
@@ -81,10 +101,13 @@
 }
 
 .ad-root .ac-field select,
-.ad-root .ac-rows select {
+.ad-root .ac-rows select,
+.ad-root .ac-field > input {
   width: 100%;
+  min-width: 0;
   height: 38px;
   padding: 0 8px;
+  box-sizing: border-box;
   background: #fff;
   border: 1px solid var(--ad-border);
   border-radius: 9px;
@@ -93,6 +116,7 @@
 }
 
 .ad-root .ac-field select:hover,
+.ad-root .ac-field > input:hover,
 .ad-root .ac-rows select:hover {
   border-color: #c4d3b4;
 }
@@ -101,6 +125,10 @@
 
 .ac-results {
   scroll-margin-top: 12px;
+}
+
+.ac-results > * {
+  min-width: 0;
 }
 
 .ac-results-head {
@@ -114,7 +142,11 @@
 }
 
 .ac-table-wrap {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
   overflow-x: auto;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--ad-border);
   border-radius: 10px;
   background: #fff;
@@ -127,10 +159,24 @@
 
 .ac-table {
   width: 100%;
-  min-width: 1180px;
+  min-width: 1620px;
+  table-layout: fixed;
   border-collapse: collapse;
   font-size: 13px;
 }
+
+.ac-col-id { width: 125px; }
+.ac-col-type { width: 125px; }
+.ac-col-location { width: 340px; }
+.ac-col-region { width: 110px; }
+.ac-col-submitted { width: 105px; }
+.ac-col-department { width: 160px; }
+.ac-col-officer { width: 140px; }
+.ac-col-assignment { width: 105px; }
+.ac-col-assigned-on { width: 135px; }
+.ac-col-status { width: 105px; }
+.ac-col-priority { width: 90px; }
+.ac-col-action { width: 80px; }
 
 .ac-table th {
   text-align: left;
@@ -145,7 +191,15 @@
 .ac-table td {
   padding: 10px 12px;
   border-top: 1px solid #edf1e2;
+  line-height: 1.4;
+  vertical-align: middle;
+  word-break: normal;
+  overflow-wrap: normal;
+}
+
+.ac-table td.ad-id {
   white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .ac-department-id {
@@ -155,9 +209,12 @@
 }
 
 .ac-table td.ac-location-cell {
-  max-width: 260px;
+  max-width: 340px;
+  line-height: 1.45;
   white-space: normal;
-  overflow-wrap: anywhere;
+  word-break: normal;
+  overflow-wrap: break-word;
+  vertical-align: top;
 }
 
 .ac-table tbody tr {
@@ -173,6 +230,14 @@
   display: inline-flex;
   align-items: center;
   gap: 7px;
+  max-width: 100%;
+  white-space: normal;
+  word-break: normal;
+}
+
+.ac-table td:nth-child(5),
+.ac-table td:nth-child(9) {
+  font-size: 12px;
 }
 
 /* ---------------- Empty state ---------------- */
@@ -320,7 +385,16 @@
 }
 
 @media (max-width: 400px) {
+  .ac-filter-card,
+  .ac-results {
+    padding: 14px;
+  }
+
   .ac-filters {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ac-field-search {
+    grid-column: auto;
   }
 }
