@@ -34,6 +34,9 @@ from app.services.gridfs_service import (
 from app.services.notification_service import (
     create_complaint_submitted_notification,
 )
+from app.services.complaint_email_notification_service import (
+    notify_citizen_complaint_resolved,
+)
 from PIL import Image, UnidentifiedImageError
 from app.ai.issue_detector import detect_issue
 
@@ -856,7 +859,7 @@ async def update_assigned_complaint_status(
     allowed_current_statuses = {
         "Assigned": ["Pending", "pending"],
         "In Progress": ["Assigned", "assigned"],
-        "Resolved": ["In Progress", "in_progress"],
+        "Resolved": ["Pending", "pending", "In Progress", "in_progress"],
     }[status_value]
     now = datetime.now(timezone.utc)
     update_fields = {
@@ -924,6 +927,16 @@ async def update_assigned_complaint_status(
         ) from exc
     if complaint is None:
         raise HTTPException(status_code=404, detail="Complaint not found.")
+    if status_value == "Resolved":
+        notify_citizen_complaint_resolved(
+            citizen_id=complaint.get("citizen_id"),
+            complaint_id=(
+                complaint.get("complaint_code")
+                or complaint.get("complaint_id")
+                or complaint_id
+            ),
+            resolved_at=now,
+        )
     return serialize_complaint(
         complaint,
         image_route="/api/complaints/officer",

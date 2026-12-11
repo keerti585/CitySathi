@@ -7,7 +7,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from bson import ObjectId
@@ -22,7 +22,9 @@ from app.services import (
     admin_portal_service,
     complaint_assignment_service,
     complaint_service,
+    complaint_email_notification_service,
 )
+from app.services import email_service
 
 
 def _matches(document, query):
@@ -209,6 +211,7 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.original_indexes_ready = complaint_service._indexes_ready
         self.original_notifications = admin_portal_service.notifications_collection
         self.original_notification_indexes = admin_portal_service._notification_indexes_ready
+        self.original_users = complaint_email_notification_service.users_collection
         self.original_assignment_collections = {
             name: getattr(complaint_assignment_service, name)
             for name in (
@@ -360,6 +363,20 @@ class AdminComplaintAPITests(unittest.TestCase):
             ]
         )
         complaint_service._indexes_ready = False
+        complaint_email_notification_service.users_collection = FakeCollection(
+            [
+                {
+                    "_id": "citizen-1",
+                    "role": "citizen",
+                    "email": "registered-citizen@example.test",
+                    "preferences": {"email_notifications": True},
+                }
+            ]
+        )
+        self.resolution_email_patcher = patch(
+            "app.services.complaint_email_notification_service.send_complaint_resolved_email"
+        )
+        self.resolution_email_sender = self.resolution_email_patcher.start()
         complaint_assignment_service.complaints_collection = self.complaints
         complaint_assignment_service.departments_collection = self.departments
         complaint_assignment_service.regions_collection = FakeCollection()
@@ -379,6 +396,8 @@ class AdminComplaintAPITests(unittest.TestCase):
             setattr(complaint_assignment_service, name, collection)
         admin_portal_service.notifications_collection = self.original_notifications
         admin_portal_service._notification_indexes_ready = self.original_notification_indexes
+        complaint_email_notification_service.users_collection = self.original_users
+        self.resolution_email_patcher.stop()
         app.dependency_overrides.clear()
 
     def test_dashboard_summary_uses_complaint_aggregation_and_status_counts(self):
@@ -746,18 +765,149 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(status_code, 200)
         self.assertEqual(updated["status"], "In Progress")
         self.assertEqual(updated["status_history"][-1]["changed_by_role"], "admin")
-        invalid_transition = request(
+        resolved_status = request(
             "PATCH",
             f"/admin/complaints/{self.complaint_id}/status",
             {"status": "Resolved"},
         )
-        self.assertEqual(invalid_transition[0], 200)
+        self.assertEqual(resolved_status[0], 200)
+        self.resolution_email_sender.assert_called_once()
+        email_args = self.resolution_email_sender.call_args.kwargs
+        self.assertEqual(
+            email_args["receiver_email"],
+            "registered-citizen@example.test",
+        )
+        self.assertEqual(email_args["complaint_id"], self.complaint_id)
+        resolution_event = resolved_status[1]["status_history"][-1]
+        self.assertEqual(
+            email_args["resolved_at"].strftime("%d-%m-%Y"),
+            datetime.fromisoformat(resolution_event["changed_at"]).strftime("%d-%m-%Y"),
+        )
+        repeated_resolution = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "Resolved"},
+        )
+        self.assertEqual(repeated_resolution[0], 400)
+        self.resolution_email_sender.assert_called_once()
         invalid_transition = request(
             "PATCH",
             f"/admin/complaints/{self.complaint_id}/status",
             {"status": "In Progress"},
         )
         self.assertEqual(invalid_transition[0], 400)
+
+    def test_disabled_email_preference_suppresses_resolution_email(self):
+        complaint_email_notification_service.users_collection.documents[0][
+            "preferences"
+        ]["email_notifications"] = False
+        request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1003", "officer_id": "OFF1001"},
+        )
+        request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "In Progress"},
+        )
+
+        status_code, updated = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "Resolved"},
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["status"], "Resolved")
+        self.resolution_email_sender.assert_not_called()
+
+    def test_pending_to_resolved_sends_one_email(self):
+        status_code, updated = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "Resolved"},
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["status"], "Resolved")
+        self.resolution_email_sender.assert_called_once()
+        self.assertEqual(
+            self.resolution_email_sender.call_args.kwargs["complaint_id"],
+            self.complaint_id,
+        )
+
+    def test_email_delivery_failure_does_not_roll_back_resolution(self):
+        self.resolution_email_sender.side_effect = RuntimeError("SMTP unavailable")
+        request(
+            "POST",
+            f"/admin/complaints/{self.complaint_id}/assignment",
+            {"department_id": "DEP1003", "officer_id": "OFF1001"},
+        )
+        request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "In Progress"},
+        )
+
+        status_code, updated = request(
+            "PATCH",
+            f"/admin/complaints/{self.complaint_id}/status",
+            {"status": "Resolved"},
+        )
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(updated["status"], "Resolved")
+        self.assertEqual(
+            next(
+                complaint
+                for complaint in self.complaints.documents
+                if complaint.get("complaint_id") == self.complaint_id
+            )["status"],
+            "Resolved",
+        )
+
+    def test_resolution_email_has_required_subject_and_body(self):
+        smtp = Mock()
+        smtp_context = Mock()
+        smtp_context.__enter__ = Mock(return_value=smtp)
+        smtp_context.__exit__ = Mock(return_value=False)
+        with (
+            patch.dict(
+                os.environ,
+                {
+                    "SMTP_EMAIL": "sender@example.test",
+                    "SMTP_APP_PASSWORD": "test-only-password",
+                },
+            ),
+            patch("app.services.email_service.smtplib.SMTP", return_value=smtp_context),
+        ):
+            email_service.send_complaint_resolved_email(
+                "citizen@example.test",
+                self.complaint_id,
+                datetime(2026, 12, 11, tzinfo=timezone.utc),
+            )
+
+        message = smtp.send_message.call_args.args[0]
+        self.assertEqual(
+            message["Subject"],
+            "Your CitySathi Complaint Has Been Resolved",
+        )
+        self.assertEqual(message["To"], "citizen@example.test")
+        self.assertEqual(
+            message.get_content(),
+            f"""Dear Citizen,
+
+Your complaint (Complaint ID: {self.complaint_id}) has been resolved successfully.
+
+Resolution Date: 11-12-2026
+
+Thank you for using CitySathi.
+
+Regards,
+CitySathi Team
+""",
+        )
 
     def test_hotspots_use_grouped_coordinates_and_ignore_missing_coordinates(self):
         self.complaints.aggregate_result = [

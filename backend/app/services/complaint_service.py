@@ -19,6 +19,9 @@ from app.services.complaint_assignment_service import (
     resolve_department,
     resolve_complaint_region,
 )
+from app.services.complaint_email_notification_service import (
+    notify_citizen_complaint_resolved,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -894,7 +897,7 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
 
 
 STATUS_TRANSITIONS = {
-    "Pending": {"In Progress"},
+    "Pending": {"In Progress", "Resolved"},
     "Assigned": {"In Progress"},
     "In Progress": {"Pending", "Resolved"},
     "Resolved": {"Pending"},
@@ -915,8 +918,16 @@ def update_complaint_status(complaint_id, next_status, admin_id):
             "Assign an officer before moving this complaint to In Progress."
         )
     now = datetime.now(timezone.utc)
-    complaints_collection.update_one(
-        {"_id": document["_id"]},
+    status_filter = {"_id": document["_id"]}
+    if "status" in document:
+        status_filter["status"] = current_status
+    else:
+        status_filter["$or"] = [
+            {"status": {"$exists": False}},
+            {"status": current_status},
+        ]
+    update_result = complaints_collection.update_one(
+        status_filter,
         {
             "$set": {"status": next_status, "updated_at": now},
             "$push": {
@@ -930,6 +941,16 @@ def update_complaint_status(complaint_id, next_status, admin_id):
             },
         },
     )
+    if update_result.matched_count != 1:
+        raise InvalidComplaintStatusError(
+            "Complaint status changed; reload and try again."
+        )
+    if next_status == "Resolved":
+        notify_citizen_complaint_resolved(
+            citizen_id=document.get("citizen_id"),
+            complaint_id=_complaint_code(document),
+            resolved_at=now,
+        )
     return get_admin_complaint(_complaint_code(document))
 
 
