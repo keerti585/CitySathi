@@ -29,6 +29,70 @@ def make_request(app: FastAPI) -> Request:
 
 
 class OfficerDependencyTests(unittest.TestCase):
+    def test_officer_cors_preflight_and_auth_error_include_cors_headers(self):
+        from app.main import app, fastapi_app
+
+        origin = "http://localhost:5173"
+        with TestClient(app) as client:
+            preflight = client.options(
+                "/api/complaints/officer/CI000014/status",
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "PATCH",
+                    "Access-Control-Request-Headers": "authorization,content-type",
+                },
+            )
+            unauthorized = client.get(
+                "/officers/me",
+                headers={"Origin": origin},
+            )
+
+        def unhandled_error():
+            raise RuntimeError("controlled test failure")
+
+        original_routes = list(fastapi_app.router.routes)
+        fastapi_app.add_api_route(
+            "/_test/unhandled-error",
+            unhandled_error,
+            include_in_schema=False,
+        )
+        try:
+            with TestClient(app, raise_server_exceptions=False) as client:
+                server_error = client.get(
+                    "/_test/unhandled-error",
+                    headers={"Origin": origin},
+                )
+        finally:
+            fastapi_app.router.routes = original_routes
+
+        self.assertEqual(preflight.status_code, 200)
+        self.assertEqual(
+            preflight.headers.get("access-control-allow-origin"),
+            origin,
+        )
+        self.assertIn(
+            "PATCH",
+            preflight.headers.get("access-control-allow-methods", ""),
+        )
+        self.assertIn(
+            "authorization",
+            preflight.headers.get("access-control-allow-headers", "").lower(),
+        )
+        self.assertIn(
+            "content-type",
+            preflight.headers.get("access-control-allow-headers", "").lower(),
+        )
+        self.assertEqual(unauthorized.status_code, 401)
+        self.assertEqual(
+            unauthorized.headers.get("access-control-allow-origin"),
+            origin,
+        )
+        self.assertEqual(server_error.status_code, 500)
+        self.assertEqual(
+            server_error.headers.get("access-control-allow-origin"),
+            origin,
+        )
+
     def test_missing_repositories_return_service_unavailable(self):
         request = make_request(FastAPI())
         with self.assertRaises(HTTPException) as complaint_error:

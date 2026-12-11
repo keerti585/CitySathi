@@ -226,12 +226,6 @@ function ComplaintDetails({
       complaint?.aiConfidence ??
       complaint?.confidence ??
       null,
-    assignmentStatus:
-      complaint?.assignmentStatus ||
-      complaint?.assignment_status ||
-      "Assignment status unavailable",
-    assignmentReason:
-      complaint?.assignmentReason || complaint?.assignment_reason || "",
   };
 
   /* ==========================================
@@ -358,16 +352,6 @@ function ComplaintDetails({
 
     if (
       nextStatus === "Resolved" &&
-      !resolutionPhoto
-    ) {
-      setError(
-        "Please upload a resolution photograph before resolving the complaint."
-      );
-      return;
-    }
-
-    if (
-      nextStatus === "Resolved" &&
       !window.confirm(
         "Are you sure you want to mark this complaint as resolved?"
       )
@@ -413,7 +397,9 @@ function ComplaintDetails({
       console.error("Status update failed:", err);
 
       setError(
-        "Unable to update complaint. Please try again."
+        err instanceof Error && err.message
+          ? err.message
+          : "Unable to update complaint. Please try again."
       );
     } finally {
       setSaving(false);
@@ -635,11 +621,6 @@ function ComplaintDetails({
                 <strong>AI Department Routing</strong>
               </div>
 
-              <div className="info-item">
-                <span>Assignment Status</span>
-                <strong>{complaintData.assignmentStatus}</strong>
-              </div>
-
             </div>
           </div>
 
@@ -690,6 +671,23 @@ function ComplaintDetails({
                     borderRadius: "12px",
                   }}
                 />
+              ) : complaint?.imageUrl ? (
+                <div className="photo-placeholder">
+                  <div className="photo-icon">
+                    📷
+                  </div>
+
+                  <h3>
+                    {complaintImageError
+                      ? "Unable to load Complaint Photo"
+                      : "Loading Complaint Photo"}
+                  </h3>
+
+                  <p role={complaintImageError ? "alert" : undefined}>
+                    {complaintImageError ||
+                      "Loading the citizen's uploaded photo."}
+                  </p>
+                </div>
               ) : (
                 <div className="photo-placeholder">
                   <div className="photo-icon">
@@ -842,9 +840,7 @@ function ComplaintDetails({
               </MapContainer>
               </div>
             ) : (
-              <p role="status">
-                Verified coordinates are not available for this complaint.
-              </p>
+              null
             )}
           </div>
 
@@ -1002,11 +998,11 @@ function ComplaintDetails({
                       htmlFor="resolution-photo"
                       className="resolution-label"
                     >
-                      Upload Resolution Photograph *
+                      Upload Resolution Photograph (Optional)
                     </label>
 
                     <p className="resolution-help">
-                      Upload a photograph showing that the reported issue has been fixed.
+                      Optionally upload a photograph showing that the reported issue has been fixed.
                     </p>
 
                     <input

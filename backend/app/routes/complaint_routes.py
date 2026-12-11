@@ -323,6 +323,38 @@ def _complaint_identifier_filter(complaint_id: str) -> dict:
         )
 
 
+def _assigned_to_officer_filter(officer: dict) -> dict:
+    ownership_conditions = []
+    officer_mongo_id = officer.get("_id")
+    if officer_mongo_id is not None:
+        mongo_id_values = [officer_mongo_id]
+        mongo_id_string = str(officer_mongo_id)
+        if mongo_id_string != officer_mongo_id:
+            mongo_id_values.append(mongo_id_string)
+        ownership_conditions.append(
+            {"assigned_officer_mongo_id": {"$in": mongo_id_values}}
+        )
+
+    officer_id = officer.get("officer_id")
+    if isinstance(officer_id, str) and officer_id:
+        ownership_conditions.extend(
+            {field: officer_id}
+            for field in (
+                "assigned_officer_id",
+                "assignedOfficerId",
+                "assigned_to",
+                "assignedToId",
+            )
+        )
+
+    if not ownership_conditions:
+        raise HTTPException(
+            status_code=403,
+            detail="Officer profile is missing an assignment identifier.",
+        )
+    return {"$or": ownership_conditions}
+
+
 @router.get("/admin")
 def get_all_complaints(admin: dict = Depends(get_current_admin)):
     try:
@@ -430,8 +462,10 @@ def get_assigned_officer_complaint(
     try:
         complaint = complaints_collection.find_one(
             {
-                **complaint_filter,
-                "assigned_officer_mongo_id": officer["_id"],
+                "$and": [
+                    complaint_filter,
+                    _assigned_to_officer_filter(officer),
+                ],
                 "assignment_status": ASSIGNED,
             }
         )
@@ -764,8 +798,10 @@ def get_assigned_complaint_image(
     try:
         complaint = complaints_collection.find_one(
             {
-                **complaint_filter,
-                "assigned_officer_mongo_id": officer["_id"],
+                "$and": [
+                    complaint_filter,
+                    _assigned_to_officer_filter(officer),
+                ],
                 "assignment_status": ASSIGNED,
             },
             {"image_id": 1, "photo": 1, "photo_content_type": 1},
@@ -828,8 +864,10 @@ def get_assigned_resolution_image(
     try:
         complaint = complaints_collection.find_one(
             {
-                **complaint_filter,
-                "assigned_officer_mongo_id": officer["_id"],
+                "$and": [
+                    complaint_filter,
+                    _assigned_to_officer_filter(officer),
+                ],
                 "assignment_status": ASSIGNED,
             },
             {"resolution_image_id": 1},
@@ -898,12 +936,6 @@ async def update_assigned_complaint_status(
             status_code=422,
             detail="Add resolution remarks before resolving the complaint.",
         )
-    if status_value == "Resolved" and resolution_photo is None:
-        raise HTTPException(
-            status_code=422,
-            detail="Add a resolution photograph before resolving the complaint.",
-        )
-
     resolution_image_id = None
     if resolution_photo is not None:
         if resolution_photo.content_type not in ALLOWED_IMAGE_TYPES:
@@ -952,14 +984,18 @@ async def update_assigned_complaint_status(
     if resolution_image_id is not None:
         update_fields["resolution_image_id"] = resolution_image_id
 
+    status_filter = {
+        "$and": [
+            complaint_filter,
+            _assigned_to_officer_filter(officer),
+        ],
+        "assignment_status": ASSIGNED,
+        "status": {"$in": allowed_current_statuses},
+    }
+
     try:
         complaint_before_update = complaints_collection.find_one(
-            {
-                **complaint_filter,
-                "assigned_officer_mongo_id": officer["_id"],
-                "assignment_status": ASSIGNED,
-                "status": {"$in": allowed_current_statuses},
-            },
+            status_filter,
             {
                 "_id": 1,
                 "citizen_id": 1,
@@ -985,12 +1021,7 @@ async def update_assigned_complaint_status(
 
     try:
         result = complaints_collection.update_one(
-            {
-                **complaint_filter,
-                "assigned_officer_mongo_id": officer["_id"],
-                "assignment_status": ASSIGNED,
-                "status": {"$in": allowed_current_statuses},
-            },
+            status_filter,
             {
                 "$set": update_fields,
                 "$push": {

@@ -54,22 +54,7 @@ from app.services.image_storage import ImageStorageUnavailable
 
 
 # Create the application
-app = FastAPI(title="CitySathi API")
-
-
-# CORS configuration
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:5173",
-        "http://127.0.0.1:5173",
-        "http://localhost:5174",
-        "http://127.0.0.1:5174",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+fastapi_app = FastAPI(title="CitySathi API")
 
 
 # ==========================================
@@ -77,47 +62,47 @@ app.add_middleware(
 # ==========================================
 
 # Common authentication and OTP routes
-app.include_router(otp_router)
-app.include_router(auth_router)
-app.include_router(users_router)
+fastapi_app.include_router(otp_router)
+fastapi_app.include_router(auth_router)
+fastapi_app.include_router(users_router)
 
 
 # Citizen routes
-app.include_router(complaint_router)
-app.include_router(notification_router)
-app.include_router(citizen_complaint_router)
+fastapi_app.include_router(complaint_router)
+fastapi_app.include_router(notification_router)
+fastapi_app.include_router(citizen_complaint_router)
 
 
 # Administrator routes
-app.include_router(admin_auth_router)
-app.include_router(admin_auth_compatibility_router)
-app.include_router(admin_settings_router)
-app.include_router(admin_reports_router)
-app.include_router(admin_notifications_router)
+fastapi_app.include_router(admin_auth_router)
+fastapi_app.include_router(admin_auth_compatibility_router)
+fastapi_app.include_router(admin_settings_router)
+fastapi_app.include_router(admin_reports_router)
+fastapi_app.include_router(admin_notifications_router)
 
-app.include_router(admin_department_router)
-app.include_router(admin_region_router)
-app.include_router(admin_officer_router)
+fastapi_app.include_router(admin_department_router)
+fastapi_app.include_router(admin_region_router)
+fastapi_app.include_router(admin_officer_router)
 
-app.include_router(admin_complaint_router)
-app.include_router(admin_dashboard_router)
+fastapi_app.include_router(admin_complaint_router)
+fastapi_app.include_router(admin_dashboard_router)
 
 
 # Officer routes
-app.include_router(officer_setup_router)
-app.include_router(officer_router)
+fastapi_app.include_router(officer_setup_router)
+fastapi_app.include_router(officer_router)
 
 
 # Shared department and AI routes
-app.include_router(department_router)
-app.include_router(ai_router)
+fastapi_app.include_router(department_router)
+fastapi_app.include_router(ai_router)
 
 
 # ==========================================
 # REQUEST VALIDATION ERROR HANDLER
 # ==========================================
 
-@app.exception_handler(RequestValidationError)
+@fastapi_app.exception_handler(RequestValidationError)
 async def validation_error_handler(
     _request: Request,
     exc: RequestValidationError,
@@ -143,7 +128,7 @@ async def validation_error_handler(
 # IMAGE STORAGE ERROR HANDLER
 # ==========================================
 
-@app.exception_handler(ImageStorageUnavailable)
+@fastapi_app.exception_handler(ImageStorageUnavailable)
 async def image_storage_unavailable_handler(
     _request: Request,
     exc: ImageStorageUnavailable,
@@ -160,7 +145,7 @@ async def image_storage_unavailable_handler(
 # HOME ENDPOINT
 # ==========================================
 
-@app.get("/")
+@fastapi_app.get("/")
 def read_root():
     return {
         "message": (
@@ -174,7 +159,7 @@ def read_root():
 # BACKEND HEALTH CHECK
 # ==========================================
 
-@app.get("/health")
+@fastapi_app.get("/health")
 def health_check():
     return {
         "status": "ok"
@@ -185,7 +170,7 @@ def health_check():
 # DATABASE HEALTH CHECK
 # ==========================================
 
-@app.get("/health/db")
+@fastapi_app.get("/health/db")
 def database_health():
     try:
         check_database_connection()
@@ -198,3 +183,22 @@ def database_health():
         return {
             "database": "disconnected"
         }
+
+
+app = CORSMiddleware(
+    app=fastapi_app,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:5174",
+        "http://127.0.0.1:5174",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+# Preserve the FastAPI attributes used by tests and request-scoped services.
+app.state = fastapi_app.state
+app.dependency_overrides = fastapi_app.dependency_overrides
+app.openapi = fastapi_app.openapi

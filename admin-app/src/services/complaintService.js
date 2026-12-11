@@ -1,3 +1,5 @@
+import { getOfficerToken } from "./api";
+
 const API_BASE_URL = (
   import.meta.env.VITE_API_BASE_URL ||
   import.meta.env.VITE_API_URL ||
@@ -11,6 +13,9 @@ function getToken(role) {
       window.localStorage.getItem("adminAccessToken") ||
       window.sessionStorage.getItem("adminAccessToken")
     );
+  }
+  if (role === "officer") {
+    return getOfficerToken();
   }
   return (
     window.localStorage.getItem("access_token") ||
@@ -73,12 +78,18 @@ async function request(path, role, { method = "GET", body, isForm = false } = {}
     const data = await readResponse(response);
     if (!response.ok) {
       if (typeof data?.detail === "string") {
-        throw new Error(data.detail);
+        const error = new Error(data.detail);
+        error.status = response.status;
+        throw error;
       }
       if (response.status === 401 || response.status === 403) {
-        throw new Error("Your access is no longer valid. Please sign in again.");
+        const error = new Error("Your access is no longer valid. Please sign in again.");
+        error.status = response.status;
+        throw error;
       }
-      throw new Error(`Complaint request failed (HTTP ${response.status}).`);
+      const error = new Error(`Complaint request failed (HTTP ${response.status}).`);
+      error.status = response.status;
+      throw error;
     }
     return data;
   } finally {
@@ -125,10 +136,19 @@ export async function getComplaintImage(role, complaintId, imagePath) {
   if (!token) {
     throw new Error("Your access is no longer valid. Please sign in again.");
   }
-  const safePath =
-    typeof imagePath === "string" && imagePath.startsWith("/api/complaints/")
-      ? imagePath
+  const fallbackPath =
+    role === "officer"
+      ? `/api/complaints/officer/${encodeURIComponent(complaintId)}/image`
       : `/api/complaints/${encodeURIComponent(complaintId)}/image`;
+  const imagePathValue =
+    typeof imagePath === "string" ? imagePath.trim() : "";
+  const safePath = imagePathValue
+    ? imagePathValue.startsWith("/api/complaints/")
+      ? imagePathValue
+      : imagePathValue.startsWith("api/complaints/")
+        ? `/${imagePathValue}`
+        : `/api/complaints/${imagePathValue.replace(/^\/+/, "")}`
+    : fallbackPath;
 
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);

@@ -79,39 +79,34 @@ class ComplaintImageTests(unittest.TestCase):
             inserted_id=self.complaint_id,
         )
 
-    def test_officer_auth_requires_an_active_completed_linked_profile(self):
-        current_user = {
+    def test_officer_auth_resolves_the_active_profile_from_officer_claims(self):
+        payload = {
             "role": "officer",
             "officer_id": "OFF1001",
-            "email": "officer@example.com",
-            "status": "active",
-            "is_active": True,
-            "password_hash": "account-hash",
         }
         officer = {
             "_id": ObjectId(),
             "officer_id": "OFF1001",
             "email": "officer@example.com",
             "status": "active",
+            "activated": True,
+            "is_active": True,
             "password_hash": "profile-hash",
         }
         officers = Mock()
-        officers.find_one.return_value = officer
+        officers.find_one.side_effect = [
+            officer,
+            {key: value for key, value in officer.items() if key != "password_hash"},
+        ]
 
         with patch.object(
             auth_dependencies,
             "database",
             {"officers": officers},
         ):
-            result = auth_dependencies.get_current_officer(current_user)
-
-            incomplete_user = {
-                key: value
-                for key, value in current_user.items()
-                if key != "password_hash"
-            }
+            result = auth_dependencies.get_current_officer(payload)
             with self.assertRaises(HTTPException) as raised:
-                auth_dependencies.get_current_officer(incomplete_user)
+                auth_dependencies.get_current_officer(payload)
 
         self.assertEqual(result, officer)
         self.assertEqual(raised.exception.status_code, 403)

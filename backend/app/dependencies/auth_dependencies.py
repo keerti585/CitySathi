@@ -10,6 +10,7 @@ from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pymongo.errors import PyMongoError
 
 from app.db.mongodb import database
+from app.services.security import require_officer as require_officer_token
 
 
 logger = logging.getLogger(__name__)
@@ -98,34 +99,18 @@ def require_role(required_role: str) -> Callable:
 
 
 def get_current_officer(
-    current_user: dict = Depends(require_role("officer")),
+    payload: dict = Depends(require_officer_token),
 ) -> dict:
-    if (
-        current_user.get("is_active") is not True
-        or str(current_user.get("status", "")).strip().casefold() != "active"
-        or not isinstance(current_user.get("password_hash"), str)
-        or not current_user["password_hash"]
-    ):
+    officer_id = payload.get("officer_id")
+    if not isinstance(officer_id, str) or not officer_id:
         raise HTTPException(
             status_code=403,
-            detail="The authenticated Officer account is not active and complete.",
-        )
-
-    officer_id = current_user.get("officer_id")
-    email = current_user.get("email")
-    if not isinstance(officer_id, str) or not isinstance(email, str):
-        raise HTTPException(
-            status_code=403,
-            detail="The authenticated account is not linked to an Officer profile.",
+            detail="Officer access required.",
         )
 
     try:
         officer = database["officers"].find_one(
-            {
-                "officer_id": officer_id,
-                "email": email.casefold(),
-                "status": "active",
-            }
+            {"officer_id": officer_id}
         )
     except PyMongoError as exc:
         logger.exception("MongoDB Officer profile lookup failed.")
@@ -136,8 +121,14 @@ def get_current_officer(
 
     if (
         officer is None
+        or str(officer.get("status", "")).casefold() != "active"
         or not isinstance(officer.get("password_hash"), str)
         or not officer["password_hash"]
+        or (
+            "activated" in officer
+            and officer.get("activated") is not True
+        )
+        or officer.get("is_active", True) is False
     ):
         raise HTTPException(
             status_code=403,

@@ -521,7 +521,6 @@ function OfficerDashboard() {
     let active = true;
 
     if (!officerToken) {
-      setComplaintsLoading(false);
       return undefined;
     }
 
@@ -547,6 +546,13 @@ function OfficerDashboard() {
 
         if (active) {
           setComplaints(mappedComplaints);
+          setSelectedComplaint((current) =>
+            current
+              ? mappedComplaints.find(
+                  (complaint) => complaint.id === current.id
+                ) || null
+              : null
+          );
         }
       } catch (error) {
         if (active) {
@@ -724,13 +730,20 @@ function OfficerDashboard() {
       );
     }
 
-    await updateOfficerComplaint(complaintId, {
-      status: newStatus,
-      remarks: updateData.remarks || updateData.resolutionRemarks || "",
-      resolutionPhoto: updateData.resolutionPhoto || null,
-    });
+    try {
+      await updateOfficerComplaint(complaintId, {
+        status: newStatus,
+        remarks: updateData.remarks || updateData.resolutionRemarks || "",
+        resolutionPhoto: updateData.resolutionPhoto || null,
+      });
+    } catch (error) {
+      if (error.status === 409) {
+        setComplaintRetry((retry) => retry + 1);
+      }
+      throw error;
+    }
 
-    setOfficerComplaints((current) =>
+    setComplaints((current) =>
       current.map((complaint) =>
         complaint.id === complaintId
           ? {
