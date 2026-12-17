@@ -4,13 +4,8 @@ import { useTranslation } from "react-i18next";
 import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
 import { translateKnownMessage } from "../i18n";
+import { API_BASE_URL as API_URL } from "../config/api";
 import "./Complaint.css";
-
-const API_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_IMAGE_SIZE = 5 * 1024 * 1024;

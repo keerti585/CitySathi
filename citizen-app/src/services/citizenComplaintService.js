@@ -1,5 +1,4 @@
-const API_BASE_URL =
-  import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8000";
+import { buildApiUrl } from "../config/api";
 
 function readFileAsDataUrl(file) {
   return new Promise((resolve, reject) => {
@@ -27,7 +26,7 @@ export async function submitCitizenComplaint({
 
   const imageData = photo ? await readFileAsDataUrl(photo) : null;
   const response = await fetch(
-    `${API_BASE_URL.replace(/\/+$/, "")}/api/complaints`,
+    buildApiUrl("/api/complaints"),
     {
       method: "POST",
       headers: {

@@ -1,8 +1,7 @@
 import { useEffect, useState } from "react";
 import { Navigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-
-const API_URL = "http://127.0.0.1:8000";
+import { buildApiUrl } from "../config/api";
 
 function ProtectedRoute({ children }) {
   const { t } = useTranslation();
@@ -22,7 +21,7 @@ function ProtectedRoute({ children }) {
 
     async function verifyToken() {
       try {
-        const response = await fetch(`${API_URL}/auth/me`, {
+        const response = await fetch(buildApiUrl("/auth/me"), {
           headers: {
             Authorization: `Bearer ${token}`,
           },

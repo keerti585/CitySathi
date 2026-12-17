@@ -3,13 +3,8 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { translateKnownMessage } from "../i18n";
+import { API_BASE_URL as API_URL } from "../config/api";
 import "./Dashboard.css";
-
-const API_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
 
 function normalizeStatus(status) {
   return String(status || "pending")

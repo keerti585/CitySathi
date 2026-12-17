@@ -7,6 +7,7 @@ import GoogleAuthButton from "../components/GoogleAuthButton";
 import BackToHome from "../components/BackToHome";
 import logo from "../assets/civicconnect-logo.jpeg";
 import { translateKnownMessage } from "../i18n";
+import { buildApiUrl } from "../config/api";
 import "./Login.css";
 
 function Login() {
@@ -30,7 +31,7 @@ function Login() {
 
         try {
             const response = await fetch(
-                "http://127.0.0.1:8000/auth/login",
+                buildApiUrl("/auth/login"),
                 {
                     method: "POST",
                     headers: {

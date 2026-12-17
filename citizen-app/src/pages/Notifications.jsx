@@ -17,8 +17,7 @@ import {
 
 import "./Notifications.css";
 import { translateKnownMessage } from "../i18n";
-
-const API_URL = "http://127.0.0.1:8000";
+import { buildApiUrl } from "../config/api";
 
 function getToken() {
   return (
@@ -28,7 +27,7 @@ function getToken() {
 }
 
 async function requestNotifications(path, token, options = {}) {
-  const response = await fetch(`${API_URL}${path}`, {
+  const response = await fetch(buildApiUrl(path), {
     ...options,
     headers: {
       Authorization: `Bearer ${token}`,

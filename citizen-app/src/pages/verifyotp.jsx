@@ -4,8 +4,7 @@ import { Link, useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import AuthLayout from "./AuthLayout";
 import { translateKnownMessage } from "../i18n";
-
-const API_URL = "http://127.0.0.1:8000";
+import { API_BASE_URL as API_URL } from "../config/api";
 
 function VerifyOTP() {
     const { t } = useTranslation();

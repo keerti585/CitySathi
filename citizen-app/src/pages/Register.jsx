@@ -14,9 +14,7 @@ import AuthLayout from "./AuthLayout";
 import GoogleAuthButton from "../components/GoogleAuthButton";
 import BackToHome from "../components/BackToHome";
 import { translateKnownMessage } from "../i18n";
-
-
-const API_URL = "http://127.0.0.1:8000";
+import { API_BASE_URL as API_URL } from "../config/api";
 
 function Register() {
     const navigate = useNavigate();

@@ -2,12 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { translateKnownMessage } from "../i18n";
+import { API_BASE_URL as API_URL } from "../config/api";
 import "./MyReports.css";
-
-const API_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
 
 function getDisplayComplaintCode(complaint, t) {
   const complaintId = complaint?.complaint_id ?? complaint?.id ?? "";

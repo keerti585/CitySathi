@@ -3,13 +3,8 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import Sidebar from "../components/Sidebar";
 import { translateKnownMessage } from "../i18n";
+import { API_BASE_URL as API_URL } from "../config/api";
 import "./TrackComplaint.css";
-
-const API_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
 
 function getLegacyComplaintImage(complaint) {
   const image =

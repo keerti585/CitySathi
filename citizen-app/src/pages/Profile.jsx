@@ -6,9 +6,10 @@ import {
   getCitizenLanguageName,
   translateKnownMessage,
 } from "../i18n";
+import { API_BASE_URL } from "../config/api";
 import "./Profile.css";
 
-const API = "http://127.0.0.1:8000";
+const API = API_BASE_URL;
 const USER_UPDATED_EVENT = "citysathi:user-updated";
 const EMPTY_PROFILE = {
   full_name: "",

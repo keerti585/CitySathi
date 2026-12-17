@@ -2,8 +2,8 @@
 import { useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { useGoogleOAuth } from "@react-oauth/google";
+import { buildApiUrl } from "../config/api";
 
-const API_URL = "http://127.0.0.1:8000";
 let initializedClientId = null;
 let activeGoogleAuthHandlers = null;
 
@@ -22,7 +22,7 @@ function GoogleAuthButton({ onError, variant = "standard" }) {
                 throw new Error("Google did not return an ID token.");
             }
 
-            const response = await fetch(`${API_URL}/auth/google`, {
+            const response = await fetch(buildApiUrl("/auth/google"), {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
