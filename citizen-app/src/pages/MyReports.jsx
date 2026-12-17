@@ -1,9 +1,31 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { translateKnownMessage } from "../i18n";
 import { API_BASE_URL as API_URL } from "../config/api";
 import "./MyReports.css";
+
+const USER_UPDATED_EVENT = "citysathi:user-updated";
+
+function getStoredCitizenName() {
+  try {
+    const user = JSON.parse(localStorage.getItem("user") || "null");
+    const name = [user?.full_name, user?.name].find(
+      (value) => typeof value === "string" && value.trim()
+    );
+
+    return name?.trim() || "";
+  } catch {
+    return "";
+  }
+}
 
 function getDisplayComplaintCode(complaint, t) {
   const complaintId = complaint?.complaint_id ?? complaint?.id ?? "";
@@ -59,12 +81,32 @@ function MyReports() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
+  const [citizenName, setCitizenName] = useState(getStoredCitizenName);
 
   const [loadedImage, setLoadedImage] = useState({
     complaintId: null,
     url: null,
     error: "",
   });
+  const [loadedResolutionImage, setLoadedResolutionImage] = useState({
+    complaintId: null,
+    url: null,
+    error: "",
+  });
+
+  useEffect(() => {
+    const refreshCitizenName = () => {
+      setCitizenName(getStoredCitizenName());
+    };
+
+    window.addEventListener(USER_UPDATED_EVENT, refreshCitizenName);
+    window.addEventListener("storage", refreshCitizenName);
+
+    return () => {
+      window.removeEventListener(USER_UPDATED_EVENT, refreshCitizenName);
+      window.removeEventListener("storage", refreshCitizenName);
+    };
+  }, []);
 
   // Fetch complaints belonging to the logged-in citizen.
   const loadReports = useCallback(async (signal) => {
@@ -256,6 +298,81 @@ function MyReports() {
     };
   }, [selectedComplaint]);
 
+  useEffect(() => {
+    if (!selectedComplaint?.resolution_image_id) {
+      return undefined;
+    }
+
+    const complaintId =
+      selectedComplaint.complaint_id ?? selectedComplaint.id;
+    const resolutionImagePath =
+      selectedComplaint.resolution_image_url ||
+      `/api/complaints/${encodeURIComponent(
+        String(complaintId)
+      )}/resolution-image`;
+    const token =
+      localStorage.getItem("access_token") ||
+      localStorage.getItem("token");
+    const controller = new AbortController();
+    let objectUrl;
+
+    async function loadResolutionImage() {
+      try {
+        if (!token) {
+          throw new Error(t("reports.sessionExpired"));
+        }
+
+        const response = await fetch(
+          `${API_URL}${resolutionImagePath}`,
+          {
+            headers: {
+              Authorization: `Bearer ${token}`,
+            },
+            signal: controller.signal,
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error(
+            `Unable to load resolution photo (${response.status}).`
+          );
+        }
+
+        const imageBlob = await response.blob();
+
+        if (!controller.signal.aborted) {
+          objectUrl = URL.createObjectURL(imageBlob);
+
+          setLoadedResolutionImage({
+            complaintId,
+            url: objectUrl,
+            error: "",
+          });
+        }
+      } catch (imageError) {
+        if (!controller.signal.aborted) {
+          setLoadedResolutionImage({
+            complaintId,
+            url: null,
+            error:
+              imageError.message ||
+              "Unable to load resolution photo.",
+          });
+        }
+      }
+    }
+
+    loadResolutionImage();
+
+    return () => {
+      controller.abort();
+
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [selectedComplaint, t]);
+
   // Get complaint status.
   function getStatus(complaint) {
     return String(complaint?.status || "Pending")
@@ -351,12 +468,30 @@ function MyReports() {
   }, [complaints, search, status]);
 
   // Open or close complaint details.
+  function closeComplaintDetails() {
+    setSelectedComplaint(null);
+    setLoadedResolutionImage({
+      complaintId: null,
+      url: null,
+      error: "",
+    });
+  }
+
   function toggleComplaintDetails(complaint) {
-    setSelectedComplaint((selected) =>
-      getId(selected || {}) === getId(complaint)
-        ? null
-        : complaint
-    );
+    if (
+      selectedComplaint &&
+      getId(selectedComplaint) === getId(complaint)
+    ) {
+      closeComplaintDetails();
+      return;
+    }
+
+    setLoadedResolutionImage({
+      complaintId: getId(complaint),
+      url: null,
+      error: "",
+    });
+    setSelectedComplaint(complaint);
   }
 
   // Retry loading reports.
@@ -379,10 +514,12 @@ function MyReports() {
         </div>
 
         <div className="citizen-profile">
-          <div className="citizen-avatar">C</div>
+          <div className="citizen-avatar">
+            {citizenName.charAt(0).toUpperCase() || "C"}
+          </div>
 
           <div>
-            <strong>{t("common.citizenPortal")}</strong>
+            <strong>{citizenName || t("common.citizen")}</strong>
             <span>{t("common.myAccount")}</span>
           </div>
         </div>
@@ -592,193 +729,308 @@ function MyReports() {
                 </thead>
 
                 <tbody>
-                  {filteredComplaints.map((complaint, index) => (
+                  {filteredComplaints.map((complaint, index) => {
+                    const isSelected =
+                      selectedComplaint &&
+                      getId(selectedComplaint) === getId(complaint);
 
-                    <tr key={getId(complaint) || index}>
+                    return (
+                      <Fragment key={getId(complaint) || index}>
+                        <tr>
+                          <td>
+                            <strong className="citizen-complaint-id">
+                              {getDisplayComplaintCode(complaint, t)}
+                            </strong>
+                          </td>
 
-                      <td>
-                        <strong className="citizen-complaint-id">
-                          {getDisplayComplaintCode(complaint, t)}
-                        </strong>
-                      </td>
+                          <td>
+                            <strong>{getIssue(complaint)}</strong>
 
-                      <td>
-                        <strong>{getIssue(complaint)}</strong>
+                            <span className="citizen-table-subtitle">
+                              {getLocation(complaint) ||
+                                complaint.description ||
+                                t("reports.noAdditionalDetails")}
+                            </span>
+                          </td>
 
-                        <span className="citizen-table-subtitle">
-                          {getLocation(complaint) ||
-                            complaint.description ||
-                            t("reports.noAdditionalDetails")}
-                        </span>
-                      </td>
+                          <td>{formatDate(getDate(complaint))}</td>
 
-                      <td>
-                        {formatDate(getDate(complaint))}
-                      </td>
+                          <td>
+                            <span
+                              className={`citizen-status-badge status-${getStatus(
+                                complaint
+                              ).replace(/\s+/g, "-")}`}
+                            >
+                              {complaint.status || t("reports.pending")}
+                            </span>
+                          </td>
 
-                      <td>
-                        <span
-                          className={`citizen-status-badge status-${getStatus(
-                            complaint
-                          ).replace(/\s+/g, "-")}`}
-                        >
-                          {complaint.status || t("reports.pending")}
-                        </span>
-                      </td>
+                          <td>
+                            <button
+                              className="citizen-view-btn"
+                              onClick={() =>
+                                toggleComplaintDetails(complaint)
+                              }
+                              aria-expanded={Boolean(isSelected)}
+                            >
+                              {isSelected
+                                ? t("reports.hideDetails")
+                                : t("reports.viewDetails")}
+                            </button>
+                          </td>
+                        </tr>
 
-                      <td>
-                        <button
-                          className="citizen-view-btn"
-                          onClick={() =>
-                            toggleComplaintDetails(complaint)
-                          }
-                          aria-expanded={
-                            getId(selectedComplaint || {}) ===
-                            getId(complaint)
-                          }
-                        >
-                          {getId(selectedComplaint || {}) ===
-                          getId(complaint)
-                            ? t("reports.hideDetails")
-                            : t("reports.viewDetails")}
-                        </button>
-                      </td>
+                        {isSelected && (
+                          <tr className="citizen-complaint-details-row">
+                            <td colSpan={5}>
+                              <section
+                                className="citizen-complaint-details"
+                                aria-live="polite"
+                                aria-labelledby="complaint-details-heading"
+                              >
+                                <div className="citizen-complaint-details-heading">
+                                  <div>
+                                    <span className="citizen-eyebrow">
+                                      {t("reports.details")}
+                                    </span>
 
-                    </tr>
+                                    <h3 id="complaint-details-heading">
+                                      {getDisplayComplaintCode(
+                                        selectedComplaint,
+                                        t
+                                      )}
+                                    </h3>
+                                  </div>
 
-                  ))}
+                                  <div className="citizen-details-actions">
+                                    <span
+                                      className={`citizen-status-badge status-${getStatus(
+                                        selectedComplaint
+                                      ).replace(/\s+/g, "-")}`}
+                                    >
+                                      {selectedComplaint.status ||
+                                        t("reports.pending")}
+                                    </span>
+                                    <button
+                                      className="citizen-view-btn"
+                                      onClick={closeComplaintDetails}
+                                    >
+                                      {t("reports.closeDetails")}
+                                    </button>
+                                  </div>
+                                </div>
+
+                                <div className="citizen-complaint-details-grid">
+                                  <div>
+                                    <span>{t("reports.issueCategory")}</span>
+                                    <p>{getIssue(selectedComplaint)}</p>
+                                  </div>
+                                  <div>
+                                    <span>{t("reports.priority")}</span>
+                                    <p>
+                                      <strong
+                                        className={`citizen-priority-badge priority-${String(
+                                          selectedComplaint.priority || "medium"
+                                        ).toLowerCase()}`}
+                                      >
+                                        {selectedComplaint.priority ||
+                                          t("common.notSpecified")}
+                                      </strong>
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span>{t("reports.severity")}</span>
+                                    <p>
+                                      {selectedComplaint.severity ||
+                                        t("common.notSpecified")}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span>{t("reports.roadType")}</span>
+                                    <p>
+                                      {selectedComplaint.road_type ||
+                                        t("reports.roadUnavailable")}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span>{t("reports.description")}</span>
+
+                                    <p>
+                                      {selectedComplaint.description ||
+                                        t("reports.noDescription")}
+                                    </p>
+                                  </div>
+
+                                  <div>
+                                    <span>{t("reports.location")}</span>
+                                    <p>{getLocation(selectedComplaint)}</p>
+                                  </div>
+
+                                  <div>
+                                    <span>{t("reports.dateSubmitted")}</span>
+                                    <p>
+                                      {formatDate(getDate(selectedComplaint))}
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span>{t("reports.assignment")}</span>
+                                    <p>
+                                      {getAssignmentStatus(
+                                        selectedComplaint,
+                                        t
+                                      )}
+                                    </p>
+                                  </div>
+                                  {selectedComplaint.assignment_reason && (
+                                    <div>
+                                      <span>
+                                        {t("reports.assignmentUpdate")}
+                                      </span>
+                                      <p>
+                                        {selectedComplaint.assignment_reason}
+                                      </p>
+                                    </div>
+                                  )}
+                                  {selectedComplaint.assigned_officer_name && (
+                                    <div>
+                                      <span>
+                                        {t("reports.assignedOfficer")}
+                                      </span>
+                                      <p>
+                                        {selectedComplaint.assigned_officer_name}
+                                      </p>
+                                    </div>
+                                  )}
+                                </div>
+
+                                <div className="citizen-complaint-details-photo">
+                                  <h4>{t("reports.complaintPhoto")}</h4>
+
+                                  {selectedComplaint.image_id &&
+                                  loadedImage.complaintId ===
+                                    getId(selectedComplaint) &&
+                                  loadedImage.url ? (
+                                    <img
+                                      src={loadedImage.url}
+                                      alt={t("reports.photoFor", {
+                                        complaint: getDisplayComplaintCode(
+                                          selectedComplaint,
+                                          t
+                                        ),
+                                      })}
+                                    />
+                                  ) : selectedComplaint.image_url ? (
+                                    <img
+                                      src={selectedComplaint.image_url}
+                                      alt={t("reports.photoFor", {
+                                        complaint: getDisplayComplaintCode(
+                                          selectedComplaint,
+                                          t
+                                        ),
+                                      })}
+                                    />
+                                  ) : loadedImage.complaintId ===
+                                      getId(selectedComplaint) &&
+                                    loadedImage.error ? (
+                                    <p className="citizen-error" role="alert">
+                                      {translateKnownMessage(
+                                        loadedImage.error,
+                                        t
+                                      )}
+                                    </p>
+                                  ) : selectedComplaint.image_id ? (
+                                    <p>{t("reports.loadingPhoto")}</p>
+                                  ) : (
+                                    <p>{t("reports.photoUnavailable")}</p>
+                                  )}
+                                </div>
+
+                                {(selectedComplaint.resolution_image_id ||
+                                  getStatus(selectedComplaint) ===
+                                    "resolved") && (
+                                  <div className="citizen-complaint-details-photo">
+                                    <h4>
+                                      {t("reports.resolutionProofPhoto")}
+                                    </h4>
+
+                                    {selectedComplaint.resolution_image_id ? (
+                                      <>
+                                        {selectedComplaint.resolution_date &&
+                                          formatDate(
+                                            selectedComplaint.resolution_date
+                                          ) !== "—" && (
+                                            <p>
+                                              {t(
+                                                "reports.resolutionPhotoUploadedOn",
+                                                {
+                                                  date: formatDate(
+                                                    selectedComplaint.resolution_date
+                                                  ),
+                                                }
+                                              )}
+                                            </p>
+                                          )}
+                                        {selectedComplaint.assigned_officer_name && (
+                                          <p>
+                                            {t(
+                                              "reports.resolutionPhotoUploadedBy",
+                                              {
+                                                name: selectedComplaint.assigned_officer_name,
+                                              }
+                                            )}
+                                          </p>
+                                        )}
+                                        {loadedResolutionImage.complaintId ===
+                                          getId(selectedComplaint) &&
+                                        loadedResolutionImage.url ? (
+                                          <img
+                                            src={loadedResolutionImage.url}
+                                            alt={t(
+                                              "reports.resolutionProofPhoto"
+                                            )}
+                                          />
+                                        ) : loadedResolutionImage.complaintId ===
+                                            getId(selectedComplaint) &&
+                                          loadedResolutionImage.error ? (
+                                          <p
+                                            className="citizen-error"
+                                            role="alert"
+                                          >
+                                            {translateKnownMessage(
+                                              loadedResolutionImage.error,
+                                              t
+                                            )}
+                                          </p>
+                                        ) : (
+                                          <p>
+                                            {t(
+                                              "reports.loadingResolutionPhoto"
+                                            )}
+                                          </p>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <p>
+                                        {t(
+                                          "reports.resolutionPhotoNotUploaded"
+                                        )}
+                                      </p>
+                                    )}
+                                  </div>
+                                )}
+                              </section>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
 
               </table>
 
             </div>
 
-          )}
-
-          {/* Selected Complaint Details */}
-          {selectedComplaint && (
-            <section
-              className="citizen-complaint-details"
-              aria-live="polite"
-              aria-labelledby="complaint-details-heading"
-            >
-              <div className="citizen-complaint-details-heading">
-                <div>
-                  <span className="citizen-eyebrow">
-                    {t("reports.details")}
-                  </span>
-
-                  <h3 id="complaint-details-heading">
-                    {getDisplayComplaintCode(selectedComplaint, t)}
-                  </h3>
-                </div>
-
-                <span
-                  className={`citizen-status-badge status-${getStatus(
-                    selectedComplaint
-                  ).replace(/\s+/g, "-")}`}
-                >
-                  {selectedComplaint.status || t("reports.pending")}
-                </span>
-              </div>
-
-              <div className="citizen-complaint-details-grid">
-                <div>
-                  <span>{t("reports.issueCategory")}</span>
-                  <p>{getIssue(selectedComplaint)}</p>
-                </div>
-                <div>
-                  <span>{t("reports.priority")}</span>
-                  <p>
-                    <strong
-                      className={`citizen-priority-badge priority-${String(
-                        selectedComplaint.priority || "medium"
-                      ).toLowerCase()}`}
-                    >
-                      {selectedComplaint.priority || t("common.notSpecified")}
-                    </strong>
-                  </p>
-                </div>
-                <div>
-                  <span>{t("reports.severity")}</span>
-                  <p>{selectedComplaint.severity || t("common.notSpecified")}</p>
-                </div>
-                <div>
-                  <span>{t("reports.roadType")}</span>
-                  <p>
-                    {selectedComplaint.road_type ||
-                      t("reports.roadUnavailable")}
-                  </p>
-                </div>
-                <div>
-                  <span>{t("reports.description")}</span>
-
-                  <p>
-                    {selectedComplaint.description ||
-                      t("reports.noDescription")}
-                  </p>
-                </div>
-
-                <div>
-                  <span>{t("reports.location")}</span>
-                  <p>{getLocation(selectedComplaint)}</p>
-                </div>
-
-                <div>
-                  <span>{t("reports.dateSubmitted")}</span>
-                  <p>{formatDate(getDate(selectedComplaint))}</p>
-                </div>
-                <div>
-                  <span>{t("reports.assignment")}</span>
-                  <p>{getAssignmentStatus(selectedComplaint, t)}</p>
-                </div>
-                {selectedComplaint.assignment_reason && (
-                  <div>
-                    <span>{t("reports.assignmentUpdate")}</span>
-                    <p>{selectedComplaint.assignment_reason}</p>
-                  </div>
-                )}
-                {selectedComplaint.assigned_officer_name && (
-                  <div>
-                    <span>{t("reports.assignedOfficer")}</span>
-                    <p>{selectedComplaint.assigned_officer_name}</p>
-                  </div>
-                )}
-              </div>
-
-              <div className="citizen-complaint-details-photo">
-                <h4>{t("reports.complaintPhoto")}</h4>
-
-                {selectedComplaint.image_id &&
-                loadedImage.complaintId === getId(selectedComplaint) &&
-                loadedImage.url ? (
-                  <img
-                    src={loadedImage.url}
-                    alt={t("reports.photoFor", {
-                      complaint: getDisplayComplaintCode(selectedComplaint, t),
-                    })}
-                  />
-                ) : selectedComplaint.image_url ? (
-                  <img
-                    src={selectedComplaint.image_url}
-                    alt={t("reports.photoFor", {
-                      complaint: getDisplayComplaintCode(selectedComplaint, t),
-                    })}
-                  />
-                ) : loadedImage.complaintId ===
-                    getId(selectedComplaint) &&
-                  loadedImage.error ? (
-                  <p className="citizen-error" role="alert">
-                    {translateKnownMessage(loadedImage.error, t)}
-                  </p>
-                ) : selectedComplaint.image_id ? (
-                  <p>{t("reports.loadingPhoto")}</p>
-                ) : (
-                  <p>{t("reports.photoUnavailable")}</p>
-                )}
-
-              </div>
-            </section>
           )}
 
         </section>

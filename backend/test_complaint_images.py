@@ -74,6 +74,7 @@ class ComplaintImageTests(unittest.TestCase):
         self.citizen_id = ObjectId()
         self.complaint_id = ObjectId()
         self.image_id = ObjectId()
+        self.resolution_image_id = ObjectId()
         self.collection = Mock()
         self.collection.insert_one.return_value = SimpleNamespace(
             inserted_id=self.complaint_id,
@@ -632,8 +633,132 @@ class ComplaintImageTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 404)
 
+    def test_resolution_image_retrieval_returns_stored_content_for_owner(self):
+        self.collection.find_one.return_value = {
+            "resolution_image_id": self.resolution_image_id
+        }
+        image = {
+            "content": b"resolution-image-bytes",
+            "filename": "resolution.png",
+            "content_type": "image/png",
+        }
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "retrieve_complaint_image",
+                return_value=image,
+            ) as retrieve_image,
+        ):
+            response = complaint_routes.get_citizen_resolution_image(
+                str(self.complaint_id),
+                current_user={"_id": self.citizen_id},
+            )
+
+        self.assertEqual(response.body, b"resolution-image-bytes")
+        self.assertEqual(response.media_type, "image/png")
+        self.assertEqual(response.headers["cache-control"], "private, no-store")
+        self.collection.find_one.assert_called_once_with(
+            {
+                "_id": self.complaint_id,
+                "citizen_id": self.citizen_id,
+            },
+            {"resolution_image_id": 1},
+        )
+        retrieve_image.assert_called_once_with(self.resolution_image_id)
+
+    def test_resolution_image_retrieval_hides_another_citizens_complaint(self):
+        self.collection.find_one.return_value = None
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "retrieve_complaint_image",
+            ) as retrieve_image,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                complaint_routes.get_citizen_resolution_image(
+                    str(self.complaint_id),
+                    current_user={"_id": self.citizen_id},
+                )
+
+        self.assertEqual(raised.exception.status_code, 404)
+        retrieve_image.assert_not_called()
+
+    def test_officer_resolution_upload_is_stored_on_the_complaint(self):
+        officer_id = ObjectId()
+        self.collection.find_one.side_effect = [
+            {
+                "_id": self.complaint_id,
+                "citizen_id": self.citizen_id,
+                "complaint_code": "CI000045",
+            },
+            {
+                "_id": self.complaint_id,
+                "citizen_id": self.citizen_id,
+                "complaint_code": "CI000045",
+                "resolution_image_id": self.resolution_image_id,
+            },
+        ]
+        self.collection.update_one.return_value = SimpleNamespace(
+            matched_count=1,
+        )
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.resolution_image_id,
+            ) as upload_image,
+            patch.object(
+                complaint_routes,
+                "create_complaint_resolved_notification",
+            ),
+            patch.object(
+                complaint_routes,
+                "serialize_complaint",
+                return_value={"status": "Resolved"},
+            ),
+        ):
+            result = asyncio.run(
+                complaint_routes.update_assigned_complaint_status(
+                    complaint_id=str(self.complaint_id),
+                    status_value="Resolved",
+                    remarks="The reported issue has been fixed.",
+                    resolution_photo=FakeUpload(),
+                    officer={
+                        "_id": officer_id,
+                        "officer_id": "OFF1001",
+                    },
+                )
+            )
+
+        upload_image.assert_called_once_with(
+            b"image-bytes",
+            filename="complaint.png",
+            content_type="image/png",
+        )
+        stored_fields = self.collection.update_one.call_args.args[1]["$set"]
+        self.assertEqual(stored_fields["status"], "Resolved")
+        self.assertEqual(
+            stored_fields["resolution_image_id"],
+            self.resolution_image_id,
+        )
+        self.assertIsInstance(stored_fields["resolution_date"], datetime)
+        self.assertNotIn("image_id", stored_fields)
+        self.assertEqual(result["status"], "Resolved")
+
     def test_my_complaints_endpoint_returns_citizens_complaints_as_json(self):
         created_at = datetime(2026, 12, 7, tzinfo=timezone.utc)
+        resolution_date = datetime(2026, 12, 8, tzinfo=timezone.utc)
+        department_id = ObjectId()
+        region_id = ObjectId()
+        officer_id = ObjectId()
+        history_actor_id = ObjectId()
+        analysis_id = ObjectId()
         self.collection.find.return_value = [
             {
                 "_id": self.complaint_id,
@@ -647,6 +772,10 @@ class ComplaintImageTests(unittest.TestCase):
                     "category": "Street lighting",
                     "detected_issue": "Broken streetlight",
                     "confidence": 0.91,
+                    "diagnostics": {
+                        "analysis_id": analysis_id,
+                        "events": [{"actor_id": history_actor_id}],
+                    },
                 },
                 "location": {
                     "address": "Main Street",
@@ -655,9 +784,21 @@ class ComplaintImageTests(unittest.TestCase):
                 },
                 "status": "Pending",
                 "created_at": created_at,
+                "status_history": [
+                    {
+                        "status": "Pending",
+                        "actor_id": history_actor_id,
+                    }
+                ],
+                "department_id": department_id,
+                "region_id": region_id,
+                "assigned_officer_id": officer_id,
+                "assigned_officer_name": "Officer Example",
                 "image_id": self.image_id,
                 "complaint_code": "CI000001",
                 "image_url": None,
+                "resolution_image_id": self.resolution_image_id,
+                "resolution_date": resolution_date,
             }
         ]
         app.dependency_overrides[get_current_user] = lambda: {
@@ -691,6 +832,12 @@ class ComplaintImageTests(unittest.TestCase):
                         "category": "Street lighting",
                         "detected_issue": "Broken streetlight",
                         "confidence": 0.91,
+                        "diagnostics": {
+                            "analysis_id": str(analysis_id),
+                            "events": [
+                                {"actor_id": str(history_actor_id)}
+                            ],
+                        },
                     },
                     "address": "Main Street",
                     "latitude": 12.5,
@@ -708,21 +855,31 @@ class ComplaintImageTests(unittest.TestCase):
                     "road_distance_m": None,
                     "road_classification_status": "not_classified",
                     "status_remarks": None,
-                    "status_history": [],
+                    "status_history": [
+                        {
+                            "status": "Pending",
+                            "actor_id": str(history_actor_id),
+                        }
+                    ],
                     "assignment_status": "pending_assignment",
                     "assignment_reason": None,
-                    "department_id": None,
+                    "department_id": str(department_id),
                     "department_name": None,
-                    "region_id": None,
+                    "region_id": str(region_id),
                     "region_name": None,
                     "city_name": None,
                     "district_name": None,
-                    "assigned_officer_id": None,
-                    "assigned_officer_name": None,
+                    "assigned_officer_id": str(officer_id),
+                    "assigned_officer_name": "Officer Example",
                     "created_at": created_at.isoformat(),
                     "complaint_code": "CI000001",
                     "image_url": None,
                     "image_id": str(self.image_id),
+                    "resolution_image_id": str(self.resolution_image_id),
+                    "resolution_image_url": (
+                        f"/api/complaints/{self.complaint_id}/resolution-image"
+                    ),
+                    "resolution_date": resolution_date.isoformat(),
                 }
             ],
         )
@@ -753,6 +910,8 @@ class ComplaintImageTests(unittest.TestCase):
                 "created_at": 1,
                 "image_id": 1,
                 "image_url": 1,
+                "resolution_image_id": 1,
+                "resolution_date": 1,
                 "complaint_code": 1,
                 "severity": 1,
                 "severity_source": 1,
