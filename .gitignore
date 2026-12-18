@@ -33,3 +33,10 @@ venv/
 # Local environment files
 .env.*
 !.env.example
+
+# Local Google OAuth credentials and generated tokens
+backend/**/*credentials*.json
+backend/**/*client_secret*.json
+backend/**/*token*.json
+backend/**/*token*.pickle
+backend/**/*token*.dat

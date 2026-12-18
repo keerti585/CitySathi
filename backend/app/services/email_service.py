@@ -1,27 +1,97 @@
-
+import base64
 import os
-import smtplib
 from datetime import datetime
-from email.message import EmailMessage
+from email.mime.text import MIMEText
+from pathlib import Path
 
 from dotenv import load_dotenv
+from google.auth.exceptions import GoogleAuthError
+from google.auth.transport.requests import Request
+from google.oauth2.credentials import Credentials
+from googleapiclient.discovery import build
+from googleapiclient.errors import HttpError
+import httplib2
 
-load_dotenv()
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+
+GMAIL_SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
+GMAIL_TOKEN_URI = "https://oauth2.googleapis.com/token"
+
+
+def _send_email(receiver_email: str, subject: str, body: str) -> None:
+    required_settings = {
+        "GMAIL_CLIENT_ID": os.getenv("GMAIL_CLIENT_ID"),
+        "GMAIL_CLIENT_SECRET": os.getenv("GMAIL_CLIENT_SECRET"),
+        "GMAIL_REFRESH_TOKEN": os.getenv("GMAIL_REFRESH_TOKEN"),
+    }
+    missing_settings = [
+        name for name, value in required_settings.items() if not value
+    ]
+    if missing_settings:
+        raise ValueError(
+            "Missing required Gmail configuration: "
+            + ", ".join(missing_settings)
+            + "."
+        )
+
+    credentials = Credentials(
+        token=None,
+        refresh_token=required_settings["GMAIL_REFRESH_TOKEN"],
+        token_uri=GMAIL_TOKEN_URI,
+        client_id=required_settings["GMAIL_CLIENT_ID"],
+        client_secret=required_settings["GMAIL_CLIENT_SECRET"],
+        scopes=[GMAIL_SEND_SCOPE],
+    )
+
+    try:
+        if not credentials.valid:
+            credentials.refresh(Request())
+    except GoogleAuthError as exc:
+        raise RuntimeError(
+            f"Gmail authentication failed ({type(exc).__name__})."
+        ) from None
+    except (httplib2.HttpLib2Error, OSError) as exc:
+        raise RuntimeError(
+            f"Gmail API transport failed ({type(exc).__name__})."
+        ) from None
+
+    message = MIMEText(body, _charset="utf-8")
+    message["to"] = receiver_email
+    message["subject"] = subject
+    raw_message = base64.urlsafe_b64encode(message.as_bytes()).decode("ascii")
+
+    try:
+        gmail_service = build(
+            "gmail",
+            "v1",
+            credentials=credentials,
+            cache_discovery=False,
+        )
+        (
+            gmail_service.users()
+            .messages()
+            .send(userId="me", body={"raw": raw_message})
+            .execute()
+        )
+    except HttpError as exc:
+        status = getattr(exc.resp, "status", "unknown")
+        raise RuntimeError(
+            f"Gmail API email request failed with HTTP status {status}."
+        ) from None
+    except GoogleAuthError as exc:
+        raise RuntimeError(
+            f"Gmail authentication failed ({type(exc).__name__})."
+        ) from None
+    except (httplib2.HttpLib2Error, OSError) as exc:
+        raise RuntimeError(
+            f"Gmail API transport failed ({type(exc).__name__})."
+        ) from None
 
 
 def send_otp_email(receiver_email: str, otp: str):
-    sender_email = os.getenv("SMTP_EMAIL")
-    app_password = os.getenv("SMTP_APP_PASSWORD")
-
-    if not sender_email or not app_password:
-        raise ValueError("Email settings are missing from .env")
-
-    message = EmailMessage()
-    message["Subject"] = "CitySathi Email Verification"
-    message["From"] = sender_email
-    message["To"] = receiver_email
-
-    message.set_content(
+    _send_email(
+        receiver_email,
+        "CitySathi Email Verification",
         f"""Hello,
 
 Your CitySathi email verification code is: {otp}
@@ -32,28 +102,14 @@ If you did not request this code, you can ignore this email.
 
 Regards,
 CitySathi Team
-"""
+""",
     )
-
-    with smtplib.SMTP("smtp.gmail.com", 587) as server:
-        server.starttls()
-        server.login(sender_email, app_password)
-        server.send_message(message)
 
 
 def send_password_reset_email(receiver_email: str, otp: str):
-    sender_email = os.getenv("SMTP_EMAIL")
-    app_password = os.getenv("SMTP_APP_PASSWORD")
-
-    if not sender_email or not app_password:
-        raise ValueError("Email settings are missing from .env")
-
-    message = EmailMessage()
-    message["Subject"] = "CitySathi Password Reset"
-    message["From"] = sender_email
-    message["To"] = receiver_email
-
-    message.set_content(
+    _send_email(
+        receiver_email,
+        "CitySathi Password Reset",
         f"""Hello,
 
 We received a request to reset your CitySathi account password.
@@ -67,13 +123,8 @@ Your existing password will remain unchanged.
 
 Regards,
 CitySathi Team
-"""
+""",
     )
-
-    with smtplib.SMTP("smtp.gmail.com", 587) as server:
-        server.starttls()
-        server.login(sender_email, app_password)
-        server.send_message(message)
 
 
 def send_complaint_resolved_email(
@@ -81,17 +132,9 @@ def send_complaint_resolved_email(
     complaint_id: str,
     resolved_at: datetime,
 ):
-    sender_email = os.getenv("SMTP_EMAIL")
-    app_password = os.getenv("SMTP_APP_PASSWORD")
-
-    if not sender_email or not app_password:
-        raise ValueError("Email settings are missing from .env")
-
-    message = EmailMessage()
-    message["Subject"] = "Your CitySathi Complaint Has Been Resolved"
-    message["From"] = sender_email
-    message["To"] = receiver_email
-    message.set_content(
+    _send_email(
+        receiver_email,
+        "Your CitySathi Complaint Has Been Resolved",
         f"""Dear Citizen,
 
 Your complaint (Complaint ID: {complaint_id}) has been resolved successfully.
@@ -102,10 +145,5 @@ Thank you for using CitySathi.
 
 Regards,
 CitySathi Team
-"""
+""",
     )
-
-    with smtplib.SMTP("smtp.gmail.com", 587) as server:
-        server.starttls()
-        server.login(sender_email, app_password)
-        server.send_message(message)
