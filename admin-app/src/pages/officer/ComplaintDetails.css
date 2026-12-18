@@ -102,6 +102,243 @@
   box-shadow: 0 5px 18px rgba(18, 60, 45, 0.05);
 }
 
+.civic-issue-details-card .section-heading {
+  gap: 16px;
+}
+
+.civic-issue-code {
+  flex: 0 0 auto;
+  padding: 8px 11px;
+  border-radius: 9px;
+  background: #eaf6f0;
+  color: #08785a;
+  font-size: 13px;
+}
+
+.civic-issue-reports {
+  display: grid;
+  gap: 14px;
+}
+
+.civic-issue-photo-section {
+  margin-bottom: 22px;
+}
+
+.civic-issue-photo-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.civic-issue-photo-heading h3 {
+  margin: 0;
+  color: #173f30;
+  font-size: 15px;
+}
+
+.civic-issue-photo-heading p,
+.civic-issue-photo-empty {
+  margin: 5px 0 0;
+  color: #81918a;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.civic-issue-photo-gallery {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  align-items: stretch;
+  gap: 12px;
+}
+
+.civic-issue-photo-gallery figure {
+  min-width: 0;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #e1ece6;
+  border-radius: 12px;
+  background: #f9fcfa;
+}
+
+.civic-issue-photo-gallery .civic-issue-photo-featured {
+  grid-column: 1 / -1;
+  padding: 14px;
+  background: linear-gradient(135deg, #f1f8f4, #fbfdfc);
+}
+
+.civic-issue-photo-gallery img {
+  display: block;
+  width: 100%;
+  max-height: 380px;
+  border-radius: 8px;
+  background: #edf4f0;
+  object-fit: contain;
+}
+
+.civic-issue-photo-gallery .civic-issue-photo-item img {
+  max-height: 220px;
+}
+
+.civic-issue-photo-gallery figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+  padding-top: 9px;
+  color: #52635b;
+  font-size: 12px;
+}
+
+.civic-issue-photo-gallery figcaption strong {
+  color: #08785a;
+}
+
+.civic-issue-photo-gallery figcaption span {
+  color: #81918a;
+}
+
+.civic-issue-report {
+  min-width: 0;
+  padding: 16px;
+  border: 1px solid #e4eee9;
+  border-radius: 12px;
+  background: #fbfdfc;
+}
+
+.civic-issue-report-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.civic-issue-report-heading > div {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.civic-issue-report-heading strong {
+  color: #08785a;
+  overflow-wrap: anywhere;
+}
+
+.civic-issue-report-heading span:not(.status) {
+  color: #81918a;
+  font-size: 12px;
+}
+
+.civic-issue-report-location,
+.civic-issue-report-description {
+  margin: 12px 0 0;
+  color: #52635b;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.civic-issue-report-image {
+  display: block;
+  max-width: 100%;
+  max-height: 280px;
+  margin-top: 12px;
+  border-radius: 9px;
+  object-fit: contain;
+}
+
+.civic-issue-report-image-state {
+  margin: 12px 0 0;
+  color: #81918a;
+  font-size: 12px;
+}
+
+.civic-issue-original-photo-btn {
+  margin-top: 12px;
+  padding: 8px 12px;
+  border: 1px solid #b9ddd0;
+  border-radius: 8px;
+  background: #eef9f4;
+  color: #087358;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.civic-issue-original-photo-btn:hover:not(:disabled) {
+  background: #dff3e9;
+}
+
+.civic-issue-original-photo-btn:disabled {
+  color: #84928c;
+  border-color: #e0e8e4;
+  background: #f5f8f6;
+  cursor: not-allowed;
+}
+
+.civic-issue-photo-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 35, 27, 0.72);
+}
+
+.civic-issue-photo-modal {
+  width: min(900px, 100%);
+  max-height: min(90vh, 900px);
+  overflow: auto;
+  padding: 18px;
+  border: 1px solid #dfece5;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.25);
+}
+
+.civic-issue-photo-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 14px;
+}
+
+.civic-issue-photo-modal-header h2 {
+  margin: 0;
+  color: #173f30;
+  font-size: 18px;
+}
+
+.civic-issue-photo-modal-header p {
+  margin: 5px 0 0;
+  color: #81918a;
+  font-size: 12px;
+}
+
+.civic-issue-photo-modal-header button {
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: 9px;
+  background: #edf6f1;
+  color: #08785a;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.civic-issue-photo-modal > img {
+  display: block;
+  width: 100%;
+  max-height: calc(90vh - 110px);
+  border-radius: 10px;
+  background: #f4f8f6;
+  object-fit: contain;
+}
+
 .details-card h2 {
   margin: 0;
   color: #173f30;
@@ -208,19 +445,6 @@
   border-radius: 15px;
   border: 1px solid #dceee6;
   background: #f5fbf8;
-}
-
-.ai-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  background: #dff7eb;
-  color: #087a50;
-  border-radius: 20px;
-  padding: 6px 11px;
-  font-size: 11px;
-  font-weight: 750;
-  margin-bottom: 16px;
 }
 
 .worker-task {
@@ -858,6 +1082,13 @@
   color: #718079;
   font-size: 13px;
   line-height: 1.6;
+}
+
+.details-card .resolution-validation {
+  margin: 0;
+  color: #b42318;
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 /* FILE UPLOAD */

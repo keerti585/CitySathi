@@ -332,7 +332,7 @@
 .complaints-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 950px;
+  min-width: 1120px;
 }
 
 .complaints-table th {
@@ -363,6 +363,14 @@
 
 .location-cell {
   max-width: 230px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.report-count-cell {
+  color: #28734b !important;
+  font-weight: 700;
+  text-align: center;
 }
 
 /* STATUS */

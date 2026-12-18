@@ -12,6 +12,7 @@ import {
 import L from "leaflet";
 import "leaflet/dist/leaflet.css";
 import { getComplaintImage } from "../../services/complaintService";
+import { hashImageContent } from "../../utils/imageHash";
 
 /* ==========================================
    LOCATION COORDINATES
@@ -54,12 +55,271 @@ const normalizeStatus = (value) => {
   return "New";
 };
 
+function CivicIssueReportCard({ report, photo, onViewOriginalPhoto }) {
+  const timestamp = report.date ? new Date(report.date) : null;
+  const reportedAt =
+    timestamp && Number.isFinite(timestamp.getTime())
+      ? timestamp.toLocaleString("en-IN")
+      : "Reported date unavailable";
+
+  return (
+    <article className="civic-issue-report">
+      <div className="civic-issue-report-heading">
+        <div>
+          <strong>{report.id}</strong>
+          <span>{reportedAt}</span>
+        </div>
+        <span
+          className={`status ${normalizeStatus(report.status)
+            .toLowerCase()
+            .replace(/\s+/g, "-")}`}
+        >
+          {report.status || "Pending"}
+        </span>
+      </div>
+      <p className="civic-issue-report-location">
+        <strong>Location:</strong> {report.location || "Location not provided"}
+      </p>
+      <p className="civic-issue-report-description">
+        {report.description || "No description provided."}
+      </p>
+      <button
+        type="button"
+        className="civic-issue-original-photo-btn"
+        disabled={!photo?.url}
+        onClick={() => onViewOriginalPhoto(report)}
+      >
+        {photo?.url
+          ? "View Original Photo"
+          : photo?.error
+            ? "Original Photo Unavailable"
+            : report.imageUrl
+              ? "Loading Original Photo..."
+              : "No Original Photo"}
+      </button>
+      {photo?.error && (
+        <p className="civic-issue-report-image-state" role="alert">
+          {photo.error}
+        </p>
+      )}
+    </article>
+  );
+}
+
+function CivicIssueDetails({ civicIssue }) {
+  const [photoState, setPhotoState] = useState({
+    reportKey: "",
+    photos: [],
+  });
+  const [selectedReport, setSelectedReport] = useState(null);
+  const reports = useMemo(
+    () => civicIssue?.reports || [],
+    [civicIssue?.reports]
+  );
+  const reportKey = reports
+    .map((report) => report.mongoId || report.id)
+    .join("|");
+  const photos =
+    photoState.reportKey === reportKey ? photoState.photos : [];
+
+  useEffect(() => {
+    let active = true;
+    const objectUrls = new Set();
+
+    const loadPhotos = async () => {
+      const loadedPhotos = await Promise.all(
+        reports.map(async (report) => {
+          if (!report.imageUrl || !report.mongoId) {
+            return { reportId: report.mongoId || report.id, url: null };
+          }
+
+          let url = null;
+          try {
+            const blob = await getComplaintImage(
+              "officer",
+              report.mongoId,
+              report.imageUrl
+            );
+            url = URL.createObjectURL(blob);
+            if (!active) {
+              URL.revokeObjectURL(url);
+              return { reportId: report.mongoId || report.id, url: null };
+            }
+            objectUrls.add(url);
+            const imageHash = await hashImageContent(blob);
+            return {
+              reportId: report.mongoId || report.id,
+              imageHash,
+              url,
+            };
+          } catch (error) {
+            return {
+              reportId: report.mongoId || report.id,
+              url: active ? url : null,
+              error:
+                error instanceof Error
+                  ? error.message
+                  : "Unable to load this report's photo.",
+            };
+          }
+        })
+      );
+
+      if (active) {
+        setPhotoState({ reportKey, photos: loadedPhotos });
+      }
+    };
+
+    loadPhotos();
+    return () => {
+      active = false;
+      objectUrls.forEach((url) => URL.revokeObjectURL(url));
+    };
+  }, [reports, reportKey]);
+
+  useEffect(() => {
+    if (!selectedReport) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setSelectedReport(null);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+    return () => window.removeEventListener("keydown", closeOnEscape);
+  }, [selectedReport]);
+
+  const photosByReportId = new Map(
+    photos.map((photo) => [photo.reportId, photo])
+  );
+  const uniquePhotos = Array.from(
+    new Map(
+      photos
+        .filter((photo) => photo.imageHash && photo.url)
+        .map((photo) => [photo.imageHash, photo])
+    ).values()
+  );
+
+  const openOriginalPhoto = (report) => {
+    if (photosByReportId.get(report.mongoId || report.id)?.url) {
+      setSelectedReport(report);
+    }
+  };
+
+  return (
+    <>
+      <div className="civic-issue-photo-section">
+        <div className="civic-issue-photo-heading">
+          <div>
+            <h3>Unique Report Photos</h3>
+            <p>
+              {uniquePhotos.length} unique photograph
+              {uniquePhotos.length === 1 ? "" : "s"} across the original reports.
+            </p>
+          </div>
+        </div>
+        {uniquePhotos.length > 0 ? (
+          <div className="civic-issue-photo-gallery">
+            {uniquePhotos.map((photo, index) => {
+              const sourceReport = reports.find(
+                (report) =>
+                  (report.mongoId || report.id) === photo.reportId
+              );
+              return (
+                <figure
+                  className={
+                    index === 0
+                      ? "civic-issue-photo-featured"
+                      : "civic-issue-photo-item"
+                  }
+                  key={photo.imageHash}
+                >
+                  <img
+                    src={photo.url}
+                    alt={
+                      index === 0
+                        ? "Representative civic issue photograph"
+                        : `Unique photograph from ${sourceReport?.id || "report"}`
+                    }
+                  />
+                  <figcaption>
+                    <strong>
+                      {index === 0
+                        ? "Representative photograph"
+                        : "Additional unique photograph"}
+                    </strong>
+                    {sourceReport && <span>From {sourceReport.id}</span>}
+                  </figcaption>
+                </figure>
+              );
+            })}
+          </div>
+        ) : (
+          <p className="civic-issue-photo-empty">
+            {photos.some((photo) => photo.error)
+              ? "Report photographs could not all be checked for duplicates. See each report's photo access below."
+              : "No report photographs are available."}
+          </p>
+        )}
+      </div>
+
+      <div className="civic-issue-reports">
+        {reports.map((report) => (
+          <CivicIssueReportCard
+            key={report.mongoId || report.id}
+            report={report}
+            photo={photosByReportId.get(report.mongoId || report.id)}
+            onViewOriginalPhoto={openOriginalPhoto}
+          />
+        ))}
+      </div>
+
+      {selectedReport && (
+        <div
+          className="civic-issue-photo-modal-backdrop"
+          onClick={() => setSelectedReport(null)}
+        >
+          <section
+            className="civic-issue-photo-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="civic-issue-photo-modal-title"
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="civic-issue-photo-modal-header">
+              <div>
+                <h2 id="civic-issue-photo-modal-title">
+                  Original Photo
+                </h2>
+                <p>{selectedReport.id}</p>
+              </div>
+              <button
+                type="button"
+                aria-label="Close original photo"
+                onClick={() => setSelectedReport(null)}
+              >
+                ×
+              </button>
+            </div>
+            <img
+              src={
+                photosByReportId.get(
+                  selectedReport.mongoId || selectedReport.id
+                )?.url
+              }
+              alt={`Original photo for ${selectedReport.id}`}
+            />
+          </section>
+        </div>
+      )}
+    </>
+  );
+}
+
 /* ==========================================
    COMPONENT
 ========================================== */
 
 function ComplaintDetails({
   complaint,
+  civicIssue,
   onBack,
   onStatusUpdate,
 }) {
@@ -70,6 +330,7 @@ function ComplaintDetails({
     complaint?.resolutionRemarks || complaint?.remarks || ""
   );
   const [resolutionPhoto, setResolutionPhoto] = useState(null);
+  const [resolutionPhotoError, setResolutionPhotoError] = useState("");
   const [resolutionPreview, setResolutionPreview] = useState(
     complaint?.resolutionPhotoPreview ||
       complaint?.resolutionPhotoUrl ||
@@ -86,7 +347,7 @@ function ComplaintDetails({
   useEffect(() => {
     let isCurrent = true;
     let objectUrl = "";
-    if (!complaint?.imageUrl || !complaint?.mongoId) {
+    if (civicIssue || !complaint?.imageUrl || !complaint?.mongoId) {
       return () => {
         isCurrent = false;
       };
@@ -112,7 +373,7 @@ function ComplaintDetails({
       isCurrent = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [complaint?.mongoId, complaint?.imageUrl]);
+  }, [civicIssue, complaint?.mongoId, complaint?.imageUrl]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -196,21 +457,6 @@ function ComplaintDetails({
     priority:
       complaint?.priority ||
       "Not set",
-    severity:
-      complaint?.severity ||
-      "Not classified",
-    roadType:
-      complaint?.roadType ||
-      complaint?.road_type ||
-      "",
-    roadImportance:
-      complaint?.roadImportance ||
-      complaint?.road_importance ||
-      "",
-    roadClassificationStatus:
-      complaint?.roadClassificationStatus ||
-      complaint?.road_classification_status ||
-      "not_classified",
 
     date:
       complaint?.date ||
@@ -221,11 +467,6 @@ function ComplaintDetails({
       complaint?.assignedOfficer ||
       complaint?.officerName ||
       "Current Officer",
-
-    aiConfidence:
-      complaint?.aiConfidence ??
-      complaint?.confidence ??
-      null,
   };
 
   /* ==========================================
@@ -314,13 +555,16 @@ function ComplaintDetails({
 
     if (!file) return;
 
-    if (!file.type.startsWith("image/")) {
-      setError("Please upload a valid image file.");
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setResolutionPhotoError(
+        "Upload a JPEG, PNG, or WebP photograph."
+      );
       event.target.value = "";
       return;
     }
 
     setResolutionPhoto(file);
+    setResolutionPhotoError("");
 
     setResolutionPreview(
       URL.createObjectURL(file)
@@ -339,23 +583,12 @@ function ComplaintDetails({
     }
 
     setError("");
+    setResolutionPhotoError("");
 
-    if (
-      nextStatus === "Resolved" &&
-      !remarks.trim()
-    ) {
-      setError(
-        "Please enter resolution remarks before resolving the complaint."
+    if (nextStatus === "Resolved" && !resolutionPhoto) {
+      setResolutionPhotoError(
+        "Upload a resolution photograph before resolving the complaint."
       );
-      return;
-    }
-
-    if (
-      nextStatus === "Resolved" &&
-      !window.confirm(
-        "Are you sure you want to mark this complaint as resolved?"
-      )
-    ) {
       return;
     }
 
@@ -385,14 +618,6 @@ function ComplaintDetails({
       if (nextStatus !== "Resolved") {
         setRemarks("");
       }
-
-      alert(
-        "Complaint " +
-          complaintData.id +
-          " updated to " +
-          nextStatus +
-          "."
-      );
     } catch (err) {
       console.error("Status update failed:", err);
 
@@ -554,75 +779,24 @@ function ComplaintDetails({
             </div>
           </div>
 
-          {/* AI ANALYSIS */}
-
-          <div className="details-card">
-
-            <div className="section-heading">
-              <div>
-                <h2>AI Complaint Analysis</h2>
-
-                <p>
-                  Information detected and classified
-                  by CitySathi AI.
-                </p>
-              </div>
-
-              <span className="ai-badge">
-                🤖 AI Analysed
-              </span>
-            </div>
-
-            <div className="details-info-grid">
-
-              <div className="info-item">
-                <span>AI Detected Category</span>
-                <strong>{complaintData.type}</strong>
-              </div>
-
-              <div className="info-item">
-                <span>Recommended Department</span>
-                <strong>{complaintData.department}</strong>
-              </div>
-
-              <div className="info-item">
-                <span>Detected Severity</span>
-                <strong>{complaintData.severity}</strong>
-              </div>
-
-              <div className="info-item">
-                <span>Calculated Priority</span>
-                <strong>{complaintData.priority}</strong>
-              </div>
-
-              <div className="info-item">
-                <span>OSM Road Type</span>
-                <strong>
-                  {complaintData.roadType
-                    ? `${complaintData.roadType} (${complaintData.roadImportance})`
-                    : complaintData.roadClassificationStatus === "missing_coordinates"
-                      ? "Unavailable — no GPS coordinates"
-                      : "Unavailable — OSM road not classified"}
+          {civicIssue && (
+            <section className="details-card civic-issue-details-card">
+              <div className="section-heading">
+                <div>
+                  <h2>Grouped Civic Issue</h2>
+                  <p>
+                    {civicIssue.reportCount} original citizen report
+                    {civicIssue.reportCount === 1 ? "" : "s"} linked to this
+                    issue.
+                  </p>
+                </div>
+                <strong className="civic-issue-code">
+                  {civicIssue.id}
                 </strong>
               </div>
-
-              <div className="info-item">
-                <span>AI Confidence Score</span>
-
-                <strong>
-                  {complaintData.aiConfidence !== null
-                    ? complaintData.aiConfidence + "%"
-                    : "Not available"}
-                </strong>
-              </div>
-
-              <div className="info-item">
-                <span>Assignment Method</span>
-                <strong>AI Department Routing</strong>
-              </div>
-
-            </div>
-          </div>
+              <CivicIssueDetails civicIssue={civicIssue} />
+            </section>
+          )}
 
           {/* DESCRIPTION */}
 
@@ -645,6 +819,7 @@ function ComplaintDetails({
 
           {/* CITIZEN PHOTO */}
 
+          {!civicIssue && (
           <div className="details-card">
 
             <div className="section-heading">
@@ -709,6 +884,7 @@ function ComplaintDetails({
 
             </div>
           </div>
+          )}
 
           {/* LOCATION */}
 
@@ -976,8 +1152,12 @@ function ComplaintDetails({
                     htmlFor="resolution-remarks"
                     className="resolution-label"
                   >
-                    Progress / Resolution Remarks
+                    Progress / Resolution Remarks (Optional)
                   </label>
+
+                  <p className="resolution-help">
+                    Add details about the work completed, if available.
+                  </p>
 
                   <textarea
                     id="resolution-remarks"
@@ -998,21 +1178,39 @@ function ComplaintDetails({
                       htmlFor="resolution-photo"
                       className="resolution-label"
                     >
-                      Upload Resolution Photograph (Optional)
+                        Upload Resolution Photograph (Required)
                     </label>
 
                     <p className="resolution-help">
-                      Optionally upload a photograph showing that the reported issue has been fixed.
+                        Upload a JPEG, PNG, or WebP photograph showing the completed work.
                     </p>
 
                     <input
                       id="resolution-photo"
                       type="file"
-                      accept="image/*"
+                        accept="image/jpeg,image/png,image/webp"
                       onChange={handleResolutionPhoto}
                       disabled={saving}
+                        required
+                        aria-required="true"
+                        aria-invalid={Boolean(resolutionPhotoError)}
+                        aria-describedby={
+                          resolutionPhotoError
+                            ? "resolution-photo-error"
+                            : undefined
+                        }
                       className="resolution-file-input"
                     />
+
+                      {resolutionPhotoError && (
+                        <p
+                          id="resolution-photo-error"
+                          className="resolution-validation"
+                          role="alert"
+                        >
+                          {resolutionPhotoError}
+                        </p>
+                      )}
 
                     {resolutionPreview && (
                       <div className="resolution-preview">
@@ -1130,66 +1328,6 @@ function ComplaintDetails({
                 Officers can manage complaints assigned
                 to their authorized department and region.
               </p>
-            </div>
-
-          </div>
-
-          {/* ASSIGNMENT INFORMATION */}
-
-          <div className="details-card">
-
-            <div className="section-heading">
-              <div>
-                <h2>AI Assignment Information</h2>
-
-                <p>
-                  Complaint routing information.
-                </p>
-              </div>
-            </div>
-
-            <div className="info-item">
-              <span>Department</span>
-
-              <strong>
-                {complaintData.department}
-              </strong>
-            </div>
-
-            <div className="info-item">
-              <span>Assigned Region</span>
-
-              <strong>
-                {complaintData.region}
-              </strong>
-            </div>
-
-            <div className="info-item">
-              <span>Issue Category</span>
-
-              <strong>
-                {complaintData.type}
-              </strong>
-            </div>
-
-            <div className="info-item">
-              <span>Severity</span>
-
-              <strong>
-                {complaintData.severity}
-              </strong>
-            </div>
-
-            <div className="info-item">
-              <span>Calculated Priority</span>
-              <strong>{complaintData.priority}</strong>
-            </div>
-
-            <div className="info-item">
-              <span>OSM Road Type</span>
-              <strong>
-                {complaintData.roadType || "Unavailable"}
-              </strong>
             </div>
 
           </div>

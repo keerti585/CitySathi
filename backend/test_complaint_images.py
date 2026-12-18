@@ -167,12 +167,17 @@ class ComplaintImageTests(unittest.TestCase):
             if prediction
             else patch.object(complaint_routes, "detect_issue")
         )
+        grouping_patch = patch.object(
+            complaint_routes.civic_issue_service,
+            "ensure_civic_issue",
+            return_value=None,
+        )
         if prediction:
             buffer = BytesIO()
             Image.new("RGB", (1, 1)).save(buffer, format="PNG")
             image = FakeUpload(contents=buffer.getvalue())
             arguments["image"] = image
-        with assignment_patch, detection_patch:
+        with assignment_patch, detection_patch, grouping_patch:
             return asyncio.run(complaint_routes.create_complaint(**arguments))
 
     def test_submit_stores_gridfs_id_and_returns_it(self):

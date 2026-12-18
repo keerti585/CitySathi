@@ -60,6 +60,20 @@ class OfficerComplaintApiTests(unittest.TestCase):
         complaint_collection.find.return_value.sort.return_value = FakeCursor(
             [complaint]
         )
+        civic_issue = {
+            "_id": ObjectId(),
+            "issue_code": "ISS000123",
+            "category": "Garbage",
+            "status": "In Progress",
+            "priority": "High",
+            "location": {
+                "address": "Vidyagiri",
+                "latitude": 16.17,
+                "longitude": 75.69,
+            },
+            "assigned_officer_id_key": "OFF1001",
+            "assigned_officer_mongo_id_key": str(officer_object_id),
+        }
 
         with (
             patch(
@@ -73,6 +87,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
             patch(
                 "app.routes.officer_routes.complaints_collection",
                 complaint_collection,
+            ),
+            patch(
+                "app.routes.officer_routes.civic_issue_service.list_civic_issues_for_complaints",
+                return_value=[(civic_issue, [complaint])],
             ),
         ):
             response = self.client.get("/officers/complaints")
@@ -88,6 +106,8 @@ class OfficerComplaintApiTests(unittest.TestCase):
             listed_complaint["imageUrl"],
             f"/api/complaints/officer/{complaint_mongo_id}/image",
         )
+        self.assertEqual(response.json()["civic_issues"][0]["id"], "ISS000123")
+        self.assertEqual(response.json()["civic_issues"][0]["reportCount"], 1)
 
         query = complaint_collection.find.call_args.args[0]
         assigned_values = {
@@ -96,6 +116,75 @@ class OfficerComplaintApiTests(unittest.TestCase):
             for value in condition[next(iter(condition))]["$in"]
         }
         self.assertEqual(assigned_values, {"OFF1001", officer_object_id, str(officer_object_id)})
+
+    def test_civic_issue_details_are_limited_to_the_assigned_officer(self):
+        officer_object_id = ObjectId()
+        issue_id = ObjectId()
+        issue = {
+            "_id": issue_id,
+            "issue_code": "ISS000321",
+            "category": "Pothole",
+            "status": "Assigned",
+            "priority": "Medium",
+            "location": {"address": "Main Street"},
+            "assigned_officer_id_key": "OFF1001",
+            "assigned_officer_mongo_id_key": str(officer_object_id),
+        }
+        report = {
+            "_id": ObjectId(),
+            "complaint_code": "CI000321",
+            "category": "Pothole",
+            "description": "A damaged road surface.",
+            "location": {"address": "Main Street"},
+            "status": "Assigned",
+            "created_at": datetime(2025, 1, 1, tzinfo=timezone.utc),
+        }
+        with (
+            patch(
+                "app.routes.officer_routes.officers_collection.find_one",
+                return_value={"_id": officer_object_id},
+            ),
+            patch(
+                "app.routes.officer_routes.users_collection.find_one",
+                return_value=None,
+            ),
+            patch(
+                "app.routes.officer_routes.civic_issue_service.get_civic_issue",
+                return_value=issue,
+            ),
+            patch(
+                "app.routes.officer_routes.civic_issue_service.get_civic_issue_reports",
+                return_value=[report],
+            ),
+        ):
+            response = self.client.get("/officers/civic-issues/ISS000321")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["civic_issue"]["id"], "ISS000321")
+        self.assertEqual(response.json()["reports"][0]["id"], "CI000321")
+
+        with (
+            patch(
+                "app.routes.officer_routes.officers_collection.find_one",
+                return_value={"_id": ObjectId()},
+            ),
+            patch(
+                "app.routes.officer_routes.users_collection.find_one",
+                return_value=None,
+            ),
+            patch(
+                "app.routes.officer_routes.civic_issue_service.get_civic_issue",
+                return_value={
+                    **issue,
+                    "assigned_officer_id_key": "OFF2002",
+                    "assigned_officer_mongo_id_key": str(ObjectId()),
+                },
+            ),
+        ):
+            denied_response = self.client.get(
+                "/officers/civic-issues/ISS000321"
+            )
+        self.assertEqual(denied_response.status_code, 404)
 
     def test_starting_work_updates_assigned_complaint_to_in_progress(self):
         complaint_id = ObjectId()
@@ -149,6 +238,135 @@ class OfficerComplaintApiTests(unittest.TestCase):
             },
             ownership_conditions,
         )
+
+    def test_resolving_a_group_updates_and_notifies_each_original_report(self):
+        officer_id = ObjectId()
+        civic_issue_id = ObjectId()
+        citizen_one = ObjectId()
+        citizen_two = ObjectId()
+        unrelated_citizen = ObjectId()
+        selected_report = {
+            "_id": ObjectId(),
+            "complaint_code": "CI000410",
+            "citizen_id": citizen_one,
+            "civic_issue_id": civic_issue_id,
+            "status": "In Progress",
+            "assignment_status": ASSIGNED,
+            "assigned_officer_mongo_id": officer_id,
+        }
+        linked_reports = [
+            selected_report,
+            {
+                "_id": ObjectId(),
+                "complaint_code": "CI000411",
+                "citizen_id": citizen_one,
+                "civic_issue_id": civic_issue_id,
+                "status": "In Progress",
+                "assignment_status": ASSIGNED,
+                "assigned_officer_mongo_id": officer_id,
+            },
+            {
+                "_id": ObjectId(),
+                "complaint_code": "CI000412",
+                "citizen_id": citizen_two,
+                "civic_issue_id": civic_issue_id,
+                "status": "In Progress",
+                "assignment_status": ASSIGNED,
+                "assigned_officer_mongo_id": officer_id,
+            },
+        ]
+        civic_issue = {
+            "_id": civic_issue_id,
+            "issue_code": "ISS000410",
+            "report_count": 3,
+            "assigned_officer_id_key": "OFF1001",
+        }
+        timeline = []
+        complaints = Mock()
+        complaints.find_one.side_effect = [
+            selected_report,
+            {**selected_report, "status": "Resolved"},
+        ]
+        resolution_photo = SimpleNamespace(
+            content_type="image/png",
+            filename="resolution.png",
+            read=AsyncMock(return_value=b"resolution image"),
+        )
+        notification = Mock(
+            side_effect=lambda **_kwargs: timeline.append("notification")
+        )
+        email_notification = Mock()
+        issue_update = Mock(
+            side_effect=lambda *_args, **_kwargs: (
+                timeline.append("resolved"),
+                (civic_issue, linked_reports),
+            )[1]
+        )
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", complaints),
+            patch.object(
+                complaint_routes.civic_issue_service,
+                "get_civic_issue_for_complaint",
+                return_value=civic_issue,
+            ),
+            patch.object(
+                complaint_routes.civic_issue_service,
+                "update_civic_issue_status",
+                side_effect=issue_update,
+            ) as update_issue,
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=ObjectId(),
+            ),
+            patch.object(
+                complaint_routes,
+                "create_civic_issue_resolved_notification",
+                notification,
+            ),
+            patch.object(
+                complaint_routes,
+                "notify_citizen_complaint_resolved",
+                email_notification,
+            ),
+            patch.object(
+                complaint_routes,
+                "serialize_complaint",
+                return_value={"status": "Resolved"},
+            ),
+        ):
+            result = asyncio.run(
+                complaint_routes.update_assigned_complaint_status(
+                    complaint_id="CI000410",
+                    status_value="Resolved",
+                    remarks="Repair completed.",
+                    resolution_photo=resolution_photo,
+                    officer={"_id": officer_id, "officer_id": "OFF1001"},
+                )
+            )
+
+        self.assertEqual(result["status"], "Resolved")
+        update_issue.assert_called_once()
+        self.assertEqual(notification.call_count, 2)
+        self.assertEqual(
+            {call.kwargs["citizen_id"] for call in notification.call_args_list},
+            {citizen_one, citizen_two},
+        )
+        self.assertTrue(
+            all(
+                call.kwargs["civic_issue_id"] == civic_issue_id
+                and call.kwargs["civic_issue_code"] == "ISS000410"
+                for call in notification.call_args_list
+            )
+        )
+        self.assertNotIn(
+            unrelated_citizen,
+            {call.kwargs["citizen_id"] for call in notification.call_args_list},
+        )
+        self.assertEqual(email_notification.call_count, 3)
+        self.assertEqual(timeline[0], "resolved")
+        self.assertEqual(timeline.count("notification"), 2)
 
     def test_officer_image_endpoint_supports_legacy_officer_id_assignment(self):
         complaint_id = ObjectId()
@@ -246,8 +464,9 @@ class OfficerComplaintApiTests(unittest.TestCase):
         complaint_after_resolution = {
             **complaint_after_update,
             "status": "Resolved",
-            "resolution_remarks": "Work completed without a photo",
+            "resolution_remarks": None,
         }
+        resolution_image_id = ObjectId()
         complaints = Mock()
         complaints.find_one.side_effect = [
             {"image_id": ObjectId()},
@@ -305,6 +524,11 @@ class OfficerComplaintApiTests(unittest.TestCase):
             patch.object(complaint_routes, "complaints_collection", complaints),
             patch.object(
                 complaint_routes,
+                "upload_complaint_image",
+                return_value=resolution_image_id,
+            ) as upload_resolution_image,
+            patch.object(
+                complaint_routes,
                 "retrieve_complaint_image",
                 return_value={
                     "content": b"citizen image",
@@ -346,12 +570,21 @@ class OfficerComplaintApiTests(unittest.TestCase):
                 headers=headers,
                 data={"status": "In Progress", "remarks": "Work started"},
             )
+            missing_photo_response = client.patch(
+                f"/api/complaints/officer/{complaint_mongo_id}/status",
+                headers=headers,
+                data={"status": "Resolved"},
+            )
             resolution_response = client.patch(
                 f"/api/complaints/officer/{complaint_mongo_id}/status",
                 headers=headers,
-                data={
-                    "status": "Resolved",
-                    "remarks": "Work completed without a photo",
+                data={"status": "Resolved"},
+                files={
+                    "resolution_photo": (
+                        "resolution.png",
+                        b"resolution photo",
+                        "image/png",
+                    )
                 },
             )
 
@@ -361,14 +594,20 @@ class OfficerComplaintApiTests(unittest.TestCase):
         self.assertEqual(image_response.content, b"citizen image")
         self.assertEqual(status_response.status_code, 200)
         self.assertEqual(status_response.json()["status"], "In Progress")
+        self.assertEqual(missing_photo_response.status_code, 422)
+        self.assertIn("photograph", missing_photo_response.json()["detail"])
         self.assertEqual(resolution_response.status_code, 200)
         self.assertEqual(resolution_response.json()["status"], "Resolved")
+        upload_resolution_image.assert_called_once()
         resolution_update = complaints.update_one.call_args_list[1].args[1]["$set"]
         self.assertEqual(
             resolution_update["resolution_remarks"],
-            "Work completed without a photo",
+            None,
         )
-        self.assertNotIn("resolution_image_id", resolution_update)
+        self.assertEqual(
+            resolution_update["resolution_image_id"],
+            resolution_image_id,
+        )
 
     def test_database_errors_return_service_unavailable(self):
         with (
