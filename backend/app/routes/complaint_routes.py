@@ -10,6 +10,7 @@ from typing import Literal
 from bson import ObjectId
 from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from gridfs.errors import NoFile
 from pymongo import ReturnDocument
@@ -204,6 +205,8 @@ def get_my_complaints(
                 "created_at": 1,
                 "image_id": 1,
                 "image_url": 1,
+                "resolution_image_id": 1,
+                "resolution_date": 1,
                 "complaint_code": 1,
                 "severity": 1,
                 "severity_source": 1,
@@ -230,8 +233,8 @@ def get_my_complaints(
                 address = location
                 latitude = complaint.get("latitude")
                 longitude = complaint.get("longitude")
-
             image_id = complaint.get("image_id")
+            resolution_image_id = complaint.get("resolution_image_id")
             ai_analysis = complaint.get("ai_analysis")
             category = (
                 complaint.get("category")
@@ -286,6 +289,17 @@ def get_my_complaints(
                 "image_id": (
                     str(image_id) if isinstance(image_id, ObjectId) else image_id
                 ),
+                "resolution_image_id": (
+                    str(resolution_image_id)
+                    if isinstance(resolution_image_id, ObjectId)
+                    else resolution_image_id
+                ),
+                "resolution_image_url": (
+                    f"/api/complaints/{complaint['_id']}/resolution-image"
+                    if resolution_image_id is not None
+                    else None
+                ),
+                "resolution_date": complaint.get("resolution_date"),
             }
             if complaint.get("detected_issue") is not None:
                 complaint_data["detected_issue"] = complaint["detected_issue"]
@@ -308,7 +322,7 @@ def get_my_complaints(
             detail="Unable to retrieve complaints. Please try again.",
         ) from exc
 
-    return response
+    return jsonable_encoder(response, custom_encoder={ObjectId: str})
 
 
 def _complaint_identifier_filter(complaint_id: str) -> dict:

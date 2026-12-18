@@ -553,6 +553,45 @@
   background: #fbfcf5;
 }
 
+.citizen-complaint-details-row > td {
+  padding: 0 !important;
+  border-top: 1px solid var(--cc-border);
+  background: #fbfcf5;
+}
+
+.citizen-complaint-details-row .citizen-complaint-details {
+  margin: 0;
+  border: 0;
+  border-radius: 0 0 12px 12px;
+  animation: complaint-details-expand 180ms ease-out;
+}
+
+.citizen-details-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+@keyframes complaint-details-expand {
+  from {
+    opacity: 0;
+    transform: translateY(-6px);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .citizen-complaint-details-row .citizen-complaint-details {
+    animation: none;
+  }
+}
+
 .citizen-complaint-details-heading {
   display: flex;
   align-items: center;
