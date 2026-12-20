@@ -1630,3 +1630,101 @@
     height: 18px;
   }
 }
+
+
+/* Recent complaints - responsive layout fix */
+
+.recent-complaints-section {
+  width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.recent-heading {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+}
+
+.recent-complaints-list {
+  width: 100%;
+  min-width: 0;
+}
+
+.recent-complaint-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.recent-complaint-item > div {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+}
+
+.recent-complaint-item h3 {
+  margin: 0 0 8px;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.recent-complaint-item p {
+  margin: 5px 0;
+  overflow-wrap: anywhere;
+}
+
+.recent-complaint-item > div > p:first-of-type {
+  white-space: nowrap;
+}
+
+.report-status {
+  flex-shrink: 0;
+  white-space: nowrap;
+  align-self: center;
+}
+
+@media (max-width: 600px) {
+  .recent-complaints-section {
+    padding: 16px;
+  }
+
+  .recent-heading {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .recent-heading h2 {
+    font-size: 19px;
+  }
+
+  .recent-heading > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .recent-heading .text-button {
+    flex-shrink: 0;
+  }
+
+  .recent-complaint-item {
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 10px;
+    padding: 16px 0;
+  }
+
+  .recent-complaint-item > div {
+    flex: 1 1 100%;
+  }
+
+  .report-status {
+    margin-left: 0;
+    align-self: flex-start;
+  }
+}
