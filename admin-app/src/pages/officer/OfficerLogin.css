@@ -414,9 +414,13 @@
 
 /* ===== Mobile ===== */
 
-@media (max-width: 700px) {
+@media (max-width: 767.98px) {
     .auth-page {
         padding: 14px 20px 28px;
+    }
+
+    .auth-layout {
+        gap: 18px;
     }
 
     .brand-logo {
@@ -428,7 +432,7 @@
     }
 
     .hero-image {
-        max-height: 300px;
+        max-height: clamp(140px, 42vw, 220px);
         border-radius: 0 0 0 36px;
     }
 

@@ -1086,7 +1086,9 @@ function OfficerManagement() {
         officers.flatMap((officer) => [
           officer.status,
           officer.accountStatus,
-        ])
+        ]).filter(
+          (status) => typeof status === "string" && status.trim() !== ""
+        )
       )].sort(),
     [officers]
   );

@@ -28,3 +28,57 @@
 - Existing complaint backfill applied to all 22 MongoDB complaints using the documented fallback when OSM was unavailable: 17 had coordinates but Overpass returned rate-limit/server/timeout failures; 5 had no coordinates.
 - Backfill results: 18 Medium, 3 High, and 1 Low; all 22 records received priority metadata, the complaint count stayed at 22, and a before/after snapshot confirmed all non-priority fields were preserved.
 - Migration and priority tests pass (13 tests and 4 subtests); authenticated browser-level lifecycle verification remains pending.
+
+## Responsive UI
+
+### Completed and verified
+- Studied the Citizen application's mobile drawer, breakpoint behavior, spacing and card patterns as the responsive reference; left Citizen source unchanged.
+- Confirmed the main portal already stacks Administrator and Officer cards on mobile and has touch-sized buttons.
+- Added responsive Administrator and Officer navigation drawers with accessible menu controls, close actions, backdrops, Escape handling, active-page feedback, close-on-navigation, and mobile background scroll locking.
+- Added narrow-screen safeguards for Administrator dashboard columns, charts, tables, dropdowns, modals and form controls; retained page-specific responsive rules.
+- Replaced the Officer icon rail at tablet/mobile widths with a touch-friendly drawer and constrained Officer tables and map widths.
+- Administrator/officer and Citizen production builds passed.
+- Portal, Administrator Login, Officer Login, Officer Registration and Officer Password Setup were initially checked with a desktop browser viewport; the later real-device issue was traced to missing viewport metadata and is corrected and rechecked below.
+- ESLint passed for the changed Administrator/Officer JavaScript files.
+
+### Remaining verification / unrelated issue
+- Protected Administrator and Officer dashboards were subsequently verified through a browser harness using a temporary loopback-only API stub and test tokens; no mock service or data was added to the application or database. See the detailed route and viewport results below. Live backend authentication/API behavior remains unverified because no test account was available.
+- Full `npm run lint` remains blocked by pre-existing errors in `admin-app/src/pages/admin/OfficerManagement.jsx` (unused `saveOfficerStatus` and undefined `updateOfficerStatus`); the responsive changes did not address them.
+
+## Responsive UI Corrections
+
+### Completed and verified
+- Added the missing mobile viewport meta tag to the Authority app entry point so phone browsers use the device width and activate responsive breakpoints.
+- Stacked portal cards through 767.98px while retaining the two-column layout at 768px and above.
+- Tightened both mobile login layouts, reduced illustration height and kept the login cards in the vertical scroll flow.
+- Added a branded compact Officer mobile header; aligned the Administrator mobile header with its existing menu, notifications and profile controls.
+- Set both navigation drawers to mobile-only widths below 768px; preserved the desktop/tablet sidebar layout at 768px and above.
+- Rechecked portal and both login pages at 320, 360, 375, 390, 414, 430, 767 and 768px. Cards stack and fit below 768px, remain two-column at 768px, login forms follow the illustration, and no horizontal overflow or browser page errors were observed.
+- Removed the Authority app's 320px global minimum width, which caused 15px of horizontal overflow when a classic vertical scrollbar reduced the usable width at 320px.
+- Raised the Officer profile single-column breakpoint to 1100px; the profile grid otherwise exceeded its content area at 1024px.
+- Browser-verified all 9 Administrator routes at 320, 360, 375, 390, 414 and 430px (54 route/viewport checks): zero horizontal overflow, drawer navigation and active state, visible Logout, close-on-navigation, and mobile scroll locking.
+- Browser-verified Officer Dashboard, Map Monitoring, My Complaints, History, Profile and Complaint Details at the same six widths (36 checks): zero horizontal overflow, assigned region shown, navigation/Logout visible, active state, close-on-navigation, and scroll locking. Verified drawer backdrop, close button, Escape, notifications panel, complaint details/status form, and logout redirect/session clearing.
+- Corrected the legacy narrow-screen `.nav-item` rule that set Officer drawer labels to `font-size: 0` and centered the icons; labels now inherit readable text sizing and align beside their icons.
+- Verified all five Officer navigation labels and Logout are visible and unclipped in the open drawer at 320, 360, 375, 390 and 412px; drawer widths were 272px at 320px and 280px at larger widths. Desktop sidebar remained 245px at 768px.
+- Verified the Administrator desktop sidebar at 768, 1024 and 1366px and Officer desktop/tablet layouts at 768, 1024 and 1366px; checked the Officer profile through 1280px. No page overflow was found after the fixes.
+- Rechecked portal card stacking through 430px and side-by-side presentation at 768px. Administrator and Officer login pages were also checked at mobile widths without horizontal overflow.
+- Administrator and unchanged Citizen production builds passed. No browser page errors occurred during the protected UI checks.
+
+### Remaining verification / caveats
+- Protected UI checks used temporary fixture responses from a loopback-only test server; live authentication, API workflows and database-backed behavior were not exercised. No application source or persistent backend data was mocked or changed for those checks.
+- Map containers and controls fit the tested viewports. Earlier responsive checks aborted OpenStreetMap tile requests; the later Officer dashboard console check loaded 12 OSM tiles, but not every map route was revalidated for tile rendering.
+- Full `npm run lint` remains blocked by the pre-existing `OfficerManagement.jsx` errors listed above.
+
+## React Console Warnings and Tracking Prevention
+
+### Completed and verified
+- Filtered blank and non-string values from the Officer Management status options before rendering, preventing the missing-key warning caused by the absent `accountStatus` value while retaining all valid status options.
+- Changed analytics breakdown keys to use region/location IDs when present and a label/count plus duplicate-occurrence fallback otherwise; duplicate `Navanagar` records remain visible.
+- Browser-tested Officer Management's status and region filters and Reports & Analytics with fixture responses containing two identical `Navanagar` labels; both records rendered and no React key warnings occurred.
+- Checked Officer login and dashboard in the browser: no console errors, warnings or Tracking Prevention/storage warnings were reproduced. The observed external resources were the Google Fonts stylesheet and OpenStreetMap tiles; no third-party scripts or third-party storage dependency were found. Officer session data uses first-party local/session storage.
+- `admin-app` production build passed. ESLint passed for `ReportsAnalytics.jsx`.
+
+### Remaining verification / caveats
+- The browser checks used local fixture responses and a temporary test token; live authentication, backend persistence and database-backed workflows were not exercised.
+- No exact URL was included with the originally reported Tracking Prevention message, and it did not reproduce during these checks, so that historical warning cannot be attributed to a specific resource.
+- Targeted ESLint on `OfficerManagement.jsx` still reports the pre-existing unused `saveOfficerStatus` and undefined `updateOfficerStatus` errors; these are unrelated to the key warning and were not changed.

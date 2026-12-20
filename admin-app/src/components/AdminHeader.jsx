@@ -271,7 +271,12 @@ function AdminHeader({
           </button>
         )}
 
-        <div>
+        <div className="ad-mobile-brand">
+          <img src="/images/civicconnect-logo.png" alt="" />
+          <span>CitySathi</span>
+        </div>
+
+        <div className="ad-header-title">
           <h1 className="ad-welcome">{headerTitle}</h1>
           <p className="ad-subtitle">{subtitle}</p>
         </div>

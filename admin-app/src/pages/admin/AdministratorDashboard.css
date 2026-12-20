@@ -246,6 +246,10 @@
   min-width: 0;
 }
 
+.ad-mobile-brand {
+  display: none;
+}
+
 .ad-root .ad-welcome {
   font-size: 19px;
   font-weight: 700;
@@ -1148,22 +1152,6 @@
 }
 
 @media (max-width: 900px) {
-  .ad-sidebar {
-    box-shadow: 8px 0 28px rgba(0, 0, 0, 0.3);
-  }
-
-  .ad-root-sidebar-open .ad-main {
-    margin-left: 0;
-  }
-
-  .ad-overlay {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(10, 40, 28, 0.5);
-    z-index: 30;
-  }
-
   .ad-stats {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -1176,6 +1164,26 @@
   .ad-content {
     padding-left: 16px;
     padding-right: 16px;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .ad-root .ad-sidebar {
+    width: min(280px, 85vw);
+    max-width: 280px;
+    box-shadow: 8px 0 28px rgba(0, 0, 0, 0.3);
+  }
+
+  .ad-root-sidebar-open .ad-main {
+    margin-left: 0;
+  }
+
+  .ad-root .ad-overlay {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(10, 40, 28, 0.5);
+    z-index: 30;
   }
 }
 
@@ -1652,5 +1660,171 @@
 
   .ad-root .ad-marker:hover {
     transform: translate(-50%, -50%) !important;
+  }
+}
+
+@media (max-width: 900px) {
+  .ad-root .ad-main,
+  .ad-root .ad-content,
+  .ad-root .ad-dashboard-overview,
+  .ad-root .ad-grid-analysis {
+    min-width: 0;
+  }
+
+  .ad-root .ad-dashboard-overview {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .ad-root .ad-nav-item {
+    min-height: 44px;
+  }
+
+  .ad-root .ad-icon-btn.ad-sidebar-close,
+  .ad-root .ad-menu-btn {
+    width: 44px;
+    height: 44px;
+  }
+
+  .ad-root .ad-table-wrap,
+  .ad-root .ai-table-wrap,
+  .ad-root .rm-table-wrap,
+  .ad-root .rs-table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+  }
+}
+
+@media (max-width: 767.98px) {
+  .ad-root .ad-header {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    grid-template-areas:
+      "menu brand actions"
+      "title title title";
+    gap: 4px 8px;
+    padding: 8px 12px;
+  }
+
+  .ad-root .ad-header-left {
+    display: contents;
+  }
+
+  .ad-root .ad-menu-btn {
+    grid-area: menu;
+    width: 44px;
+    height: 44px;
+  }
+
+  .ad-root .ad-mobile-brand {
+    display: flex;
+    grid-area: brand;
+    align-items: center;
+    gap: 7px;
+    min-width: 0;
+    color: var(--ad-text);
+    font-size: 15px;
+    font-weight: 700;
+  }
+
+  .ad-root .ad-mobile-brand img {
+    flex: none;
+    width: 42px;
+    height: 36px;
+    object-fit: contain;
+  }
+
+  .ad-root .ad-header-title {
+    grid-area: title;
+    min-width: 0;
+    padding-top: 2px;
+  }
+
+  .ad-root .ad-welcome {
+    font-size: 16px;
+    overflow-wrap: anywhere;
+  }
+
+  .ad-root .ad-subtitle,
+  .ad-root .ad-profile-text {
+    display: none;
+  }
+
+  .ad-root .ad-header-right {
+    grid-area: actions;
+    gap: 6px;
+  }
+
+  .ad-root .ad-icon-btn,
+  .ad-root .ad-profile-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .ad-root .ad-profile-btn {
+    justify-content: center;
+    padding: 4px;
+  }
+
+  .ad-root .ad-icon-btn.ad-sidebar-close {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (max-width: 600px) {
+  .ad-root {
+    min-height: 100vh;
+    min-height: 100dvh;
+  }
+
+  .ad-root .ad-header {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .ad-root .ad-header-left {
+    flex: 1;
+    gap: 8px;
+  }
+
+  .ad-root .ad-header-left > div {
+    min-width: 0;
+  }
+
+  .ad-root .ad-content {
+    padding: 16px 12px 24px;
+    gap: 14px;
+  }
+
+  .ad-root .ad-card {
+    min-width: 0;
+    padding: 14px;
+  }
+
+  .ad-root .ad-dropdown {
+    right: -40px;
+    max-width: calc(100vw - 24px);
+    max-height: min(70vh, 560px);
+    overflow-y: auto;
+  }
+
+  .ad-root .ad-modal-backdrop {
+    align-items: flex-start;
+    overflow-y: auto;
+    padding: 12px;
+  }
+
+  .ad-root .ad-modal {
+    max-height: calc(100vh - 24px);
+    max-height: calc(100dvh - 24px);
+    margin: auto;
+    overflow-y: auto;
+  }
+
+  .ad-root input,
+  .ad-root select,
+  .ad-root textarea {
+    max-width: 100%;
   }
 }

@@ -100,11 +100,28 @@ function AdminSidebar({ activeKey, isOpen, onClose, onUnavailable }) {
     return () => document.removeEventListener("keydown", handleKey);
   }, [isOpen, onClose]);
 
+  useEffect(() => {
+    if (!isOpen || !window.matchMedia("(max-width: 767.98px)").matches) {
+      return undefined;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
+
   function handleNavClick(item) {
     if (item.path) {
       navigate(item.path);
     } else {
       onUnavailable(item.label);
+    }
+
+    if (window.matchMedia("(max-width: 767.98px)").matches) {
+      onClose();
     }
   }
 

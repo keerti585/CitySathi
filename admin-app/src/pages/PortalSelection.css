@@ -413,7 +413,7 @@
 
 /* ===== Mobile: stack cards ===== */
 
-@media (max-width: 720px) {
+@media (max-width: 767.98px) {
   .portal-selection-cards {
     grid-template-columns: minmax(0, 1fr);
     max-width: 480px;
@@ -430,6 +430,11 @@
   .portal-selection-bg-city {
     height: 220px;
     opacity: 0.16;
+  }
+
+  .portal-selection-card {
+    width: 100%;
+    min-width: 0;
   }
 }
 

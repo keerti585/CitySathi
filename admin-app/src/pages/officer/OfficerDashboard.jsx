@@ -7,6 +7,7 @@ import {
 } from "react";
 
 import { useNavigate } from "react-router-dom";
+import { Menu, X } from "lucide-react";
 
 import {
   MapContainer,
@@ -16,6 +17,9 @@ import {
 } from "react-leaflet";
 
 import L from "leaflet";
+import markerIconRetina from "leaflet/dist/images/marker-icon-2x.png";
+import markerIcon from "leaflet/dist/images/marker-icon.png";
+import markerShadow from "leaflet/dist/images/marker-shadow.png";
 
 import "leaflet/dist/leaflet.css";
 import "../../OfficerApp.css";
@@ -39,12 +43,9 @@ import {
 delete L.Icon.Default.prototype._getIconUrl;
 
 L.Icon.Default.mergeOptions({
-  iconRetinaUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon-2x.png",
-  iconUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-icon.png",
-  shadowUrl:
-    "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/images/marker-shadow.png",
+  iconRetinaUrl: markerIconRetina,
+  iconUrl: markerIcon,
+  shadowUrl: markerShadow,
 });
 
 // ====================================================
@@ -293,11 +294,17 @@ const DashboardMap = memo(function DashboardMap({
 
 const Sidebar = memo(function Sidebar({
   currentPage,
-  setCurrentPage,
+  onNavigate,
   onLogout,
+  isOpen,
+  onClose,
 }) {
   return (
-    <aside className="sidebar">
+    <aside
+      id="officer-navigation-sidebar"
+      className={`sidebar ${isOpen ? "officer-sidebar-open" : ""}`}
+      aria-label="Officer navigation"
+    >
       <div
         className="logo-section"
         style={{
@@ -320,55 +327,78 @@ const Sidebar = memo(function Sidebar({
         />
       </div>
 
+      <button
+        type="button"
+        className="officer-sidebar-close"
+        onClick={onClose}
+        aria-label="Close navigation menu"
+      >
+        <X size={20} />
+      </button>
+
       <nav>
         <button
+          type="button"
           className={`nav-item ${
             currentPage === "dashboard" ? "active" : ""
           }`}
-          onClick={() => setCurrentPage("dashboard")}
+          onClick={() => onNavigate("dashboard")}
+          aria-current={currentPage === "dashboard" ? "page" : undefined}
         >
           <span>⌂</span>
           Dashboard
         </button>
 
         <button
+          type="button"
           className={`nav-item ${
             currentPage === "map-monitoring" ? "active" : ""
           }`}
-          onClick={() => setCurrentPage("map-monitoring")}
+          onClick={() => onNavigate("map-monitoring")}
+          aria-current={currentPage === "map-monitoring" ? "page" : undefined}
         >
           <span>⌖</span>
           Map Monitoring
         </button>
 
         <button
+          type="button"
           className={`nav-item ${
             currentPage === "complaints" ||
             currentPage === "details"
               ? "active"
               : ""
           }`}
-          onClick={() => setCurrentPage("complaints")}
+          onClick={() => onNavigate("complaints")}
+          aria-current={
+            currentPage === "complaints" || currentPage === "details"
+              ? "page"
+              : undefined
+          }
         >
           <span>▤</span>
           My Complaints
         </button>
 
         <button
+          type="button"
           className={`nav-item ${
             currentPage === "history" ? "active" : ""
           }`}
-          onClick={() => setCurrentPage("history")}
+          onClick={() => onNavigate("history")}
+          aria-current={currentPage === "history" ? "page" : undefined}
         >
           <span>◷</span>
           History
         </button>
 
         <button
+          type="button"
           className={`nav-item ${
             currentPage === "profile" ? "active" : ""
           }`}
-          onClick={() => setCurrentPage("profile")}
+          onClick={() => onNavigate("profile")}
+          aria-current={currentPage === "profile" ? "page" : undefined}
         >
           <span>●</span>
           Profile
@@ -537,6 +567,7 @@ function OfficerDashboard() {
   // ==================================================
 
   const handleLogout = () => {
+    setSidebarOpen(false);
     clearAuthoritySession();
     setOfficerData({});
 
@@ -550,8 +581,31 @@ function OfficerDashboard() {
   // ==================================================
 
   const [currentPage, setCurrentPage] = useState("dashboard");
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [selectedComplaint, setSelectedComplaint] = useState(null);
   const [selectedCivicIssue, setSelectedCivicIssue] = useState(null);
+
+  useEffect(() => {
+    if (!sidebarOpen || !window.matchMedia("(max-width: 767.98px)").matches) {
+      return undefined;
+    }
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function handleKeyDown(event) {
+      if (event.key === "Escape") {
+        setSidebarOpen(false);
+      }
+    }
+
+    document.addEventListener("keydown", handleKeyDown);
+
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [sidebarOpen]);
 
   // ==================================================
   // SEARCH AND FILTER STATES
@@ -1003,10 +1057,42 @@ function OfficerDashboard() {
 
   const renderPage = (content) => (
     <div className="officer-app">
+      <header className="officer-mobile-header">
+        <button
+          type="button"
+          className="officer-menu-toggle"
+          onClick={() => setSidebarOpen((open) => !open)}
+          aria-label={sidebarOpen ? "Close navigation menu" : "Open navigation menu"}
+          aria-expanded={sidebarOpen}
+          aria-controls="officer-navigation-sidebar"
+        >
+          {sidebarOpen ? <X size={22} /> : <Menu size={22} />}
+        </button>
+        <img
+          className="officer-mobile-brand"
+          src="/images/civicconnect-logo.png"
+          alt="CitySathi"
+        />
+      </header>
+
+      {sidebarOpen && (
+        <button
+          type="button"
+          className="officer-sidebar-backdrop"
+          onClick={() => setSidebarOpen(false)}
+          aria-label="Close navigation menu"
+        />
+      )}
+
       <Sidebar
         currentPage={currentPage}
-        setCurrentPage={setCurrentPage}
+        onNavigate={(page) => {
+          setCurrentPage(page);
+          setSidebarOpen(false);
+        }}
         onLogout={handleLogout}
+        isOpen={sidebarOpen}
+        onClose={() => setSidebarOpen(false)}
       />
 
       <main className="main-content">

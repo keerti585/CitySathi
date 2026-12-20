@@ -145,23 +145,41 @@ function ChartEmpty({ children = "No complaint data is available for this select
 
 function Breakdown({ title, items, labelKey, color = FALLBACK_COLOR }) {
   const max = items.reduce((largest, item) => Math.max(largest, item.count), 0);
+  const keyOccurrences = new Map();
+
   return (
     <section className="ad-card" aria-label={title}>
       <div className="ad-card-head"><h2>{title}</h2></div>
       {items.length === 0 ? <ChartEmpty /> : (
         <ul className="rs-bars">
-          {items.map((item) => (
-            <li key={item[labelKey]}>
-              <span className="rs-bar-label">{item[labelKey] || "Unspecified"}</span>
-              <span className="rs-bar-track" aria-hidden="true">
-                <span
-                  className="rs-bar-fill"
-                  style={{ width: `${max ? Math.max((item.count / max) * 100, 2) : 0}%`, background: color }}
-                />
-              </span>
-              <span className="rs-bar-value">{item.count}</span>
-            </li>
-          ))}
+          {items.map((item) => {
+            const label = item[labelKey] || "Unspecified";
+            const regionId = item.region_id ?? item.regionId;
+            const locationId = item.location_id ?? item.locationId;
+            const stableId = item.id ?? (
+              regionId != null || locationId != null
+                ? `${regionId ?? ""}:${locationId ?? ""}`
+                : null
+            );
+            const keyBase = stableId == null
+              ? `${label}:${item.count ?? item.total ?? ""}`
+              : `${label}:${stableId}`;
+            const occurrence = keyOccurrences.get(keyBase) || 0;
+            keyOccurrences.set(keyBase, occurrence + 1);
+
+            return (
+              <li key={`${keyBase}:${occurrence}`}>
+                <span className="rs-bar-label">{label}</span>
+                <span className="rs-bar-track" aria-hidden="true">
+                  <span
+                    className="rs-bar-fill"
+                    style={{ width: `${max ? Math.max((item.count / max) * 100, 2) : 0}%`, background: color }}
+                  />
+                </span>
+                <span className="rs-bar-value">{item.count}</span>
+              </li>
+            );
+          })}
         </ul>
       )}
     </section>

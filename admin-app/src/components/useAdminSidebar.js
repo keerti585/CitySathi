@@ -4,6 +4,10 @@ const SIDEBAR_PREFERENCE_KEY = "civicconnect.admin.sidebar-open.v1";
 
 export function useAdminSidebar() {
   const [isOpen, setIsOpen] = useState(() => {
+    if (!window.matchMedia("(min-width: 768px)").matches) {
+      return false;
+    }
+
     try {
       const savedPreference = window.localStorage.getItem(SIDEBAR_PREFERENCE_KEY);
       if (savedPreference === "open") return true;
@@ -12,7 +16,7 @@ export function useAdminSidebar() {
       console.warn("Unable to read the administrator sidebar preference.", error);
     }
 
-    return window.matchMedia("(min-width: 901px)").matches;
+    return true;
   });
 
   function updateIsOpen(nextIsOpen) {
