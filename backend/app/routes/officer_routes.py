@@ -126,6 +126,11 @@ def _serialize_civic_issue_report(report):
             if report.get("image_id") is not None or report.get("photo") is not None
             else None
         ),
+        "aiImageUrl": (
+            f"/api/complaints/officer/{report['_id']}/ai-image"
+            if report.get("ai_annotated_image_id") is not None
+            else None
+        ),
         "resolutionPhotoUrl": (
             f"/api/complaints/officer/{report['_id']}/resolution-image"
             if report.get("resolution_image_id") is not None
@@ -378,6 +383,8 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "task": 1,
             "created_at": 1,
             "image_id": 1,
+            "original_image_id": 1,
+            "ai_annotated_image_id": 1,
             "photo": 1,
             "photo_content_type": 1,
             "resolution_image_id": 1,
@@ -566,6 +573,11 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                     f"/api/complaints/officer/{complaint['_id']}/image"
                     if complaint.get("image_id") is not None
                     or complaint.get("photo") is not None
+                    else None
+                ),
+                "aiImageUrl": (
+                    f"/api/complaints/officer/{complaint['_id']}/ai-image"
+                    if complaint.get("ai_annotated_image_id") is not None
                     else None
                 ),
                 "resolutionPhotoUrl": (

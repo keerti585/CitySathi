@@ -40,9 +40,11 @@ class OfficerComplaintApiTests(unittest.TestCase):
         officer_object_id = ObjectId()
         complaint_mongo_id = ObjectId()
         image_id = ObjectId()
+        ai_annotated_image_id = ObjectId()
         complaint = {
             "_id": complaint_mongo_id,
             "image_id": image_id,
+            "ai_annotated_image_id": ai_annotated_image_id,
             "complaint_code": "CI000123",
             "description": "Uncollected waste",
             "category": "Garbage",
@@ -106,6 +108,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
             listed_complaint["imageUrl"],
             f"/api/complaints/officer/{complaint_mongo_id}/image",
         )
+        self.assertEqual(
+            listed_complaint["aiImageUrl"],
+            f"/api/complaints/officer/{complaint_mongo_id}/ai-image",
+        )
         self.assertEqual(response.json()["civic_issues"][0]["id"], "ISS000123")
         self.assertEqual(response.json()["civic_issues"][0]["reportCount"], 1)
 
@@ -116,6 +122,69 @@ class OfficerComplaintApiTests(unittest.TestCase):
             for value in condition[next(iter(condition))]["$in"]
         }
         self.assertEqual(assigned_values, {"OFF1001", officer_object_id, str(officer_object_id)})
+
+    def test_assigned_ai_image_route_returns_only_the_assigned_complaint_image(self):
+        complaint_id = ObjectId()
+        image_id = ObjectId()
+        complaints = Mock()
+        complaints.find_one.return_value = {
+            "ai_annotated_image_id": image_id,
+        }
+        officer = {"_id": ObjectId(), "officer_id": "OFF1001"}
+        stored_image = {
+            "content": b"annotated image bytes",
+            "content_type": "image/png",
+        }
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", complaints),
+            patch.object(
+                complaint_routes,
+                "retrieve_complaint_image",
+                return_value=stored_image,
+            ) as retrieve,
+        ):
+            response = complaint_routes.get_assigned_ai_annotated_complaint_image(
+                str(complaint_id),
+                officer,
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.body, b"annotated image bytes")
+        self.assertEqual(response.media_type, "image/png")
+        query = complaints.find_one.call_args.args[0]
+        self.assertEqual(query["assignment_status"], ASSIGNED)
+        retrieve.assert_called_once_with(image_id)
+
+    def test_officer_original_image_route_prefers_the_unmodified_upload(self):
+        complaint_id = ObjectId()
+        original_image_id = ObjectId()
+        complaints = Mock()
+        complaints.find_one.return_value = {
+            "original_image_id": original_image_id,
+            "image_id": ObjectId(),
+        }
+        officer = {"_id": ObjectId(), "officer_id": "OFF1001"}
+        original = {
+            "content": b"original upload",
+            "content_type": "image/png",
+        }
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", complaints),
+            patch.object(
+                complaint_routes,
+                "retrieve_complaint_image",
+                return_value=original,
+            ) as retrieve,
+        ):
+            response = complaint_routes.get_assigned_complaint_image(
+                str(complaint_id),
+                officer,
+            )
+
+        self.assertEqual(response.body, b"original upload")
+        retrieve.assert_called_once_with(original_image_id)
 
     def test_civic_issue_details_are_limited_to_the_assigned_officer(self):
         officer_object_id = ObjectId()
@@ -133,6 +202,8 @@ class OfficerComplaintApiTests(unittest.TestCase):
         report = {
             "_id": ObjectId(),
             "complaint_code": "CI000321",
+            "image_id": ObjectId(),
+            "ai_annotated_image_id": ObjectId(),
             "category": "Pothole",
             "description": "A damaged road surface.",
             "location": {"address": "Main Street"},
@@ -162,6 +233,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["civic_issue"]["id"], "ISS000321")
         self.assertEqual(response.json()["reports"][0]["id"], "CI000321")
+        self.assertEqual(
+            response.json()["reports"][0]["aiImageUrl"],
+            f"/api/complaints/officer/{report['_id']}/ai-image",
+        )
 
         with (
             patch(

@@ -1,6 +1,13 @@
 import logging
 from typing import Literal
 
+import io
+from PIL import Image, UnidentifiedImageError
+from app.ai.issue_detector import (
+    AnnotatedImageGenerationError,
+    detect_issue,
+)
+
 import jwt
 from bson import ObjectId
 from fastapi import APIRouter, Depends, HTTPException, Query, status
@@ -16,6 +23,10 @@ from app.services.complaint_service import (
     ComplaintNotFoundError,
     DuplicateComplaintError,
 )
+from app.services.gridfs_service import (
+    delete_complaint_image,
+    upload_complaint_image,
+)
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/complaints", tags=["Citizen Complaints"])
@@ -26,13 +37,13 @@ class CitizenComplaintCreateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     category: Literal[
-        "Pothole",
-        "Garbage",
-        "Street Light",
-        "Drainage",
-        "Water Leakage",
-        "Pollution",
-    ]
+    "Pothole",
+    "Garbage",
+    "Street Light",
+    "Drainage",
+    "Water Leakage",
+    "Pollution",
+] | None = None
     location: str = Field(min_length=1, max_length=300)
     description: str = Field(default="", max_length=5000)
     latitude: float | None = Field(default=None, ge=-90, le=90)
@@ -106,29 +117,108 @@ def submit_complaint(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Latitude and longitude must be provided together.",
             )
-        return complaint_service.create_complaint(
-            citizen_id=citizen["id"],
-            citizen_name=citizen["name"],
-            citizen_email=citizen["email"],
-            category=body.category.strip(),
-            location=body.location.strip(),
-            description=body.description.strip(),
-            latitude=body.latitude,
-            longitude=body.longitude,
-            gps_accuracy=body.gps_accuracy,
-            location_source=body.location_source.strip(),
-            image_data=body.image_data,
+
+        # Image is required for AI verification
+        if not body.image_data:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Please upload an image of the civic issue.",
+            )
+
+        # Decode and validate uploaded image
+        decoded_image = complaint_service.decode_image_data(
+            body.image_data
         )
+
+        content_type, image_binary = decoded_image
+
+        try:
+            image = Image.open(
+                io.BytesIO(bytes(image_binary))
+            ).convert("RGB")
+
+        except (UnidentifiedImageError, OSError):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid image file.",
+            )
+
+        # Run binary classifier and YOLO detector
+        ai_result = detect_issue(image, include_annotated_image=True)
+
+        # Reject non-civic or unsupported images
+        if not ai_result.get("success"):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail=ai_result.get(
+                    "message",
+                    "Unable to identify a supported civic issue."
+                ),
+            )
+
+        # Use AI-detected category, not citizen-selected category
+        detected_category = ai_result.get("category_label")
+
+        if not detected_category:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="AI could not identify the complaint category.",
+            )
+
+        annotated_image = ai_result.pop("annotated_image", None)
+        annotated_image_id = None
+        if annotated_image:
+            annotated_image_id = upload_complaint_image(
+                annotated_image,
+                filename="ai-detected.png",
+                content_type="image/png",
+            )
+
+        # Save complaint using AI-detected category
+        try:
+            return complaint_service.create_complaint(
+                citizen_id=citizen["id"],
+                citizen_name=citizen["name"],
+                citizen_email=citizen["email"],
+                category=detected_category,
+                location=body.location.strip(),
+                description=body.description.strip(),
+                latitude=body.latitude,
+                longitude=body.longitude,
+                gps_accuracy=body.gps_accuracy,
+                location_source=body.location_source.strip(),
+                image_data=body.image_data,
+                ai_annotated_image_id=annotated_image_id,
+            )
+        except Exception:
+            if annotated_image_id is not None:
+                try:
+                    delete_complaint_image(annotated_image_id)
+                except PyMongoError:
+                    logger.exception(
+                        "Failed to clean up an unused AI-annotated complaint image."
+                    )
+            raise
+
+    except AnnotatedImageGenerationError as exc:
+        logger.exception("AI-annotated complaint image generation failed.")
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Unable to prepare the AI-annotated complaint image.",
+        ) from exc
+
     except DuplicateComplaintError as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to create the complaint. Please try again.",
         ) from exc
+
     except ValueError as exc:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(exc),
         ) from exc
+
     except PyMongoError as exc:
         logger.exception("Citizen complaint submission failed.")
         raise HTTPException(

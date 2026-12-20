@@ -414,6 +414,7 @@ def create_complaint(
     gps_accuracy,
     location_source,
     image_data,
+    ai_annotated_image_id=None,
 ):
     ensure_complaint_indexes()
     now = datetime.now(timezone.utc)
@@ -472,6 +473,8 @@ def create_complaint(
     photo = decode_image_data(image_data)
     if photo:
         document["photo_content_type"], document["photo"] = photo
+    if ai_annotated_image_id is not None:
+        document["ai_annotated_image_id"] = ai_annotated_image_id
     try:
         result = complaints_collection.insert_one(document)
     except DuplicateKeyError as exc:

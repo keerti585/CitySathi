@@ -86,16 +86,16 @@ function CivicIssueReportCard({ report, photo, onViewOriginalPhoto }) {
       <button
         type="button"
         className="civic-issue-original-photo-btn"
-        disabled={!photo?.url}
+        disabled={!photo?.url && !photo?.aiUrl}
         onClick={() => onViewOriginalPhoto(report)}
       >
-        {photo?.url
-          ? "View Original Photo"
+        {photo?.url || photo?.aiUrl
+          ? "View Complaint Images"
           : photo?.error
-            ? "Original Photo Unavailable"
-            : report.imageUrl
-              ? "Loading Original Photo..."
-              : "No Original Photo"}
+            ? "Complaint Images Unavailable"
+            : report.imageUrl || report.aiImageUrl
+              ? "Loading Complaint Images..."
+              : "No Complaint Images"}
       </button>
       {photo?.error && (
         <p className="civic-issue-report-image-state" role="alert">
@@ -129,39 +129,53 @@ function CivicIssueDetails({ civicIssue }) {
     const loadPhotos = async () => {
       const loadedPhotos = await Promise.all(
         reports.map(async (report) => {
-          if (!report.imageUrl || !report.mongoId) {
-            return { reportId: report.mongoId || report.id, url: null };
-          }
-
-          let url = null;
-          try {
-            const blob = await getComplaintImage(
-              "officer",
-              report.mongoId,
-              report.imageUrl
-            );
-            url = URL.createObjectURL(blob);
-            if (!active) {
-              URL.revokeObjectURL(url);
-              return { reportId: report.mongoId || report.id, url: null };
-            }
-            objectUrls.add(url);
-            const imageHash = await hashImageContent(blob);
-            return {
-              reportId: report.mongoId || report.id,
-              imageHash,
-              url,
-            };
-          } catch (error) {
-            return {
-              reportId: report.mongoId || report.id,
-              url: active ? url : null,
-              error:
+          const photo = {
+            reportId: report.mongoId || report.id,
+            url: null,
+            aiUrl: null,
+          };
+          if (report.mongoId && report.imageUrl) {
+            try {
+              const blob = await getComplaintImage(
+                "officer",
+                report.mongoId,
+                report.imageUrl
+              );
+              photo.url = URL.createObjectURL(blob);
+              if (!active) {
+                URL.revokeObjectURL(photo.url);
+                return photo;
+              }
+              objectUrls.add(photo.url);
+              photo.imageHash = await hashImageContent(blob);
+            } catch (error) {
+              photo.error =
                 error instanceof Error
                   ? error.message
-                  : "Unable to load this report's photo.",
-            };
+                  : "Unable to load this report's photo.";
+            }
           }
+          if (report.mongoId && report.aiImageUrl) {
+            try {
+              const blob = await getComplaintImage(
+                "officer",
+                report.mongoId,
+                report.aiImageUrl
+              );
+              photo.aiUrl = URL.createObjectURL(blob);
+              if (!active) {
+                URL.revokeObjectURL(photo.aiUrl);
+                return photo;
+              }
+              objectUrls.add(photo.aiUrl);
+            } catch (error) {
+              photo.aiError =
+                error instanceof Error
+                  ? error.message
+                  : "Unable to load the AI-detected image.";
+            }
+          }
+          return photo;
         })
       );
 
@@ -190,15 +204,19 @@ function CivicIssueDetails({ civicIssue }) {
     photos.map((photo) => [photo.reportId, photo])
   );
   const uniquePhotos = Array.from(
-    new Map(
-      photos
-        .filter((photo) => photo.imageHash && photo.url)
-        .map((photo) => [photo.imageHash, photo])
-    ).values()
+    photos.reduce((unique, photo) => {
+      if (!photo.imageHash || !photo.url) return unique;
+      const current = unique.get(photo.imageHash);
+      if (!current || (!current.aiUrl && photo.aiUrl)) {
+        unique.set(photo.imageHash, photo);
+      }
+      return unique;
+    }, new Map()).values()
   );
 
   const openOriginalPhoto = (report) => {
-    if (photosByReportId.get(report.mongoId || report.id)?.url) {
+    const photo = photosByReportId.get(report.mongoId || report.id);
+    if (photo?.url || photo?.aiUrl) {
       setSelectedReport(report);
     }
   };
@@ -231,6 +249,7 @@ function CivicIssueDetails({ civicIssue }) {
                   }
                   key={photo.imageHash}
                 >
+                  <strong>Original Image</strong>
                   <img
                     src={photo.url}
                     alt={
@@ -239,11 +258,20 @@ function CivicIssueDetails({ civicIssue }) {
                         : `Unique photograph from ${sourceReport?.id || "report"}`
                     }
                   />
+                  {photo.aiUrl && (
+                    <>
+                      <strong>AI-Detected Image</strong>
+                      <img
+                        src={photo.aiUrl}
+                        alt={`AI-detected image from ${sourceReport?.id || "report"}`}
+                      />
+                    </>
+                  )}
                   <figcaption>
                     <strong>
                       {index === 0
-                        ? "Representative photograph"
-                        : "Additional unique photograph"}
+                        ? "Representative complaint images"
+                        : "Additional complaint images"}
                     </strong>
                     {sourceReport && <span>From {sourceReport.id}</span>}
                   </figcaption>
@@ -286,26 +314,48 @@ function CivicIssueDetails({ civicIssue }) {
             <div className="civic-issue-photo-modal-header">
               <div>
                 <h2 id="civic-issue-photo-modal-title">
-                  Original Photo
+                  Complaint Images
                 </h2>
                 <p>{selectedReport.id}</p>
               </div>
               <button
                 type="button"
-                aria-label="Close original photo"
+                aria-label="Close complaint images"
                 onClick={() => setSelectedReport(null)}
               >
                 ×
               </button>
             </div>
-            <img
-              src={
-                photosByReportId.get(
-                  selectedReport.mongoId || selectedReport.id
-                )?.url
-              }
-              alt={`Original photo for ${selectedReport.id}`}
-            />
+            {photosByReportId.get(
+              selectedReport.mongoId || selectedReport.id
+            )?.url && (
+              <>
+                <p>Original Image</p>
+                <img
+                  src={
+                    photosByReportId.get(
+                      selectedReport.mongoId || selectedReport.id
+                    )?.url
+                  }
+                  alt={`Original image for ${selectedReport.id}`}
+                />
+              </>
+            )}
+            {photosByReportId.get(
+              selectedReport.mongoId || selectedReport.id
+            )?.aiUrl && (
+              <>
+                <p>AI-Detected Image</p>
+                <img
+                  src={
+                    photosByReportId.get(
+                      selectedReport.mongoId || selectedReport.id
+                    )?.aiUrl
+                  }
+                  alt={`AI-detected image for ${selectedReport.id}`}
+                />
+              </>
+            )}
           </section>
         </div>
       )}
@@ -342,6 +392,8 @@ function ComplaintDetails({
   const [error, setError] = useState("");
   const [complaintImage, setComplaintImage] = useState("");
   const [complaintImageError, setComplaintImageError] = useState("");
+  const [aiComplaintImage, setAiComplaintImage] = useState("");
+  const [aiComplaintImageError, setAiComplaintImageError] = useState("");
   const [storedResolutionPhoto, setStoredResolutionPhoto] = useState("");
 
   useEffect(() => {
@@ -374,6 +426,37 @@ function ComplaintDetails({
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
   }, [civicIssue, complaint?.mongoId, complaint?.imageUrl]);
+
+  useEffect(() => {
+    let isCurrent = true;
+    let objectUrl = "";
+    if (civicIssue || !complaint?.aiImageUrl || !complaint?.mongoId) {
+      return () => {
+        isCurrent = false;
+      };
+    }
+
+    getComplaintImage("officer", complaint.mongoId, complaint.aiImageUrl)
+      .then((blob) => {
+        if (!isCurrent) return;
+        objectUrl = URL.createObjectURL(blob);
+        setAiComplaintImage(objectUrl);
+      })
+      .catch((imageError) => {
+        if (isCurrent) {
+          setAiComplaintImageError(
+            imageError instanceof Error
+              ? imageError.message
+              : "Unable to load the AI-detected image."
+          );
+        }
+      });
+
+    return () => {
+      isCurrent = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [civicIssue, complaint?.mongoId, complaint?.aiImageUrl]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -824,21 +907,30 @@ function ComplaintDetails({
 
             <div className="section-heading">
               <div>
-                <h2>Complaint Photo</h2>
+                <h2>Complaint Images</h2>
 
                 <p>
-                  Original photograph submitted by
-                  the citizen.
+                  Images submitted by the citizen and annotated by AI.
                 </p>
               </div>
             </div>
 
-            <div className="complaint-photo">
-
+            <div
+              className="complaint-photo"
+              style={{
+                display: "grid",
+                gridTemplateColumns: aiComplaintImage || complaint?.aiImageUrl
+                  ? "repeat(auto-fit, minmax(240px, 1fr))"
+                  : "1fr",
+                gap: "16px",
+              }}
+            >
+              <div>
+                <h3>Original Image</h3>
               {complaintImage ? (
                 <img
                   src={complaintImage}
-                  alt="Citizen complaint"
+                  alt="Original image uploaded by citizen"
                   style={{
                     width: "100%",
                     maxHeight: "420px",
@@ -881,7 +973,37 @@ function ComplaintDetails({
                   )}
                 </div>
               )}
-
+              </div>
+              {complaint?.aiImageUrl && (
+                <div>
+                  <h3>AI-Detected Image</h3>
+                  {aiComplaintImage ? (
+                    <img
+                      src={aiComplaintImage}
+                      alt="AI-detected image with issue labels and confidence scores"
+                      style={{
+                        width: "100%",
+                        maxHeight: "420px",
+                        objectFit: "contain",
+                        borderRadius: "12px",
+                      }}
+                    />
+                  ) : (
+                    <div className="photo-placeholder">
+                      <div className="photo-icon">📷</div>
+                      <h3>
+                        {aiComplaintImageError
+                          ? "Unable to load AI-Detected Image"
+                          : "Loading AI-Detected Image"}
+                      </h3>
+                      <p role={aiComplaintImageError ? "alert" : undefined}>
+                        {aiComplaintImageError ||
+                          "Loading the annotated complaint image."}
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           </div>
           )}

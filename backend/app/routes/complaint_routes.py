@@ -47,7 +47,10 @@ from app.services.image_processing import (
     prepare_compressed_complaint_image,
 )
 from PIL import Image, ImageOps, UnidentifiedImageError
-from app.ai.issue_detector import detect_issue
+from app.ai.issue_detector import (
+    AnnotatedImageGenerationError,
+    detect_issue,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -596,12 +599,21 @@ async def create_complaint(
                 detail="Only JPEG, PNG and WEBP images are supported.",
             )
         uploaded_image = ImageOps.exif_transpose(uploaded_image).convert("RGB")
-        ai_prediction = detect_issue(uploaded_image)
+        ai_prediction = detect_issue(
+            uploaded_image,
+            include_annotated_image=True,
+        )
     except (UnidentifiedImageError, OSError):
         ai_prediction = {
             "success": False,
             "message": "The uploaded image could not be decoded for AI detection.",
         }
+    except AnnotatedImageGenerationError as exc:
+        logger.exception("AI-annotated complaint image generation failed.")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to prepare the AI-annotated complaint image.",
+        ) from exc
     except Exception:
         logger.exception("Authoritative AI detection failed.")
         ai_prediction = {
@@ -609,6 +621,11 @@ async def create_complaint(
             "message": "AI detection service failed.",
         }
 
+    annotated_image_contents = (
+        ai_prediction.pop("annotated_image", None)
+        if isinstance(ai_prediction, dict)
+        else None
+    )
     detected_category = (
         ai_prediction.get("category")
         if isinstance(ai_prediction, dict)
@@ -656,6 +673,33 @@ async def create_complaint(
             detail="Image upload failed. Please try again.",
         ) from exc
 
+    original_image_id = None
+    annotated_image_id = None
+    try:
+        original_image_id = upload_complaint_image(
+            image_contents,
+            filename=image.filename or "complaint-original",
+            content_type=image.content_type,
+        )
+        if annotated_image_contents:
+            annotated_image_id = upload_complaint_image(
+                annotated_image_contents,
+                filename="ai-detected.png",
+                content_type="image/png",
+            )
+    except PyMongoError as exc:
+        for stored_id in (image_id, original_image_id, annotated_image_id):
+            if stored_id is not None:
+                try:
+                    delete_complaint_image(stored_id)
+                except PyMongoError:
+                    logger.exception("Failed to clean up an unused complaint image.")
+        logger.exception("Original or AI-annotated complaint image upload failed.")
+        raise HTTPException(
+            status_code=502,
+            detail="Image upload failed. Please try again.",
+        ) from exc
+
     # 4. Allocate a public code and save the complaint in MongoDB
     try:
         complaint_code = generate_complaint_code()
@@ -677,6 +721,7 @@ async def create_complaint(
             "gps_accuracy": gps_accuracy,
             "location_source": normalized_location_source,
             "image_id": image_id,
+            "original_image_id": original_image_id,
             "complaint_code": complaint_code,
             "status": "Pending",
             "status_remarks": None,
@@ -701,18 +746,22 @@ async def create_complaint(
             "created_at": created_at,
             "updated_at": created_at,
         }
+        if annotated_image_id is not None:
+            complaint["ai_annotated_image_id"] = annotated_image_id
         if isinstance(ai_prediction, dict) and ai_prediction.get("success") is True:
             complaint["ai_analysis"] = ai_prediction
             complaint.update(ai_prediction)
         result = complaints_collection.insert_one(complaint)
     except Exception as exc:
         logger.exception("Failed to allocate a complaint code or save complaint.")
-        try:
-            delete_complaint_image(image_id)
-        except Exception:
-            logger.exception(
-                "Failed to clean up GridFS image after complaint insertion failed."
-            )
+        for stored_id in (image_id, original_image_id, annotated_image_id):
+            if stored_id is not None:
+                try:
+                    delete_complaint_image(stored_id)
+                except Exception:
+                    logger.exception(
+                        "Failed to clean up GridFS image after complaint insertion failed."
+                    )
         raise HTTPException(
             status_code=503,
             detail="Unable to save complaint. Please try again.",
@@ -878,7 +927,12 @@ def get_assigned_complaint_image(
                 ],
                 "assignment_status": ASSIGNED,
             },
-            {"image_id": 1, "photo": 1, "photo_content_type": 1},
+            {
+                "image_id": 1,
+                "original_image_id": 1,
+                "photo": 1,
+                "photo_content_type": 1,
+            },
         )
     except PyMongoError as exc:
         logger.exception("Assigned Officer complaint image lookup failed.")
@@ -888,6 +942,8 @@ def get_assigned_complaint_image(
         ) from exc
     if complaint is None:
         raise HTTPException(status_code=404, detail="Complaint image not found.")
+    if complaint.get("original_image_id") is not None:
+        return _image_response(complaint["original_image_id"])
     if complaint.get("image_id") is not None:
         return _image_response(complaint["image_id"])
     if complaint.get("photo") is not None:
@@ -903,6 +959,37 @@ def get_assigned_complaint_image(
         )
 
     raise HTTPException(status_code=404, detail="Complaint image not found.")
+
+
+@router.get("/officer/{complaint_id}/ai-image")
+def get_assigned_ai_annotated_complaint_image(
+    complaint_id: str,
+    officer: dict = Depends(get_current_officer),
+):
+    complaint_filter = _complaint_identifier_filter(complaint_id)
+    try:
+        complaint = complaints_collection.find_one(
+            {
+                "$and": [
+                    complaint_filter,
+                    _assigned_to_officer_filter(officer),
+                ],
+                "assignment_status": ASSIGNED,
+            },
+            {"ai_annotated_image_id": 1},
+        )
+    except PyMongoError as exc:
+        logger.exception("Assigned Officer AI-annotated image lookup failed.")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve the AI-annotated image. Please try again.",
+        ) from exc
+    if complaint is None or complaint.get("ai_annotated_image_id") is None:
+        raise HTTPException(
+            status_code=404,
+            detail="AI-annotated complaint image not found.",
+        )
+    return _image_response(complaint["ai_annotated_image_id"])
 
 
 @router.get("/{complaint_id}/resolution-image")

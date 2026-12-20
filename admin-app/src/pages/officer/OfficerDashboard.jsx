@@ -124,6 +124,10 @@ const mapOfficerComplaint = (record) => {
       record.civicIssueCode ||
       record.civic_issue_code ||
       "",
+    aiImageUrl:
+      record.aiImageUrl ||
+      record.ai_image_url ||
+      null,
     lat:
       record.lat ??
       record.latitude ??

@@ -4,7 +4,7 @@ import unittest
 from io import BytesIO
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import ANY, MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, call, patch
 
 from bson import ObjectId
 from fastapi import HTTPException
@@ -78,6 +78,8 @@ class ComplaintImageTests(unittest.TestCase):
         self.citizen_id = ObjectId()
         self.complaint_id = ObjectId()
         self.image_id = ObjectId()
+        self.original_image_id = ObjectId()
+        self.annotated_image_id = ObjectId()
         self.resolution_image_id = ObjectId()
         self.collection = Mock()
         self.collection.insert_one.return_value = SimpleNamespace(
@@ -161,11 +163,16 @@ class ComplaintImageTests(unittest.TestCase):
             "current_user": current_user or {"_id": self.citizen_id},
         }
         if prediction:
+            serialized_prediction = {
+                key: value
+                for key, value in prediction.items()
+                if key != "annotated_image"
+            }
             arguments.update(
                 category=prediction["category"],
                 detected_issue=prediction["detected_issue"],
                 confidence=prediction["confidence"],
-                ai_analysis=json.dumps(prediction),
+                ai_analysis=json.dumps(serialized_prediction),
             )
         if assignment_result is None:
             assignment_result = {
@@ -206,6 +213,7 @@ class ComplaintImageTests(unittest.TestCase):
             buffer = BytesIO()
             Image.new("RGB", (1, 1)).save(buffer, format="PNG")
             arguments["image"] = FakeUpload(contents=buffer.getvalue())
+        self.last_uploaded_contents = arguments["image"].contents
         with assignment_patch, detection_patch, grouping_patch:
             return asyncio.run(complaint_routes.create_complaint(**arguments))
 
@@ -231,6 +239,12 @@ class ComplaintImageTests(unittest.TestCase):
 
         stored = self.collection.insert_one.call_args.args[0]
         self.assertEqual(stored["image_id"], self.image_id)
+        self.assertEqual(stored["original_image_id"], self.image_id)
+        self.assertNotIn("ai_annotated_image_id", stored)
+        self.assertEqual(
+            upload.call_args_list[1].args[0],
+            self.last_uploaded_contents,
+        )
         self.assertEqual(stored["complaint_code"], "CI000001")
         self.assertEqual(stored["priority"], "Medium")
         self.assertEqual(stored["severity"], "Medium")
@@ -244,10 +258,19 @@ class ComplaintImageTests(unittest.TestCase):
         self.assertNotIn("image_public_id", stored)
         self.assertEqual(result["image_id"], str(self.image_id))
         self.assertEqual(result["complaint_code"], "CI000001")
-        upload.assert_called_once_with(
-            ANY,
-            filename="complaint-image.jpg",
-            content_type="image/jpeg",
+        upload.assert_has_calls(
+            [
+                call(
+                    ANY,
+                    filename="complaint-image.jpg",
+                    content_type="image/jpeg",
+                ),
+                call(
+                    ANY,
+                    filename="complaint.png",
+                    content_type="image/png",
+                ),
+            ]
         )
         notify.assert_called_once()
         self.assertEqual(
@@ -259,6 +282,51 @@ class ComplaintImageTests(unittest.TestCase):
             "CI000001",
         )
         self.assertTrue(result["notification_saved"])
+
+    def test_submit_stores_ai_annotation_separately_from_original(self):
+        prediction = {
+            "success": True,
+            "category": "Pothole",
+            "detected_issue": "pothole",
+            "confidence": 0.91,
+            "annotated_image": b"annotated-png",
+        }
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                side_effect=[
+                    self.image_id,
+                    self.original_image_id,
+                    self.annotated_image_id,
+                ],
+            ) as upload,
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ),
+        ):
+            self.submit_complaint(FakeUpload(), prediction=prediction)
+
+        stored = self.collection.insert_one.call_args.args[0]
+        self.assertEqual(stored["image_id"], self.image_id)
+        self.assertEqual(stored["original_image_id"], self.original_image_id)
+        self.assertEqual(
+            stored["ai_annotated_image_id"],
+            self.annotated_image_id,
+        )
+        self.assertNotIn("annotated_image", stored["ai_analysis"])
+        self.assertEqual(upload.call_args_list[2], call(
+            b"annotated-png",
+            filename="ai-detected.png",
+            content_type="image/png",
+        ))
 
     def test_submit_returns_assigned_status_when_unique_assignment_succeeds(self):
         with (
@@ -487,7 +555,7 @@ class ComplaintImageTests(unittest.TestCase):
             patch.object(
                 complaint_routes,
                 "upload_complaint_image",
-                return_value=self.image_id,
+                side_effect=[self.image_id, self.original_image_id],
             ),
             patch.object(complaint_routes, "delete_complaint_image") as delete,
         ):
@@ -495,7 +563,12 @@ class ComplaintImageTests(unittest.TestCase):
                 self.submit_complaint(FakeUpload())
 
         self.assertEqual(raised.exception.status_code, 503)
-        delete.assert_called_once_with(self.image_id)
+        delete.assert_has_calls(
+            [
+                call(self.image_id),
+                call(self.original_image_id),
+            ]
+        )
 
     def test_complaint_code_uses_atomic_counter_increment(self):
         counters = Mock()
