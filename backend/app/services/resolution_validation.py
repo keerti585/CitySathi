@@ -26,13 +26,13 @@ class ValidatedImage:
     extension: str
 
 
-def validate_resolution_remarks(remarks: str) -> str:
+def validate_resolution_remarks(remarks: str | None) -> str:
+    if remarks is None:
+        return ""
     if not isinstance(remarks, str):
-        raise ResolutionValidationError("Resolution remarks are required.")
+        raise ResolutionValidationError("Resolution remarks must be text.")
 
     normalized = remarks.strip()
-    if not normalized:
-        raise ResolutionValidationError("Resolution remarks are required.")
     if len(normalized) > MAX_RESOLUTION_REMARKS_LENGTH:
         raise ResolutionValidationError(
             f"Resolution remarks must not exceed {MAX_RESOLUTION_REMARKS_LENGTH} characters."

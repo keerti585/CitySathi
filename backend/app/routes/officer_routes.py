@@ -3,6 +3,7 @@ from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import PyMongoError
 
 from app.db.mongodb import database
+from app.services import civic_issue_service
 from app.services.officer_service import (
     OfficerServiceError,
     activate_officer,
@@ -32,6 +33,111 @@ router = APIRouter(prefix="/officers", tags=["Officers"])
 officers_collection = database["officers"]
 users_collection = database["users"]
 complaints_collection = database["complaints"]
+
+
+def _officer_assignment_values(officer_id):
+    assignment_values = {officer_id}
+    officer_records = [
+        officers_collection.find_one(
+            {"officer_id": officer_id},
+            {"_id": 1},
+        ),
+        users_collection.find_one(
+            {
+                "role": "officer",
+                "$or": [
+                    {"officer_id": officer_id},
+                    {"id": officer_id},
+                ],
+            },
+            {"_id": 1},
+        ),
+    ]
+    for officer in officer_records:
+        if officer is not None:
+            assignment_values.add(officer["_id"])
+            assignment_values.add(str(officer["_id"]))
+    return assignment_values
+
+
+def _serialize_civic_issue(issue, reports):
+    location = issue.get("location") or {}
+    if not isinstance(location, dict):
+        location = {"address": location}
+    return {
+        "id": issue["issue_code"],
+        "issueCode": issue["issue_code"],
+        "mongoId": str(issue["_id"]),
+        "type": issue.get("category") or "Complaint",
+        "detectedIssue": issue.get("detected_issue"),
+        "description": (
+            reports[0].get("description", "")
+            if reports
+            else ""
+        ),
+        "location": location.get("address") or "",
+        "lat": location.get("latitude"),
+        "lng": location.get("longitude"),
+        "status": issue.get("status") or "",
+        "priority": issue.get("priority") or "",
+        "department": issue.get("department_name") or "",
+        "region": issue.get("region_name") or "",
+        "reportCount": len(reports),
+        "createdAt": issue.get("created_at"),
+        "updatedAt": issue.get("updated_at"),
+    }
+
+
+def _serialize_civic_issue_report(report):
+    location = report.get("location") or {}
+    if isinstance(location, dict):
+        address = location.get("address") or ""
+        latitude = location.get(
+            "latitude",
+            location.get("lat", report.get("latitude")),
+        )
+        longitude = location.get(
+            "longitude",
+            location.get("lng", report.get("longitude")),
+        )
+    else:
+        address = location
+        latitude = report.get("latitude")
+        longitude = report.get("longitude")
+    complaint_id = report.get("complaint_code") or report.get("complaint_id") or str(report["_id"])
+    return {
+        "id": complaint_id,
+        "mongoId": str(report["_id"]),
+        "type": (
+            report.get("category")
+            or report.get("issue_type")
+            or report.get("issueType")
+            or "Complaint"
+        ),
+        "description": report.get("description") or "",
+        "location": address,
+        "lat": latitude,
+        "lng": longitude,
+        "status": report.get("status") or "",
+        "priority": report.get("priority") or report.get("severity") or "",
+        "date": report.get("created_at"),
+        "imageUrl": (
+            f"/api/complaints/officer/{report['_id']}/image"
+            if report.get("image_id") is not None or report.get("photo") is not None
+            else None
+        ),
+        "resolutionPhotoUrl": (
+            f"/api/complaints/officer/{report['_id']}/resolution-image"
+            if report.get("resolution_image_id") is not None
+            else None
+        ),
+        "resolutionRemarks": (
+            report.get("resolution_remarks")
+            or report.get("status_remarks")
+            or ""
+        ),
+        "resolutionDate": report.get("resolution_date"),
+    }
 
 
 class OfficerLoginRequest(BaseModel):
@@ -212,27 +318,7 @@ def list_assigned_complaints(payload=Depends(require_officer)):
     officer_id = payload["officer_id"]
 
     try:
-        assignment_values = {officer_id}
-        officer_records = [
-            officers_collection.find_one(
-                {"officer_id": officer_id},
-                {"_id": 1},
-            ),
-            users_collection.find_one(
-                {
-                    "role": "officer",
-                    "$or": [
-                        {"officer_id": officer_id},
-                        {"id": officer_id},
-                    ],
-                },
-                {"_id": 1},
-            ),
-        ]
-        for officer in officer_records:
-            if officer is not None:
-                assignment_values.add(officer["_id"])
-                assignment_values.add(str(officer["_id"]))
+        assignment_values = _officer_assignment_values(officer_id)
 
         assignment_query = {
             "$or": [
@@ -307,11 +393,42 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                 -1,
             )
         )
+        civic_issue_records = civic_issue_service.list_civic_issues_for_complaints(
+            records
+        )
     except PyMongoError as exc:
         raise HTTPException(
             status_code=503,
             detail="Unable to retrieve assigned complaints. Please try again.",
         ) from exc
+    except (TimeoutError, ValueError) as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to group assigned civic issues. Please try again.",
+        ) from exc
+
+    assignment_value_keys = {str(value) for value in assignment_values}
+    authorized_issue_records = [
+        (issue, reports)
+        for issue, reports in civic_issue_records
+        if (
+            issue.get("assigned_officer_id_key") in assignment_value_keys
+            or issue.get("assigned_officer_mongo_id_key") in assignment_value_keys
+        )
+    ]
+    authorized_report_ids = {
+        report["_id"]
+        for _issue, reports in authorized_issue_records
+        for report in reports
+    }
+    issue_by_report_id = {
+        report["_id"]: issue
+        for issue, reports in authorized_issue_records
+        for report in reports
+    }
+    records = [
+        record for record in records if record.get("_id") in authorized_report_ids
+    ]
 
     serialized = []
     for complaint in records:
@@ -435,6 +552,16 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                 "task": complaint.get("task") or "",
                 "date": complaint.get("created_at"),
                 "mongoId": str(complaint["_id"]),
+                "civicIssueId": str(
+                    issue_by_report_id[complaint["_id"]]["_id"]
+                )
+                if complaint["_id"] in issue_by_report_id
+                else None,
+                "civicIssueCode": (
+                    issue_by_report_id[complaint["_id"]]["issue_code"]
+                    if complaint["_id"] in issue_by_report_id
+                    else None
+                ),
                 "imageUrl": (
                     f"/api/complaints/officer/{complaint['_id']}/image"
                     if complaint.get("image_id") is not None
@@ -455,7 +582,54 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             }
         )
 
-    return {"complaints": serialized}
+    return {
+        "complaints": serialized,
+        "civic_issues": [
+            _serialize_civic_issue(issue, reports)
+            for issue, reports in authorized_issue_records
+        ],
+    }
+
+
+@router.get("/civic-issues/{issue_code}")
+def get_assigned_civic_issue(issue_code: str, payload=Depends(require_officer)):
+    try:
+        issue = civic_issue_service.get_civic_issue(issue_code)
+    except PyMongoError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve civic issue details. Please try again.",
+        ) from exc
+    if issue is None:
+        raise HTTPException(status_code=404, detail="Civic issue not found.")
+
+    try:
+        assignment_values = _officer_assignment_values(payload["officer_id"])
+    except PyMongoError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to validate civic issue access. Please try again.",
+        ) from exc
+    assignment_value_keys = {str(value) for value in assignment_values}
+    if not (
+        issue.get("assigned_officer_id_key") in assignment_value_keys
+        or issue.get("assigned_officer_mongo_id_key") in assignment_value_keys
+    ):
+        raise HTTPException(status_code=404, detail="Civic issue not found.")
+
+    try:
+        reports = civic_issue_service.get_civic_issue_reports(issue["_id"])
+    except PyMongoError as exc:
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve civic issue reports. Please try again.",
+        ) from exc
+    if not reports:
+        raise HTTPException(status_code=404, detail="Civic issue reports not found.")
+    return {
+        "civic_issue": _serialize_civic_issue(issue, reports),
+        "reports": [_serialize_civic_issue_report(report) for report in reports],
+    }
 
 
 @router.patch("/me")

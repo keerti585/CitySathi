@@ -187,12 +187,14 @@ class ComplaintDomainTests(unittest.TestCase):
                 with self.assertRaises(InvalidComplaintTransitionError):
                     validate_status_transition(current, target)
 
-    def test_resolution_remarks_are_required_and_trimmed(self):
+    def test_resolution_remarks_are_optional_and_trimmed(self):
         self.assertEqual(validate_resolution_remarks("  Fixed safely  "), "Fixed safely")
         for remarks in ("", "  ", None):
             with self.subTest(remarks=remarks):
-                with self.assertRaises(ResolutionValidationError):
-                    validate_resolution_remarks(remarks)
+                self.assertEqual(validate_resolution_remarks(remarks), "")
+
+        with self.assertRaises(ResolutionValidationError):
+            validate_resolution_remarks(123)
 
     def test_resolution_image_checks_size_declared_type_and_decoded_format(self):
         image_bytes = make_png()
@@ -303,8 +305,35 @@ class ComplaintDomainTests(unittest.TestCase):
         self.assertIn(resolution.image_reference, storage.images)
         self.assertEqual(resolution.image_content_type, "image/png")
         self.assertGreater(resolution.image_size_bytes, 0)
-        self.assertIsInstance(resolution.resolved_at, datetime)
 
+    def test_resolution_without_remarks_still_requires_and_saves_image(self):
+        repository = MemoryComplaintRepository(status="In Progress")
+        storage = MemoryImageStorage()
+        service = OfficerComplaintService(repository, storage)
+
+        with self.assertRaises(ResolutionValidationError):
+            service.resolve(
+                "complaint-1",
+                "officer-1",
+                "",
+                b"",
+                "image/png",
+            )
+
+        self.assertEqual(
+            service.resolve(
+                "complaint-1",
+                "officer-1",
+                "",
+                make_png(),
+                "image/png",
+            ),
+            "Resolved",
+        )
+        self.assertEqual(repository.resolutions[0][1].remarks, "")
+        self.assertIn(repository.resolutions[0][1].image_reference, storage.images)
+
+        self.assertIsInstance(repository.resolutions[0][1].resolved_at, datetime)
     def test_conflicting_resolution_cleans_up_unreferenced_image(self):
         repository = MemoryComplaintRepository(status="In Progress")
         repository.update_result = False

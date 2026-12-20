@@ -294,7 +294,7 @@ function Complaint() {
                 <input
                   id="uploadPhoto"
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   hidden
                   onChange={handlePhotoChange}
                 />
@@ -313,7 +313,7 @@ function Complaint() {
                 <input
                   id="capturePhoto"
                   type="file"
-                  accept="image/jpeg,image/png,image/webp"
+                  accept="image/*"
                   capture="environment"
                   hidden
                   onChange={handlePhotoChange}

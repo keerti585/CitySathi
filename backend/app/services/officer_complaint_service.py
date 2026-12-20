@@ -198,7 +198,7 @@ class OfficerComplaintService:
         validate_status_transition(current_status, next_status)
         if next_status == ComplaintStatus.RESOLVED.value:
             raise ResolutionRequiredError(
-                "Resolution remarks and an image are required to resolve a complaint."
+                "A resolution image is required to resolve a complaint."
             )
 
         updated = self.repository.transition_assigned_complaint(

@@ -10,43 +10,13 @@ const normalizeText = (value) =>
     .replace(/\s+/g, " ");
 
 // ====================================================
-// FORMAT COMPLAINT DATE
-// ====================================================
-
-const formatComplaintDate = (complaint) => {
-  const dateValue =
-    complaint.date ||
-    complaint.createdAt ||
-    complaint.created_at ||
-    complaint.submittedAt ||
-    complaint.submitted_at ||
-    complaint.createdOn ||
-    complaint.timestamp;
-
-  if (!dateValue) return "Date not available";
-
-  const date = new Date(dateValue);
-
-  if (Number.isNaN(date.getTime())) {
-    return "Date not available";
-  }
-
-  return date.toLocaleDateString("en-IN", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-  });
-};
-
-// ====================================================
 // MY COMPLAINTS
 // ====================================================
 
 function MyComplaints({
-  complaints = [],
-  onViewComplaint,
+  civicIssues = [],
+  onViewCivicIssue,
   onBack,
-  currentOfficerName,
   complaintsLoading = false,
   complaintsError = "",
 }) {
@@ -55,31 +25,36 @@ function MyComplaints({
   const [priorityFilter, setPriorityFilter] = useState("All");
 
   // ==================================================
-  // OFFICER COMPLAINTS
+  // ASSIGNED CIVIC ISSUES
   // ==================================================
 
-  const officerComplaints = Array.isArray(complaints)
-    ? complaints
+  const officerCivicIssues = Array.isArray(civicIssues)
+    ? civicIssues
     : [];
 
   // ==================================================
   // SEARCH AND FILTER
   // ==================================================
 
-  const filteredComplaints = officerComplaints.filter(
-    (complaint) => {
-      const matchesSearch = String(complaint.id || "")
-        .toLowerCase()
-        .includes(searchTerm.trim().toLowerCase());
+  const filteredCivicIssues = officerCivicIssues.filter(
+    (issue) => {
+      const search = searchTerm.trim().toLowerCase();
+      const matchesSearch =
+        String(issue.id || issue.issueCode || "")
+          .toLowerCase()
+          .includes(search) ||
+        String(issue.type || issue.category || "")
+          .toLowerCase()
+          .includes(search);
 
       const matchesStatus =
         statusFilter === "All" ||
-        normalizeText(complaint.status) ===
+        normalizeText(issue.status) ===
           normalizeText(statusFilter);
 
       const matchesPriority =
         priorityFilter === "All" ||
-        normalizeText(complaint.priority) ===
+        normalizeText(issue.priority) ===
           normalizeText(priorityFilter);
 
       return matchesSearch && matchesStatus && matchesPriority;
@@ -100,24 +75,24 @@ function MyComplaints({
   // SUMMARY COUNTS
   // ==================================================
 
-  const totalAssigned = officerComplaints.length;
+  const totalAssigned = officerCivicIssues.length;
 
-  const highPriorityCount = officerComplaints.filter(
-    (complaint) =>
-      normalizeText(complaint.priority) === "high"
+  const highPriorityCount = officerCivicIssues.filter(
+    (issue) =>
+      normalizeText(issue.priority) === "high"
   ).length;
 
-  const pendingCount = officerComplaints.filter(
-    (complaint) =>
+  const pendingCount = officerCivicIssues.filter(
+    (issue) =>
       ["pending", "new", "assigned"].includes(
-        normalizeText(complaint.status)
+        normalizeText(issue.status)
       )
   ).length;
 
-  const completedCount = officerComplaints.filter(
-    (complaint) =>
+  const completedCount = officerCivicIssues.filter(
+    (issue) =>
       ["completed", "resolved"].includes(
-        normalizeText(complaint.status)
+        normalizeText(issue.status)
       )
   ).length;
 
@@ -141,20 +116,11 @@ function MyComplaints({
           </button>
 
           <h1>My Complaints</h1>
-
-          <p>
-            Complaints assigned specifically to{" "}
-            {currentOfficerName ? (
-              <strong>{currentOfficerName}</strong>
-            ) : (
-              "you"
-            )}
-          </p>
         </div>
 
         <div className="complaints-count">
-          <strong>{filteredComplaints.length}</strong>
-          <span>Showing Complaints</span>
+          <strong>{filteredCivicIssues.length}</strong>
+          <span>Showing Civic Issues</span>
         </div>
       </div>
 
@@ -228,10 +194,10 @@ function MyComplaints({
 
         <div className="table-card-header">
           <div>
-            <h2>Assigned Complaints</h2>
+            <h2>Assigned Civic Issues</h2>
 
             <p>
-              Complaints assigned to you by CitySathi AI.
+              Issues grouped from citizen reports assigned to you.
             </p>
           </div>
         </div>
@@ -245,7 +211,7 @@ function MyComplaints({
 
             <input
               type="text"
-              placeholder="Search by Complaint ID"
+              placeholder="Search by Issue ID or type"
               value={searchTerm}
               onChange={(e) =>
                 setSearchTerm(e.target.value)
@@ -297,10 +263,12 @@ function MyComplaints({
 
             <thead>
               <tr>
-                <th>Complaint ID</th>
+                <th>Issue ID</th>
+                <th>Issue Type</th>
+                <th>Location</th>
                 <th>Status</th>
                 <th>Priority</th>
-                <th>Date</th>
+                <th>Citizen Reports</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -309,44 +277,50 @@ function MyComplaints({
 
               {complaintsLoading ? (
                 <tr>
-                  <td colSpan="5" className="no-results">
-                    Loading assigned complaints...
+                  <td colSpan="7" className="no-results">
+                    Loading assigned civic issues...
                   </td>
                 </tr>
-              ) : filteredComplaints.length > 0 ? (
-                filteredComplaints.map((complaint) => (
+              ) : filteredCivicIssues.length > 0 ? (
+                filteredCivicIssues.map((issue) => (
 
-                  <tr key={complaint.id}>
+                  <tr key={issue.id}>
 
                     <td className="complaint-id">
-                      {complaint.id}
+                      {issue.id || issue.issueCode}
+                    </td>
+
+                    <td>{issue.type || issue.category || "Not provided"}</td>
+
+                    <td className="location-cell" title={issue.location || ""}>
+                      {issue.location || "Location not provided"}
                     </td>
 
                     <td>
                       <span
                         className={`complaint-status ${
-                          String(complaint.status || "")
+                          String(issue.status || "")
                             .toLowerCase()
                             .replace(/\s+/g, "-")
                         }`}
                       >
-                        {complaint.status || "Unknown"}
+                        {issue.status || "Unknown"}
                       </span>
                     </td>
 
                     <td>
                       <span
                         className={`complaint-priority ${
-                          String(complaint.priority || "")
+                          String(issue.priority || "")
                             .toLowerCase()
                         }`}
                       >
-                        {complaint.priority || "Not specified"}
+                        {issue.priority || "Not specified"}
                       </span>
                     </td>
 
-                    <td>
-                      {formatComplaintDate(complaint)}
+                    <td className="report-count-cell">
+                      {Number(issue.reportCount ?? issue.report_count ?? 1)}
                     </td>
 
                     <td>
@@ -354,10 +328,10 @@ function MyComplaints({
                         type="button"
                         className="complaint-view-btn"
                         onClick={() =>
-                          onViewComplaint?.(complaint)
+                          onViewCivicIssue?.(issue)
                         }
                       >
-                        👁 View
+                        👁 View Details
                       </button>
                     </td>
 
@@ -367,12 +341,12 @@ function MyComplaints({
               ) : (
                 <tr>
                   <td
-                    colSpan="5"
+                    colSpan="7"
                     className="no-results"
                   >
                     <div>
                       <span>🔍</span>
-                      <h3>No complaints found</h3>
+                      <h3>No civic issues found</h3>
                       <p>
                         Try changing your search or filters.
                       </p>
@@ -390,8 +364,8 @@ function MyComplaints({
         {/* FOOTER */}
 
         <div className="complaints-table-footer">
-          Showing {filteredComplaints.length} of{" "}
-          {officerComplaints.length} complaints
+          Showing {filteredCivicIssues.length} of{" "}
+          {officerCivicIssues.length} civic issues
         </div>
 
       </div>

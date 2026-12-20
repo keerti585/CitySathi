@@ -27,6 +27,7 @@ from app.services.complaint_assignment_service import (
     category_label,
     serialize_complaint,
 )
+from app.services import civic_issue_service
 from app.services.gridfs_service import (
     delete_complaint_image,
     retrieve_complaint_image,
@@ -35,12 +36,17 @@ from app.services.gridfs_service import (
 from app.services.notification_service import (
     create_complaint_submitted_notification,
     create_complaint_resolved_notification,
+    create_civic_issue_resolved_notification,
 )
 from app.services.complaint_email_notification_service import (
     notify_citizen_complaint_resolved,
 )
 from app.services.priority_service import evaluate_complaint_priority
-from PIL import Image, UnidentifiedImageError
+from app.services.image_processing import (
+    InvalidComplaintImage,
+    prepare_compressed_complaint_image,
+)
+from PIL import Image, ImageOps, UnidentifiedImageError
 from app.ai.issue_detector import detect_issue
 
 
@@ -530,6 +536,8 @@ async def create_complaint(
     address: str = Form(...),
     latitude: float | None = Form(None),
     longitude: float | None = Form(None),
+    gps_accuracy: float | None = Form(None),
+    location_source: str = Form("manual"),
     category: str | None = Form(None),
     detected_issue: str | None = Form(None),
     confidence: float | None = Form(None),
@@ -537,6 +545,11 @@ async def create_complaint(
     image: UploadFile = File(...),
     current_user: dict = Depends(require_role("citizen")),
 ):
+    if hasattr(gps_accuracy, "default"):
+        gps_accuracy = gps_accuracy.default
+    if hasattr(location_source, "default"):
+        location_source = location_source.default
+
     # 1. Validate image type
     if image.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
@@ -559,8 +572,30 @@ async def create_complaint(
             detail="Image size must not exceed 5 MB.",
         )
 
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Latitude and longitude must be provided together.",
+        )
+    if latitude is not None:
+        if not math.isfinite(latitude) or not -90 <= latitude <= 90:
+            raise HTTPException(status_code=400, detail="Latitude is invalid.")
+        if not math.isfinite(longitude) or not -180 <= longitude <= 180:
+            raise HTTPException(status_code=400, detail="Longitude is invalid.")
+    if gps_accuracy is not None:
+        if not math.isfinite(gps_accuracy) or gps_accuracy < 0:
+            raise HTTPException(status_code=400, detail="GPS accuracy is invalid.")
+
+    normalized_location_source = location_source.strip().lower()[:40] or "manual"
+
     try:
-        uploaded_image = Image.open(io.BytesIO(image_contents)).convert("RGB")
+        uploaded_image = Image.open(io.BytesIO(image_contents))
+        if uploaded_image.format not in {"JPEG", "PNG", "WEBP"}:
+            raise HTTPException(
+                status_code=400,
+                detail="Only JPEG, PNG and WEBP images are supported.",
+            )
+        uploaded_image = ImageOps.exif_transpose(uploaded_image).convert("RGB")
         ai_prediction = detect_issue(uploaded_image)
     except (UnidentifiedImageError, OSError):
         ai_prediction = {
@@ -600,12 +635,19 @@ async def create_complaint(
         longitude=longitude,
     )
 
-    # 3. Upload image to GridFS
+    # 3. Create and upload a separate compressed storage copy.
+    try:
+        stored_image_contents, stored_content_type, stored_filename = (
+            prepare_compressed_complaint_image(image_contents)
+        )
+    except InvalidComplaintImage as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     try:
         image_id = upload_complaint_image(
-            image_contents,
-            filename=image.filename or "complaint-image",
-            content_type=image.content_type,
+            stored_image_contents,
+            filename=stored_filename,
+            content_type=stored_content_type,
         )
     except PyMongoError as exc:
         logger.exception("GridFS image upload failed.")
@@ -630,6 +672,10 @@ async def create_complaint(
                 "latitude": latitude,
                 "longitude": longitude,
             },
+            "latitude": latitude,
+            "longitude": longitude,
+            "gps_accuracy": gps_accuracy,
+            "location_source": normalized_location_source,
             "image_id": image_id,
             "complaint_code": complaint_code,
             "status": "Pending",
@@ -713,6 +759,18 @@ async def create_complaint(
             "assignment_reason": assignment_reason,
         }
 
+    civic_issue = None
+    civic_issue_grouping_pending = False
+    if assignment.get("assignment_status") == ASSIGNED:
+        try:
+            civic_issue = civic_issue_service.ensure_civic_issue(result.inserted_id)
+        except (PyMongoError, TimeoutError, ValueError):
+            logger.exception(
+                "Complaint was saved and assigned, but civic issue grouping "
+                "could not be completed."
+            )
+            civic_issue_grouping_pending = True
+
     notification_saved = None
     preferences = current_user.get("preferences") or {}
     if preferences.get("in_app_notifications", True):
@@ -741,6 +799,8 @@ async def create_complaint(
         ),
         "image_id": str(image_id),
         "notification_saved": notification_saved,
+        "civic_issue_code": civic_issue.get("issue_code") if civic_issue else None,
+        "civic_issue_grouping_pending": civic_issue_grouping_pending,
         **priority_data,
         **assignment,
     }
@@ -945,10 +1005,10 @@ async def update_assigned_complaint_status(
             status_code=422,
             detail="Remarks must be 2000 characters or fewer.",
         )
-    if status_value == "Resolved" and not normalized_remarks:
+    if status_value == "Resolved" and resolution_photo is None:
         raise HTTPException(
             status_code=422,
-            detail="Add resolution remarks before resolving the complaint.",
+            detail="Upload a resolution photograph before resolving the complaint.",
         )
     resolution_image_id = None
     if resolution_photo is not None:
@@ -993,7 +1053,7 @@ async def update_assigned_complaint_status(
         "updated_at": now,
     }
     if status_value == "Resolved":
-        update_fields["resolution_remarks"] = normalized_remarks
+        update_fields["resolution_remarks"] = normalized_remarks or None
         update_fields["resolution_date"] = now
     if resolution_image_id is not None:
         update_fields["resolution_image_id"] = resolution_image_id
@@ -1015,6 +1075,7 @@ async def update_assigned_complaint_status(
                 "citizen_id": 1,
                 "complaint_code": 1,
                 "complaint_id": 1,
+                "civic_issue_id": 1,
             },
         )
     except PyMongoError as exc:
@@ -1033,85 +1094,148 @@ async def update_assigned_complaint_status(
             detail="The complaint status changed or is not assigned to this officer.",
         )
 
-    try:
-        result = complaints_collection.update_one(
-            status_filter,
-            {
-                "$set": update_fields,
-                "$push": {
-                    "status_history": {
-                        "status": status_value,
-                        "remarks": normalized_remarks,
-                        "actor_role": "officer",
-                        "actor_id": officer["officer_id"],
-                        "created_at": now,
-                    }
-                },
-            },
-        )
-    except PyMongoError as exc:
-        if resolution_image_id is not None:
-            try:
-                delete_complaint_image(resolution_image_id)
-            except PyMongoError:
-                logger.exception("Failed to clean up an unused resolution photo.")
-        logger.exception("Officer complaint status update failed.")
-        raise HTTPException(
-            status_code=503,
-            detail="Unable to update complaint. Please try again.",
-        ) from exc
+    grouped_reports = None
+    status_history_event = {
+        "status": status_value,
+        "remarks": normalized_remarks,
+        "actor_role": "officer",
+        "actor_id": officer["officer_id"],
+        "created_at": now,
+    }
+    civic_issue = None
+    if complaint_before_update.get("civic_issue_id") is not None:
+        try:
+            civic_issue = civic_issue_service.get_civic_issue_for_complaint(
+                complaint_before_update["_id"]
+            )
+            if civic_issue is not None:
+                _previous_issue, grouped_reports = (
+                    civic_issue_service.update_civic_issue_status(
+                        civic_issue,
+                        ownership_filter=_assigned_to_officer_filter(officer),
+                        assigned_status=ASSIGNED,
+                        allowed_current_statuses=allowed_current_statuses,
+                        update_fields=update_fields,
+                        status_history_event=status_history_event,
+                    )
+                )
+        except (PyMongoError, TimeoutError) as exc:
+            if resolution_image_id is not None:
+                try:
+                    delete_complaint_image(resolution_image_id)
+                except PyMongoError:
+                    logger.exception("Failed to clean up an unused resolution photo.")
+            logger.exception("Officer civic issue status update failed.")
+            raise HTTPException(
+                status_code=503,
+                detail="Unable to update civic issue. Please try again.",
+            ) from exc
 
-    if result.matched_count != 1:
-        if resolution_image_id is not None:
-            try:
-                delete_complaint_image(resolution_image_id)
-            except PyMongoError:
-                logger.exception("Failed to clean up an unused resolution photo.")
-        raise HTTPException(
-            status_code=409,
-            detail=(
-                "The complaint status changed or the complaint is no longer "
-                "assigned to this Officer. Refresh and retry."
-            ),
-        )
+    if civic_issue is not None:
+        if not grouped_reports or len(grouped_reports) != civic_issue.get(
+            "report_count", len(grouped_reports or [])
+        ):
+            if resolution_image_id is not None:
+                try:
+                    delete_complaint_image(resolution_image_id)
+                except PyMongoError:
+                    logger.exception("Failed to clean up an unused resolution photo.")
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "The civic issue changed or contains reports that are no "
+                    "longer assigned to this Officer. Refresh and retry."
+                ),
+            )
+    else:
+        try:
+            result = complaints_collection.update_one(
+                status_filter,
+                {
+                    "$set": update_fields,
+                    "$push": {"status_history": status_history_event},
+                },
+            )
+        except PyMongoError as exc:
+            if resolution_image_id is not None:
+                try:
+                    delete_complaint_image(resolution_image_id)
+                except PyMongoError:
+                    logger.exception("Failed to clean up an unused resolution photo.")
+            logger.exception("Officer complaint status update failed.")
+            raise HTTPException(
+                status_code=503,
+                detail="Unable to update complaint. Please try again.",
+            ) from exc
+
+        if result.matched_count != 1:
+            if resolution_image_id is not None:
+                try:
+                    delete_complaint_image(resolution_image_id)
+                except PyMongoError:
+                    logger.exception("Failed to clean up an unused resolution photo.")
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    "The complaint status changed or the complaint is no longer "
+                    "assigned to this Officer. Refresh and retry."
+                ),
+            )
 
     if status_value == "Resolved":
-        citizen_id = complaint_before_update.get("citizen_id")
-        try:
-            citizen_object_id = (
-                citizen_id
-                if isinstance(citizen_id, ObjectId)
-                else ObjectId(str(citizen_id))
-            )
-        except (InvalidId, TypeError):
-            citizen_object_id = None
-        complaint_code = (
-            complaint_before_update.get("complaint_code")
-            or complaint_before_update.get("complaint_id")
-            or str(complaint_before_update["_id"])
-        )
-        if citizen_object_id is not None:
+        resolved_complaints = grouped_reports or [complaint_before_update]
+        notified_citizens = set()
+        for resolved_complaint in resolved_complaints:
+            citizen_id = resolved_complaint.get("citizen_id")
             try:
-                create_complaint_resolved_notification(
-                    citizen_id=citizen_object_id,
-                    complaint_id=complaint_before_update["_id"],
-                    complaint_code=complaint_code,
-                    resolved_at=now,
+                citizen_object_id = (
+                    citizen_id
+                    if isinstance(citizen_id, ObjectId)
+                    else ObjectId(str(citizen_id))
                 )
-            except PyMongoError:
-                logger.exception(
-                    "Complaint resolved, but its citizen notification could not be saved."
-                )
+            except (InvalidId, TypeError):
+                citizen_object_id = None
+            complaint_code = (
+                resolved_complaint.get("complaint_code")
+                or resolved_complaint.get("complaint_id")
+                or str(resolved_complaint["_id"])
+            )
+            if citizen_object_id is not None:
+                if civic_issue is not None:
+                    if citizen_object_id not in notified_citizens:
+                        notified_citizens.add(citizen_object_id)
+                        try:
+                            create_civic_issue_resolved_notification(
+                                citizen_id=citizen_object_id,
+                                civic_issue_id=civic_issue["_id"],
+                                civic_issue_code=civic_issue["issue_code"],
+                                complaint_id=resolved_complaint["_id"],
+                                complaint_code=complaint_code,
+                                resolved_at=now,
+                            )
+                        except PyMongoError:
+                            logger.exception(
+                                "Civic issue resolved, but its citizen "
+                                "notification could not be saved."
+                            )
+                else:
+                    try:
+                        create_complaint_resolved_notification(
+                            citizen_id=citizen_object_id,
+                            complaint_id=resolved_complaint["_id"],
+                            complaint_code=complaint_code,
+                            resolved_at=now,
+                        )
+                    except PyMongoError:
+                        logger.exception(
+                            "Complaint resolved, but its citizen notification could not be saved."
+                        )
 
-        notify_citizen_complaint_resolved(
-            citizen_id=citizen_id,
-            complaint_id=(
-                complaint_before_update.get("complaint_code")
-                or complaint_before_update.get("complaint_id")
-                or complaint_id
-            ),
-            resolved_at=now,
-        )
+            notify_citizen_complaint_resolved(
+                citizen_id=citizen_id,
+                complaint_id=complaint_code,
+                resolved_at=now,
+            )
 
     try:
         complaint = complaints_collection.find_one(complaint_filter)

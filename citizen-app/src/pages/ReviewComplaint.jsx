@@ -76,6 +76,10 @@ function ReviewComplaint() {
 
   const longitude =
     selectedLocation?.longitude ?? selectedLocation?.lng ?? null;
+  const gpsAccuracy =
+    selectedLocation?.accuracy ?? null;
+  const locationSource =
+    selectedLocation?.source ?? "manual";
 
   // Return to the complaint form for editing.
   function handleEdit() {
@@ -151,6 +155,11 @@ function ReviewComplaint() {
       if (longitude !== null && longitude !== undefined) {
         formData.append("longitude", String(longitude));
       }
+
+      if (gpsAccuracy !== null && gpsAccuracy !== undefined) {
+        formData.append("gps_accuracy", String(gpsAccuracy));
+      }
+      formData.append("location_source", locationSource);
 
       const response = await fetch(`${API_URL}/api/complaints/`, {
         method: "POST",

@@ -1074,6 +1074,13 @@ def serialize_complaint(complaint: dict, *, image_route: str, regions=None) -> d
         ),
         "status_remarks": complaint.get("status_remarks"),
         "status_history": _serialize_history(complaint.get("status_history")),
+        "civic_issue_id": (
+            str(complaint["civic_issue_id"])
+            if complaint.get("civic_issue_id") is not None
+            else None
+        ),
+        "civic_issue_code": complaint.get("civic_issue_code"),
+        "civic_issue_report_count": complaint.get("civic_issue_report_count"),
         "created_at": complaint.get("created_at"),
         "updated_at": complaint.get("updated_at"),
         "image_id": str(image_id) if image_id is not None else None,

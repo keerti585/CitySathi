@@ -114,6 +114,17 @@ export async function getOfficerComplaints() {
   );
 }
 
+export async function getOfficerCivicIssue(issueCode) {
+  const data = await request(
+    `/officers/civic-issues/${encodeURIComponent(issueCode)}`,
+    "officer"
+  );
+  if (!data || !data.civic_issue || !Array.isArray(data.reports)) {
+    throw new Error("The backend returned invalid civic issue details.");
+  }
+  return data;
+}
+
 export function updateOfficerComplaint(complaintId, { status, remarks, resolutionPhoto }) {
   const body = new FormData();
   body.append("status", status);

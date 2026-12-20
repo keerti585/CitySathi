@@ -12,6 +12,7 @@ from pymongo import ASCENDING, DESCENDING
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db.mongodb import database
+from app.services import civic_issue_service
 from app.services.complaint_assignment_service import (
     PENDING_ASSIGNMENT,
     assign_complaint as assign_complaint_by_category_and_region,
@@ -340,6 +341,15 @@ def serialize_complaint(
         "status_history": _safe_history(document.get("status_history")),
         "assignment_status": document.get("assignment_status"),
         "assignment_reason": document.get("assignment_reason"),
+        "civic_issue_id": (
+            str(document["civic_issue_id"])
+            if document.get("civic_issue_id") is not None
+            else None
+        ),
+        "civic_issue_code": document.get("civic_issue_code"),
+        "civic_issue_grouping_pending": bool(
+            document.get("civic_issue_grouping_pending", False)
+        ),
     }
     if include_image:
         result["image_data_uri"] = _photo_data_uri(document)
@@ -496,6 +506,46 @@ def create_complaint(
             logger.exception(
                 "The pending assignment failure reason could not be saved."
             )
+    if document.get("assignment_status") == "assigned":
+        try:
+            issue = civic_issue_service.ensure_civic_issue(result.inserted_id)
+            if issue is not None:
+                document.update(
+                    civic_issue_id=issue["_id"],
+                    civic_issue_code=issue["issue_code"],
+                    status=issue.get("status", document.get("status")),
+                    assigned_officer_id=issue.get(
+                        "assigned_officer_id",
+                        document.get("assigned_officer_id"),
+                    ),
+                    assigned_officer_mongo_id=issue.get(
+                        "assigned_officer_mongo_id",
+                        document.get("assigned_officer_mongo_id"),
+                    ),
+                    assigned_officer_name=issue.get(
+                        "assigned_officer_name",
+                        document.get("assigned_officer_name"),
+                    ),
+                    department_id=issue.get(
+                        "department_id",
+                        department.get("department_id") if department else None,
+                    ),
+                    department_name=issue.get(
+                        "department_name",
+                        department.get("department_name") if department else None,
+                    ),
+                    region_id=issue.get("region_id", document.get("region_id")),
+                    region_name=issue.get(
+                        "region_name",
+                        document.get("region_name"),
+                    ),
+                )
+        except (PyMongoError, TimeoutError, ValueError):
+            logger.exception(
+                "Complaint was saved and assigned, but civic issue grouping "
+                "could not be completed."
+            )
+            document["civic_issue_grouping_pending"] = True
     return serialize_complaint(document, include_image=True)
 
 

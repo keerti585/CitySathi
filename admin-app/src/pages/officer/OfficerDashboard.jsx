@@ -27,7 +27,10 @@ import Profile from "./Profile";
 
 import { clearAuthoritySession } from "../../services/auth";
 import { apiRequest, getOfficerToken } from "../../services/api";
-import { updateOfficerComplaint } from "../../services/complaintService";
+import {
+  getOfficerCivicIssue,
+  updateOfficerComplaint,
+} from "../../services/complaintService";
 
 // ====================================================
 // LEAFLET MARKER ICON
@@ -113,6 +116,14 @@ const mapOfficerComplaint = (record) => {
       "Location not provided",
     status: record.status || "Pending",
     priority: record.priority || "Medium",
+    civicIssueId:
+      record.civicIssueId ||
+      record.civic_issue_id ||
+      "",
+    civicIssueCode:
+      record.civicIssueCode ||
+      record.civic_issue_code ||
+      "",
     lat:
       record.lat ??
       record.latitude ??
@@ -124,6 +135,54 @@ const mapOfficerComplaint = (record) => {
       record.coordinates?.lng ??
       null,
   };
+};
+
+const mapOfficerCivicIssue = (record) => {
+  if (!record || typeof record !== "object") {
+    throw new Error("Invalid civic issue data received from the server.");
+  }
+  return {
+    ...record,
+    id: record.issueCode || record.issue_code || record.id || "",
+    mongoId: record.mongoId || record._id || "",
+    type: record.type || record.category || "Not provided",
+    status: record.status || "Pending",
+    priority: record.priority || "Medium",
+    reportCount: Number(record.reportCount ?? record.report_count ?? 1),
+    lat: record.lat ?? record.latitude ?? null,
+    lng: record.lng ?? record.longitude ?? null,
+    updatedAt: record.updatedAt || record.updated_at || record.createdAt || record.created_at,
+  };
+};
+
+const getComplaintTimestamp = (complaint) => {
+  const resolutionDate = isCompleted(complaint.status)
+    ? complaint.resolutionDate || complaint.resolution_date
+    : null;
+  const dateValue =
+    resolutionDate ||
+    complaint.statusUpdatedAt ||
+    complaint.status_updated_at ||
+    complaint.updatedAt ||
+    complaint.updated_at ||
+    complaint.date ||
+    complaint.createdAt ||
+    complaint.created_at ||
+    complaint.timestamp;
+
+  if (!dateValue) return null;
+
+  const timestamp = new Date(dateValue).getTime();
+  return Number.isFinite(timestamp) ? timestamp : null;
+};
+
+const formatRelativeTime = (timestamp, now) => {
+  const elapsedMinutes = Math.floor((now - timestamp) / 60000);
+
+  if (elapsedMinutes < 1) return "Just now";
+  if (elapsedMinutes < 60) return `${elapsedMinutes}m ago`;
+
+  return `${Math.floor(elapsedMinutes / 60)}h ago`;
 };
 
 // ====================================================
@@ -270,6 +329,16 @@ const Sidebar = memo(function Sidebar({
 
         <button
           className={`nav-item ${
+            currentPage === "map-monitoring" ? "active" : ""
+          }`}
+          onClick={() => setCurrentPage("map-monitoring")}
+        >
+          <span>⌖</span>
+          Map Monitoring
+        </button>
+
+        <button
+          className={`nav-item ${
             currentPage === "complaints" ||
             currentPage === "details"
               ? "active"
@@ -279,16 +348,6 @@ const Sidebar = memo(function Sidebar({
         >
           <span>▤</span>
           My Complaints
-        </button>
-
-        <button
-          className={`nav-item ${
-            currentPage === "map-monitoring" ? "active" : ""
-          }`}
-          onClick={() => setCurrentPage("map-monitoring")}
-        >
-          <span>⌖</span>
-          Map Monitoring
         </button>
 
         <button
@@ -488,6 +547,7 @@ function OfficerDashboard() {
 
   const [currentPage, setCurrentPage] = useState("dashboard");
   const [selectedComplaint, setSelectedComplaint] = useState(null);
+  const [selectedCivicIssue, setSelectedCivicIssue] = useState(null);
 
   // ==================================================
   // SEARCH AND FILTER STATES
@@ -496,6 +556,17 @@ function OfficerDashboard() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [priorityFilter, setPriorityFilter] = useState("All");
+  const [activityNow, setActivityNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (currentPage !== "dashboard") return undefined;
+
+    const timer = setInterval(() => {
+      setActivityNow(Date.now());
+    }, 60_000);
+
+    return () => clearInterval(timer);
+  }, [currentPage]);
 
   // ==================================================
   // ASSIGNED COMPLAINT DATA
@@ -504,6 +575,7 @@ function OfficerDashboard() {
   const officerToken = getOfficerToken();
 
   const [complaints, setComplaints] = useState([]);
+  const [civicIssues, setCivicIssues] = useState([]);
   const [complaintsLoading, setComplaintsLoading] = useState(
     () => Boolean(officerToken)
   );
@@ -543,9 +615,20 @@ function OfficerDashboard() {
         const mappedComplaints = response.complaints.map(
           mapOfficerComplaint
         );
+        const mappedCivicIssues = Array.isArray(response.civic_issues)
+          ? response.civic_issues.map(mapOfficerCivicIssue)
+          : mappedComplaints.map((complaint) =>
+              mapOfficerCivicIssue({
+                ...complaint,
+                issueCode: complaint.civicIssueCode || complaint.id,
+                reportCount: 1,
+                reports: [complaint],
+              })
+            );
 
         if (active) {
           setComplaints(mappedComplaints);
+          setCivicIssues(mappedCivicIssues);
           setSelectedComplaint((current) =>
             current
               ? mappedComplaints.find(
@@ -743,9 +826,14 @@ function OfficerDashboard() {
       throw error;
     }
 
+    const updatedReportIds = new Set(
+      selectedCivicIssue?.reports?.map((report) => report.id) || [
+        complaintId,
+      ]
+    );
     setComplaints((current) =>
       current.map((complaint) =>
-        complaint.id === complaintId
+        updatedReportIds.has(complaint.id)
           ? {
               ...complaint,
               status: newStatus,
@@ -769,6 +857,30 @@ function OfficerDashboard() {
           }
         : current
     );
+    setSelectedCivicIssue((current) =>
+      current
+        ? {
+            ...current,
+            status: newStatus,
+            reports: current.reports?.map((report) => ({
+              ...report,
+              status: newStatus,
+              resolutionRemarks:
+                updateData.resolutionRemarks ||
+                updateData.remarks ||
+                report.resolutionRemarks,
+            })),
+          }
+        : current
+    );
+    setCivicIssues((current) =>
+      current.map((issue) =>
+        issue.id === selectedCivicIssue?.id
+          ? { ...issue, status: newStatus }
+          : issue
+      )
+    );
+    setComplaintRetry((retry) => retry + 1);
   };
 
   // ==================================================
@@ -802,31 +914,39 @@ function OfficerDashboard() {
   // FILTER COMPLAINTS
   // ==================================================
 
-  const filteredComplaints = officerComplaints.filter(
-    (complaint) => {
-      const search = searchTerm.trim().toLowerCase();
+  const filteredCivicIssues = civicIssues.filter((issue) => {
+    const search = searchTerm.trim().toLowerCase();
+    const matchesSearch =
+      String(issue.id).toLowerCase().includes(search) ||
+      String(issue.type).toLowerCase().includes(search) ||
+      String(issue.location).toLowerCase().includes(search);
+    const matchesStatus =
+      statusFilter === "All" ||
+      normalizeText(issue.status) === normalizeText(statusFilter);
+    const matchesPriority =
+      priorityFilter === "All" ||
+      normalizeText(issue.priority) === normalizeText(priorityFilter);
+    return matchesSearch && matchesStatus && matchesPriority;
+  });
+  const visibleCivicIssues = filteredCivicIssues.slice(0, 5);
 
-      const matchesSearch = String(complaint.id)
-        .toLowerCase()
-        .includes(search);
+  const recentActivities = useMemo(() => {
+    const cutoff = activityNow - 24 * 60 * 60 * 1000;
 
-      const matchesStatus =
-        statusFilter === "All" ||
-        normalizeText(complaint.status) ===
-          normalizeText(statusFilter);
-
-      const matchesPriority =
-        priorityFilter === "All" ||
-        normalizeText(complaint.priority) ===
-          normalizeText(priorityFilter);
-
-      return (
-        matchesSearch &&
-        matchesStatus &&
-        matchesPriority
-      );
-    }
-  );
+    return officerComplaints
+      .map((complaint) => ({
+        complaint,
+        timestamp: getComplaintTimestamp(complaint),
+      }))
+      .filter(
+        ({ timestamp }) =>
+          timestamp !== null &&
+          timestamp >= cutoff &&
+          timestamp <= activityNow
+      )
+      .sort((first, second) => second.timestamp - first.timestamp)
+      .slice(0, 5);
+  }, [officerComplaints, activityNow]);
 
   // ==================================================
   // MAP LOCATIONS
@@ -834,29 +954,43 @@ function OfficerDashboard() {
 
   const officerMapLocations = useMemo(
     () =>
-      officerComplaints.filter(
+      civicIssues.filter(
         (complaint) =>
           complaint.lat != null &&
           complaint.lng != null &&
           Number.isFinite(Number(complaint.lat)) &&
           Number.isFinite(Number(complaint.lng))
       ),
-    [officerComplaints]
+    [civicIssues]
   );
 
   // ==================================================
   // OPEN COMPLAINT
   // ==================================================
 
-  const openComplaint = (complaint) => {
-    const authorizedComplaint = officerComplaints.find(
-      (item) => item.id === complaint.id
-    );
-
-    if (!authorizedComplaint) return;
-
-    setSelectedComplaint(authorizedComplaint);
-    setCurrentPage("details");
+  const openCivicIssue = async (issue) => {
+    try {
+      const { civic_issue: civicIssue, reports } =
+        issue.reports?.length > 0
+          ? { civic_issue: issue, reports: issue.reports }
+          : await getOfficerCivicIssue(issue.id);
+      const mappedReports = reports.map(mapOfficerComplaint);
+      if (mappedReports.length === 0) {
+        throw new Error("No complaint reports are available for this issue.");
+      }
+      const mappedIssue = {
+        ...mapOfficerCivicIssue(civicIssue),
+        reports: mappedReports,
+      };
+      setSelectedComplaint(mappedReports[0]);
+      setSelectedCivicIssue(mappedIssue);
+      setCurrentPage("details");
+    } catch (error) {
+      console.error("Unable to load civic issue details:", error);
+      setComplaintsError(
+        error.message || "Unable to load civic issue details."
+      );
+    }
   };
 
   // ==================================================
@@ -884,12 +1018,11 @@ function OfficerDashboard() {
   if (currentPage === "complaints") {
     return renderPage(
       <MyComplaints
-        complaints={officerComplaints}
-        currentOfficerName={currentOfficerName}
+        civicIssues={civicIssues}
         complaintsLoading={complaintsLoading}
         complaintsError={complaintsError}
         onBack={() => setCurrentPage("dashboard")}
-        onViewComplaint={openComplaint}
+        onViewCivicIssue={openCivicIssue}
       />
     );
   }
@@ -918,6 +1051,7 @@ function OfficerDashboard() {
       <ComplaintDetails
         key={selectedComplaint?.mongoId || selectedComplaint?.id}
         complaint={selectedComplaint}
+        civicIssue={selectedCivicIssue}
         onBack={() => setCurrentPage("complaints")}
         onStatusUpdate={handleStatusUpdate}
       />
@@ -1056,7 +1190,7 @@ function OfficerDashboard() {
   // ==================================================
 
   return renderPage(
-    <>
+    <div className="officer-dashboard">
       <header className="top-header">
         <div>
           <h1>
@@ -1141,7 +1275,7 @@ function OfficerDashboard() {
       <section className="stats-grid">
         <div className="stat-card">
           <div className="stat-icon green">▣</div>
-          <div>
+          <div className="stat-card-content">
             <p>Total Assigned</p>
             <h2>{totalAssigned}</h2>
             <span>Complaints assigned to you</span>
@@ -1150,7 +1284,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon yellow">◷</div>
-          <div>
+          <div className="stat-card-content">
             <p>Pending</p>
             <h2>{pendingCount}</h2>
             <span>Awaiting action</span>
@@ -1159,7 +1293,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon blue">✣</div>
-          <div>
+          <div className="stat-card-content">
             <p>In Progress</p>
             <h2>{inProgressCount}</h2>
             <span>Currently being handled</span>
@@ -1168,7 +1302,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon green">✓</div>
-          <div>
+          <div className="stat-card-content">
             <p>Completed</p>
             <h2>{completedCount}</h2>
             <span>Resolved complaints</span>
@@ -1177,7 +1311,7 @@ function OfficerDashboard() {
 
         <div className="stat-card">
           <div className="stat-icon red">!</div>
-          <div>
+          <div className="stat-card-content">
             <p>High Priority</p>
             <h2>{highPriorityCount}</h2>
             <span>Need close attention</span>
@@ -1195,7 +1329,7 @@ function OfficerDashboard() {
             <div>
               <h2>Today's Assigned Complaints</h2>
               <p>
-                Complaints assigned to you by CitySathi AI
+                Nearby reports are grouped by issue, department, and region.
               </p>
             </div>
 
@@ -1256,7 +1390,7 @@ function OfficerDashboard() {
             <table>
               <thead>
                 <tr>
-                  <th>Complaint ID</th>
+                  <th>Civic Issue ID</th>
                   <th>Type</th>
                   <th>Location</th>
                   <th>Status</th>
@@ -1272,40 +1406,52 @@ function OfficerDashboard() {
                       Loading assigned complaints...
                     </td>
                   </tr>
-                ) : filteredComplaints.length > 0 ? (
-                  filteredComplaints.map((complaint) => (
-                    <tr key={complaint.id}>
-                      <td className="complaint-id">
-                        {complaint.id}
+                ) : visibleCivicIssues.length > 0 ? (
+                  visibleCivicIssues.map((issue) => (
+                    <tr key={issue.id}>
+                      <td className="complaint-id" title={issue.id}>
+                        {issue.id}
+                        {issue.reportCount > 1 && (
+                          <small className="issue-report-count">
+                            {issue.reportCount} reports
+                          </small>
+                        )}
                       </td>
 
-                      <td>{getComplaintType(complaint)}</td>
-                      <td>{complaint.location}</td>
+                      <td title={getComplaintType(issue)}>
+                        {getComplaintType(issue)}
+                      </td>
+                      <td
+                        className="civic-issue-location"
+                        title={issue.location}
+                      >
+                        {issue.location || "Location not provided"}
+                      </td>
 
                       <td>
                         <span
                           className={`status ${normalizeText(
-                            complaint.status
+                            issue.status
                           ).replace(/\s+/g, "-")}`}
                         >
-                          {complaint.status}
+                          {issue.status}
                         </span>
                       </td>
 
                       <td>
                         <span
                           className={`priority ${normalizeText(
-                            complaint.priority
+                            issue.priority
                           )}`}
                         >
-                          {complaint.priority}
+                          {issue.priority}
                         </span>
                       </td>
 
                       <td>
                         <button
                           className="view-btn"
-                          onClick={() => openComplaint(complaint)}
+                          onClick={() => openCivicIssue(issue)}
                         >
                           👁 View
                         </button>
@@ -1314,13 +1460,7 @@ function OfficerDashboard() {
                   ))
                 ) : (
                   <tr>
-                    <td
-                      colSpan="6"
-                      style={{
-                        textAlign: "center",
-                        padding: "30px",
-                      }}
-                    >
+                    <td colSpan="6" className="table-empty">
                       No complaints found for the selected filters.
                     </td>
                   </tr>
@@ -1365,123 +1505,48 @@ function OfficerDashboard() {
             </button>
           </div>
 
-          {officerComplaints.length > 0 ? (
-            officerComplaints.map((complaint, index) => (
-              <div className="activity" key={complaint.id}>
-                <div
-                  className={`activity-icon ${
-                    isCompleted(complaint.status)
-                      ? "green"
-                      : normalizeText(complaint.status) === "in progress"
-                      ? "blue"
-                      : "yellow"
-                  }`}
-                >
-                  {isCompleted(complaint.status)
-                    ? "✓"
-                    : normalizeText(complaint.status) === "in progress"
-                    ? "✣"
-                    : "!"}
-                </div>
-
-                <div>
-                  <strong>
+          {recentActivities.length > 0 ? (
+            <div className="activity-list">
+              {recentActivities.map(({ complaint, timestamp }) => (
+                <div className="activity" key={complaint.id}>
+                  <div
+                    className={`activity-icon ${
+                      isCompleted(complaint.status)
+                        ? "green"
+                        : normalizeText(complaint.status) === "in progress"
+                        ? "blue"
+                        : "yellow"
+                    }`}
+                  >
                     {isCompleted(complaint.status)
-                      ? `Complaint completed: ${complaint.id}`
+                      ? "✓"
                       : normalizeText(complaint.status) === "in progress"
-                      ? `Work in progress: ${complaint.id}`
-                      : `New complaint assigned: ${complaint.id}`}
-                  </strong>
+                      ? "✣"
+                      : "!"}
+                  </div>
 
-                  <p>
-                    {getComplaintType(complaint)} • {complaint.location}
-                  </p>
+                  <div className="activity-content">
+                    <strong>{complaint.id}</strong>
+
+                    <p>
+                      {getComplaintType(complaint)} · Status: {complaint.status}
+                    </p>
+                  </div>
+
+                  <time dateTime={new Date(timestamp).toISOString()}>
+                    {formatRelativeTime(timestamp, activityNow)}
+                  </time>
                 </div>
-
-                <span>
-                  {index === 0
-                    ? "Recently"
-                    : `${index * 15} min ago`}
-                </span>
-              </div>
-            ))
+              ))}
+            </div>
           ) : (
-            <p
-              style={{
-                padding: "20px",
-                textAlign: "center",
-              }}
-            >
-              No recent activity.
+            <p className="activity-empty">
+              No recent activity in the last 24 hours.
             </p>
           )}
         </div>
-
-        {/* QUICK ACTIONS */}
-
-        <div className="card quick-card">
-          <div className="card-header">
-            <h2>Quick Actions</h2>
-          </div>
-
-          <div className="quick-grid">
-            <button
-              onClick={() => setCurrentPage("complaints")}
-            >
-              <span>▣</span>
-              <div>
-                <strong>View My Complaints</strong>
-                <small>Check AI-assigned complaints</small>
-              </div>
-            </button>
-
-            <button
-              onClick={() => setCurrentPage("map-monitoring")}
-            >
-              <span>🗺️</span>
-              <div>
-                <strong>Map Monitoring</strong>
-                <small>View your complaint locations</small>
-              </div>
-            </button>
-
-            <button
-              onClick={() => {
-                if (officerComplaints.length > 0) {
-                  openComplaint(officerComplaints[0]);
-                }
-              }}
-            >
-              <span>👁</span>
-              <div>
-                <strong>View Complaint Details</strong>
-                <small>Review complaint information</small>
-              </div>
-            </button>
-
-            <button
-              onClick={() => setCurrentPage("history")}
-            >
-              <span>◷</span>
-              <div>
-                <strong>View History</strong>
-                <small>See completed complaints</small>
-              </div>
-            </button>
-
-            <button
-              onClick={() => setCurrentPage("profile")}
-            >
-              <span>●</span>
-              <div>
-                <strong>Officer Profile</strong>
-                <small>View your officer information</small>
-              </div>
-            </button>
-          </div>
-        </div>
       </section>
-    </>
+    </div>
   );
 }
 
