@@ -12,6 +12,9 @@
 }
 
 .rm-leaflet-map {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
   width: 100%;
   height: 370px;
   border: 1px solid var(--ad-border);

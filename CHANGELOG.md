@@ -4,6 +4,7 @@
 
 ### Responsive interface
 - Matched Administrator and Officer mobile navigation to the existing Citizen drawer pattern, including touch-friendly controls, backdrop dismissal, Escape handling, and scroll locking.
+- Isolated Administrator Leaflet map stacking contexts so map panes remain confined to their own containers instead of painting over mobile navigation or unrelated page content.
 - Improved Administrator and Officer tablet/mobile layouts for navigation, dashboard grids, tables, maps, forms, dropdowns and modals while preserving existing routes and workflows.
 - Kept the existing responsive portal selection design and confirmed the Citizen application remains unchanged.
 - Fixed the missing viewport metadata that caused physical phones to render the Authority app at desktop layout width; portal cards now stack below 768px.

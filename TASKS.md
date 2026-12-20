@@ -47,6 +47,12 @@
 
 ## Responsive UI Corrections
 
+### Administrator map stacking correction
+- Isolated the stacking context of the Administrator complaint and region maps so Leaflet's high-z-index panes remain inside their own map containers and cannot cover the mobile sidebar/backdrop or unrelated page content.
+- Confirmed Administrator routes are distinct React Router routes that mount their corresponding page; sidebar open/close state does not select or retain another page.
+- `admin-app` production build passed after the CSS change.
+- Requested mobile navigation sequences at 390 × 844px and 412 × 915px remain pending browser verification; local Administrator API/auth fixture requests did not complete successfully in the browser harness.
+
 ### Completed and verified
 - Added the missing mobile viewport meta tag to the Authority app entry point so phone browsers use the device width and activate responsive breakpoints.
 - Stacked portal cards through 767.98px while retaining the two-column layout at 768px and above.
