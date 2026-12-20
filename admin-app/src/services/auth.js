@@ -1,8 +1,4 @@
-export const API_URL = (
-  import.meta.env.VITE_API_BASE_URL ||
-  import.meta.env.VITE_API_URL ||
-  "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
+import { API_BASE_URL } from "./apiConfig";
 
 const SESSION_KEYS = [
   "access_token",
@@ -51,7 +47,7 @@ export async function loginAuthority(portal, email, password) {
   let response;
 
   try {
-    response = await fetch(`${API_URL}/auth/${portal}/login`, {
+    response = await fetch(`${API_BASE_URL}/auth/${portal}/login`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password }),

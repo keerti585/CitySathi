@@ -1,4 +1,4 @@
-import { API_URL } from "./auth";
+import { API_BASE_URL } from "./apiConfig";
 
 async function request(path, options = {}) {
   const token = localStorage.getItem("access_token");
@@ -8,7 +8,7 @@ async function request(path, options = {}) {
 
   let response;
   try {
-    response = await fetch(`${API_URL}${path}`, { ...options, headers });
+    response = await fetch(`${API_BASE_URL}${path}`, { ...options, headers });
   } catch (error) {
     if (error instanceof TypeError) {
       throw new Error(

@@ -1,9 +1,9 @@
-import { API_URL } from "./auth";
+import { API_BASE_URL } from "./apiConfig";
 
 async function postSetup(path, body) {
   let response;
   try {
-    response = await fetch(`${API_URL}/officer/setup/${path}`, {
+    response = await fetch(`${API_BASE_URL}/officer/setup/${path}`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),

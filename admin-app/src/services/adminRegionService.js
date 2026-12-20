@@ -1,4 +1,4 @@
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
+import { API_BASE_URL } from "./apiConfig";
 const REQUEST_TIMEOUT_MS = 15000;
 const REGIONS_PATH = "/admin/regions";
 
