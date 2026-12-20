@@ -737,13 +737,13 @@ function MyReports() {
                     return (
                       <Fragment key={getId(complaint) || index}>
                         <tr>
-                          <td>
+                          <td data-label={t("reports.complaint")}>
                             <strong className="citizen-complaint-id">
                               {getDisplayComplaintCode(complaint, t)}
                             </strong>
                           </td>
 
-                          <td>
+                          <td data-label={t("reports.issueCategory")}>
                             <strong>{getIssue(complaint)}</strong>
 
                             <span className="citizen-table-subtitle">
@@ -753,9 +753,11 @@ function MyReports() {
                             </span>
                           </td>
 
-                          <td>{formatDate(getDate(complaint))}</td>
+                          <td data-label={t("reports.dateSubmitted")}>
+                            {formatDate(getDate(complaint))}
+                          </td>
 
-                          <td>
+                          <td data-label={t("reports.status")}>
                             <span
                               className={`citizen-status-badge status-${getStatus(
                                 complaint
@@ -765,7 +767,7 @@ function MyReports() {
                             </span>
                           </td>
 
-                          <td>
+                          <td data-label={t("reports.action")}>
                             <button
                               className="citizen-view-btn"
                               onClick={() =>
