@@ -242,7 +242,7 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
       },
       {
         enableHighAccuracy: true,
-        timeout: 30000,
+        timeout: 15000,
         maximumAge: 0,
       }
     );
@@ -262,6 +262,42 @@ function LocationPicker({ onLocationSelect, initialLocation = null }) {
       coordinates.lng
     );
   }
+
+  useEffect(() => {
+    if (!navigator.geolocation) return;
+
+    navigator.geolocation.getCurrentPosition(
+      (result) => {
+        void selectLocation(
+          result.coords.latitude,
+          result.coords.longitude,
+          "gps",
+          result.coords.accuracy
+        );
+      },
+      (error) => {
+        let message =
+          "Unable to fetch GPS location. Please search or select on the map.";
+        if (error.code === error.PERMISSION_DENIED) {
+          message =
+            "Location permission denied. Allow location access in your browser settings.";
+        } else if (error.code === error.POSITION_UNAVAILABLE) {
+          message =
+            "Your device could not determine your location. Please try again.";
+        } else if (error.code === error.TIMEOUT) {
+          message =
+            "Location request timed out. Please try again.";
+        }
+        setStatus(message);
+        setLoading(false);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 15000,
+        maximumAge: 0,
+      }
+    );
+  }, []);
 
   return (
     <div className="location-picker">

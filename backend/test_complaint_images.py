@@ -4,7 +4,7 @@ import unittest
 from io import BytesIO
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import ANY, MagicMock, Mock, patch
 
 from bson import ObjectId
 from fastapi import HTTPException
@@ -15,6 +15,10 @@ from app.dependencies import auth_dependencies
 from app.dependencies.auth_dependencies import get_current_user
 from app.main import app
 from app.routes import complaint_routes
+from app.services.image_processing import (
+    InvalidComplaintImage,
+    prepare_compressed_complaint_image,
+)
 from app.services import gridfs_service
 
 
@@ -79,6 +83,29 @@ class ComplaintImageTests(unittest.TestCase):
         self.collection.insert_one.return_value = SimpleNamespace(
             inserted_id=self.complaint_id,
         )
+
+    def test_compressed_storage_image_is_resized_and_stripped(self):
+        source = BytesIO()
+        Image.new("RGB", (2000, 1000), "red").save(
+            source,
+            format="JPEG",
+            exif=Image.Exif(),
+        )
+
+        content, content_type, filename = prepare_compressed_complaint_image(
+            source.getvalue()
+        )
+
+        with Image.open(BytesIO(content)) as stored:
+            self.assertEqual(stored.size, (1600, 800))
+            self.assertEqual(stored.format, "JPEG")
+            self.assertFalse(stored.info.get("exif"))
+        self.assertEqual(content_type, "image/jpeg")
+        self.assertEqual(filename, "complaint-image.jpg")
+
+    def test_corrupted_storage_image_is_rejected(self):
+        with self.assertRaises(InvalidComplaintImage):
+            prepare_compressed_complaint_image(b"not-an-image")
 
     def test_officer_auth_resolves_the_active_profile_from_officer_claims(self):
         payload = {
@@ -172,11 +199,13 @@ class ComplaintImageTests(unittest.TestCase):
             "ensure_civic_issue",
             return_value=None,
         )
-        if prediction:
+        if (
+            image.content_type in complaint_routes.ALLOWED_IMAGE_TYPES
+            and len(image.contents) <= complaint_routes.MAX_IMAGE_SIZE
+        ):
             buffer = BytesIO()
             Image.new("RGB", (1, 1)).save(buffer, format="PNG")
-            image = FakeUpload(contents=buffer.getvalue())
-            arguments["image"] = image
+            arguments["image"] = FakeUpload(contents=buffer.getvalue())
         with assignment_patch, detection_patch, grouping_patch:
             return asyncio.run(complaint_routes.create_complaint(**arguments))
 
@@ -216,9 +245,9 @@ class ComplaintImageTests(unittest.TestCase):
         self.assertEqual(result["image_id"], str(self.image_id))
         self.assertEqual(result["complaint_code"], "CI000001")
         upload.assert_called_once_with(
-            b"image-bytes",
-            filename="complaint.png",
-            content_type="image/png",
+            ANY,
+            filename="complaint-image.jpg",
+            content_type="image/jpeg",
         )
         notify.assert_called_once()
         self.assertEqual(

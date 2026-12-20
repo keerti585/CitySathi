@@ -42,7 +42,11 @@ from app.services.complaint_email_notification_service import (
     notify_citizen_complaint_resolved,
 )
 from app.services.priority_service import evaluate_complaint_priority
-from PIL import Image, UnidentifiedImageError
+from app.services.image_processing import (
+    InvalidComplaintImage,
+    prepare_compressed_complaint_image,
+)
+from PIL import Image, ImageOps, UnidentifiedImageError
 from app.ai.issue_detector import detect_issue
 
 
@@ -532,6 +536,8 @@ async def create_complaint(
     address: str = Form(...),
     latitude: float | None = Form(None),
     longitude: float | None = Form(None),
+    gps_accuracy: float | None = Form(None),
+    location_source: str = Form("manual"),
     category: str | None = Form(None),
     detected_issue: str | None = Form(None),
     confidence: float | None = Form(None),
@@ -539,6 +545,11 @@ async def create_complaint(
     image: UploadFile = File(...),
     current_user: dict = Depends(require_role("citizen")),
 ):
+    if hasattr(gps_accuracy, "default"):
+        gps_accuracy = gps_accuracy.default
+    if hasattr(location_source, "default"):
+        location_source = location_source.default
+
     # 1. Validate image type
     if image.content_type not in ALLOWED_IMAGE_TYPES:
         raise HTTPException(
@@ -561,8 +572,30 @@ async def create_complaint(
             detail="Image size must not exceed 5 MB.",
         )
 
+    if (latitude is None) != (longitude is None):
+        raise HTTPException(
+            status_code=400,
+            detail="Latitude and longitude must be provided together.",
+        )
+    if latitude is not None:
+        if not math.isfinite(latitude) or not -90 <= latitude <= 90:
+            raise HTTPException(status_code=400, detail="Latitude is invalid.")
+        if not math.isfinite(longitude) or not -180 <= longitude <= 180:
+            raise HTTPException(status_code=400, detail="Longitude is invalid.")
+    if gps_accuracy is not None:
+        if not math.isfinite(gps_accuracy) or gps_accuracy < 0:
+            raise HTTPException(status_code=400, detail="GPS accuracy is invalid.")
+
+    normalized_location_source = location_source.strip().lower()[:40] or "manual"
+
     try:
-        uploaded_image = Image.open(io.BytesIO(image_contents)).convert("RGB")
+        uploaded_image = Image.open(io.BytesIO(image_contents))
+        if uploaded_image.format not in {"JPEG", "PNG", "WEBP"}:
+            raise HTTPException(
+                status_code=400,
+                detail="Only JPEG, PNG and WEBP images are supported.",
+            )
+        uploaded_image = ImageOps.exif_transpose(uploaded_image).convert("RGB")
         ai_prediction = detect_issue(uploaded_image)
     except (UnidentifiedImageError, OSError):
         ai_prediction = {
@@ -602,12 +635,19 @@ async def create_complaint(
         longitude=longitude,
     )
 
-    # 3. Upload image to GridFS
+    # 3. Create and upload a separate compressed storage copy.
+    try:
+        stored_image_contents, stored_content_type, stored_filename = (
+            prepare_compressed_complaint_image(image_contents)
+        )
+    except InvalidComplaintImage as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
     try:
         image_id = upload_complaint_image(
-            image_contents,
-            filename=image.filename or "complaint-image",
-            content_type=image.content_type,
+            stored_image_contents,
+            filename=stored_filename,
+            content_type=stored_content_type,
         )
     except PyMongoError as exc:
         logger.exception("GridFS image upload failed.")
@@ -632,6 +672,10 @@ async def create_complaint(
                 "latitude": latitude,
                 "longitude": longitude,
             },
+            "latitude": latitude,
+            "longitude": longitude,
+            "gps_accuracy": gps_accuracy,
+            "location_source": normalized_location_source,
             "image_id": image_id,
             "complaint_code": complaint_code,
             "status": "Pending",
