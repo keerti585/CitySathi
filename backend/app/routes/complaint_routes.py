@@ -49,7 +49,9 @@ from app.services.image_processing import (
 from PIL import Image, ImageOps, UnidentifiedImageError
 from app.ai.issue_detector import (
     AnnotatedImageGenerationError,
+    CivicImageVerificationUnavailable,
     detect_issue,
+    verify_civic_image,
 )
 
 
@@ -599,10 +601,33 @@ async def create_complaint(
                 detail="Only JPEG, PNG and WEBP images are supported.",
             )
         uploaded_image = ImageOps.exif_transpose(uploaded_image).convert("RGB")
+        try:
+            classification = verify_civic_image(
+                image_contents,
+                image.content_type,
+            )
+        except CivicImageVerificationUnavailable as exc:
+            logger.warning("Gemini image verification is unavailable.")
+            raise HTTPException(
+                status_code=503,
+                detail="Image verification is temporarily unavailable. Please try again.",
+            ) from exc
+        if classification == "non_civic":
+            raise HTTPException(
+                status_code=422,
+                detail="This image does not show a visible civic issue. Please upload an image of a civic problem.",
+            )
+        if classification == "uncertain":
+            raise HTTPException(
+                status_code=422,
+                detail="We couldn't verify a civic issue in this image. Please upload a clearer image.",
+            )
         ai_prediction = detect_issue(
             uploaded_image,
             include_annotated_image=True,
         )
+    except HTTPException:
+        raise
     except (UnidentifiedImageError, OSError):
         ai_prediction = {
             "success": False,

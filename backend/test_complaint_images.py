@@ -14,7 +14,8 @@ from pymongo.errors import AutoReconnect, DuplicateKeyError
 from app.dependencies import auth_dependencies
 from app.dependencies.auth_dependencies import get_current_user
 from app.main import app
-from app.routes import complaint_routes
+from app.routes import citizen_complaint_routes, complaint_routes
+from app.ai.issue_detector import CivicImageVerificationUnavailable
 from app.services.image_processing import (
     InvalidComplaintImage,
     prepare_compressed_complaint_image,
@@ -149,6 +150,10 @@ class ComplaintImageTests(unittest.TestCase):
         authoritative_prediction=None,
         assignment_result=None,
         assignment_error=None,
+        verification_result="civic",
+        verification_error=None,
+        verification_mock=None,
+        detection_mock=None,
     ):
         arguments = {
             "description": "  Broken streetlight  ",
@@ -193,6 +198,9 @@ class ComplaintImageTests(unittest.TestCase):
             )
         )
         detection_patch = (
+            patch.object(complaint_routes, "detect_issue", new=detection_mock)
+            if detection_mock is not None
+            else
             patch.object(
                 complaint_routes,
                 "detect_issue",
@@ -201,6 +209,24 @@ class ComplaintImageTests(unittest.TestCase):
             if prediction
             else patch.object(complaint_routes, "detect_issue")
         )
+        if verification_mock is not None:
+            verification_patch = patch.object(
+                complaint_routes,
+                "verify_civic_image",
+                new=verification_mock,
+            )
+        elif verification_error is not None:
+            verification_patch = patch.object(
+                complaint_routes,
+                "verify_civic_image",
+                side_effect=verification_error,
+            )
+        else:
+            verification_patch = patch.object(
+                complaint_routes,
+                "verify_civic_image",
+                return_value=verification_result,
+            )
         grouping_patch = patch.object(
             complaint_routes.civic_issue_service,
             "ensure_civic_issue",
@@ -214,8 +240,85 @@ class ComplaintImageTests(unittest.TestCase):
             Image.new("RGB", (1, 1)).save(buffer, format="PNG")
             arguments["image"] = FakeUpload(contents=buffer.getvalue())
         self.last_uploaded_contents = arguments["image"].contents
-        with assignment_patch, detection_patch, grouping_patch:
+        with assignment_patch, detection_patch, grouping_patch, verification_patch:
             return asyncio.run(complaint_routes.create_complaint(**arguments))
+
+    def test_gemini_civic_verification_precedes_yolo_detection(self):
+        prediction = {
+            "success": True,
+            "category": "pothole",
+            "detected_issue": "Pothole",
+            "confidence": 0.91,
+        }
+        workflow = Mock()
+        verification = Mock(return_value="civic")
+        detection = Mock(return_value=prediction)
+        workflow.attach_mock(verification, "verify")
+        workflow.attach_mock(detection, "detect")
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(complaint_routes, "upload_complaint_image", return_value=self.image_id),
+            patch.object(complaint_routes, "create_complaint_submitted_notification"),
+        ):
+            self.submit_complaint(
+                FakeUpload(),
+                prediction=prediction,
+                verification_mock=verification,
+                detection_mock=detection,
+            )
+
+        self.assertEqual(
+            [call[0] for call in workflow.mock_calls],
+            ["verify", "detect"],
+        )
+        verification.assert_called_once_with(self.last_uploaded_contents, "image/png")
+        detection.assert_called_once()
+
+    def test_non_civic_and_uncertain_images_stop_before_submission(self):
+        for classification in ("non_civic", "uncertain"):
+            with self.subTest(classification=classification):
+                detection = Mock()
+                upload = Mock()
+                with (
+                    patch.object(
+                        complaint_routes,
+                        "upload_complaint_image",
+                        new=upload,
+                    ),
+                    self.assertRaises(HTTPException) as raised,
+                ):
+                    self.submit_complaint(
+                        FakeUpload(),
+                        verification_result=classification,
+                        detection_mock=detection,
+                    )
+
+                self.assertEqual(raised.exception.status_code, 422)
+                detection.assert_not_called()
+                upload.assert_not_called()
+                self.collection.insert_one.assert_not_called()
+
+    def test_gemini_failure_returns_retryable_error_without_yolo(self):
+        detection = Mock()
+        with self.assertRaises(HTTPException) as raised:
+            self.submit_complaint(
+                FakeUpload(),
+                verification_error=CivicImageVerificationUnavailable(
+                    "internal API details"
+                ),
+                detection_mock=detection,
+            )
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn("Please try again", raised.exception.detail)
+        self.assertNotIn("internal API details", raised.exception.detail)
+        detection.assert_not_called()
 
     def test_submit_stores_gridfs_id_and_returns_it(self):
         with (
@@ -1053,6 +1156,134 @@ class ComplaintImageTests(unittest.TestCase):
 
         self.assertEqual(status, 200)
         self.assertEqual(json.loads(body), [])
+
+    def _citizen_complaint_request(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (2, 2), "white").save(image_buffer, format="PNG")
+        return (
+            citizen_complaint_routes.CitizenComplaintCreateRequest(
+                location="Main Street",
+                image_data="data:image/png;base64,dGVzdA==",
+            ),
+            image_buffer.getvalue(),
+        )
+
+    def test_json_submission_verifies_civic_image_before_yolo(self):
+        body, image_bytes = self._citizen_complaint_request()
+        prediction = {
+            "success": True,
+            "category_label": "Pothole",
+            "annotated_image": b"annotated-png",
+        }
+        workflow = Mock()
+        verification = Mock(return_value="civic")
+        detection = Mock(return_value=prediction)
+        workflow.attach_mock(verification, "verify")
+        workflow.attach_mock(detection, "detect")
+
+        with (
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "decode_image_data",
+                return_value=("image/png", image_bytes),
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                new=verification,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+                new=detection,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "upload_complaint_image",
+                return_value=self.annotated_image_id,
+            ),
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "create_complaint",
+                return_value={"complaint_id": "created"},
+            ) as create,
+        ):
+            result = citizen_complaint_routes.submit_complaint(
+                body,
+                citizen={
+                    "id": str(self.citizen_id),
+                    "name": "Citizen",
+                    "email": "citizen@example.com",
+                },
+            )
+
+        self.assertEqual(result, {"complaint_id": "created"})
+        self.assertEqual(
+            [call[0] for call in workflow.mock_calls],
+            ["verify", "detect"],
+        )
+        verification.assert_called_once_with(image_bytes, "image/png")
+        detection.assert_called_once()
+        create.assert_called_once()
+
+    def test_json_submission_rejects_uncertain_image_without_yolo(self):
+        body, image_bytes = self._citizen_complaint_request()
+        with (
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "decode_image_data",
+                return_value=("image/png", image_bytes),
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                return_value="uncertain",
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+            ) as detection,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                citizen_complaint_routes.submit_complaint(
+                    body,
+                    citizen={"id": str(self.citizen_id)},
+                )
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertIn("clearer image", raised.exception.detail)
+        detection.assert_not_called()
+
+    def test_json_submission_returns_retryable_error_when_gemini_fails(self):
+        body, image_bytes = self._citizen_complaint_request()
+        with (
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "decode_image_data",
+                return_value=("image/png", image_bytes),
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                side_effect=CivicImageVerificationUnavailable(
+                    "internal API details"
+                ),
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+            ) as detection,
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                citizen_complaint_routes.submit_complaint(
+                    body,
+                    citizen={"id": str(self.citizen_id)},
+                )
+
+        self.assertEqual(raised.exception.status_code, 503)
+        self.assertIn("Please try again", raised.exception.detail)
+        self.assertNotIn("internal API details", raised.exception.detail)
+        detection.assert_not_called()
 
 
 if __name__ == "__main__":

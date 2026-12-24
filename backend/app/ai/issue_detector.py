@@ -4,6 +4,7 @@ from pathlib import Path
 from PIL import Image
 from ultralytics import YOLO
 
+from app.ai.gemini_image_classifier import classify_civic_image
 from app.services.complaint_assignment_service import (
     category_label,
     normalize_category,
@@ -13,15 +14,32 @@ from app.services.complaint_assignment_service import (
 MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
 
 DETECTION_MODEL_PATH = MODEL_DIR / "citysathi_yolo11n_v2.pt"
-CLASSIFIER_MODEL_PATH = MODEL_DIR / "citysathi_civic_classifier.pt"
 
-# Load both models
-classifier = YOLO(str(CLASSIFIER_MODEL_PATH))
 model = YOLO(str(DETECTION_MODEL_PATH))
+
+
+class CivicImageVerificationUnavailable(RuntimeError):
+    pass
 
 
 class AnnotatedImageGenerationError(RuntimeError):
     pass
+
+
+def verify_civic_image(image_bytes: bytes, mime_type: str) -> str:
+    try:
+        result = classify_civic_image(image_bytes, mime_type)
+    except Exception as exc:
+        raise CivicImageVerificationUnavailable from exc
+
+    if not isinstance(result, dict) or result.get("success") is not True:
+        raise CivicImageVerificationUnavailable
+
+    classification = result.get("classification")
+    if classification not in ("civic", "non_civic", "uncertain"):
+        raise CivicImageVerificationUnavailable
+
+    return classification
 
 
 def detect_issue(
@@ -29,52 +47,6 @@ def detect_issue(
     *,
     include_annotated_image: bool = False,
 ):
-
-    # =====================================
-    # STEP 1: CHECK CIVIC OR NON-CIVIC
-    # =====================================
-
-    classification = classifier.predict(
-        source=image,
-        imgsz=224,
-        verbose=False
-    )[0]
-
-    class_id = classification.probs.top1
-    confidence = float(classification.probs.top1conf)
-
-    predicted_class = classifier.names[class_id].lower().replace("-", "_")
-
-    # Reject non-civic images
-    if predicted_class == "non_civic":
-        return {
-            "success": False,
-            "is_civic": False,
-            "message": "Please upload an image related to a civic issue.",
-            "classification_confidence": round(confidence, 4)
-        }
-
-    # Reject unexpected classifier output
-    if predicted_class != "civic":
-        return {
-            "success": False,
-            "is_civic": None,
-            "message": "Unable to verify the uploaded image. Please try another image."
-        }
-
-    # Ask for another image when civic confidence is low
-    if confidence < 0.70:
-        return {
-            "success": False,
-            "is_civic": None,
-            "message": "The image is unclear. Please upload a clearer civic issue image.",
-            "classification_confidence": round(confidence, 4)
-        }
-
-    # =====================================
-    # STEP 2: RUN EXISTING YOLO DETECTOR
-    # =====================================
-
     results = model.predict(
         source=image,
         conf=0.25,
@@ -116,7 +88,6 @@ def detect_issue(
         "category_label": category_label(category),
         "detected_issue": detected_issue,
         "confidence": round(detection_confidence, 4),
-        "classification_confidence": round(confidence, 4)
     }
     if include_annotated_image:
         try:

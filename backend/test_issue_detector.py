@@ -23,17 +23,8 @@ class IssueDetectorTests(unittest.TestCase):
         boxes = FakeBoxes([0.91], [0])
         plot = Mock(return_value=np.zeros((3, 4, 3), dtype=np.uint8))
         yolo_result = SimpleNamespace(boxes=boxes, plot=plot)
-        classification = SimpleNamespace(
-            probs=SimpleNamespace(top1=0, top1conf=0.95)
-        )
 
         with (
-            patch.object(
-                issue_detector.classifier,
-                "predict",
-                return_value=[classification],
-            ) as classifier_predict,
-            patch.dict(issue_detector.classifier.model.names, {0: "civic"}, clear=True),
             patch.object(
                 issue_detector.model,
                 "predict",
@@ -46,7 +37,6 @@ class IssueDetectorTests(unittest.TestCase):
                 include_annotated_image=True,
             )
 
-        classifier_predict.assert_called_once()
         yolo_predict.assert_called_once_with(
             source=image,
             conf=0.25,
@@ -61,17 +51,8 @@ class IssueDetectorTests(unittest.TestCase):
         image = Image.new("RGB", (4, 3), "white")
         plot = Mock()
         yolo_result = SimpleNamespace(boxes=FakeBoxes([], []), plot=plot)
-        classification = SimpleNamespace(
-            probs=SimpleNamespace(top1=0, top1conf=0.95)
-        )
 
         with (
-            patch.object(
-                issue_detector.classifier,
-                "predict",
-                return_value=[classification],
-            ),
-            patch.dict(issue_detector.classifier.model.names, {0: "civic"}, clear=True),
             patch.object(issue_detector.model, "predict", return_value=[yolo_result]),
         ):
             result = issue_detector.detect_issue(
@@ -89,17 +70,8 @@ class IssueDetectorTests(unittest.TestCase):
             boxes=FakeBoxes([0.91], [0]),
             plot=Mock(side_effect=RuntimeError("plot failed")),
         )
-        classification = SimpleNamespace(
-            probs=SimpleNamespace(top1=0, top1conf=0.95)
-        )
 
         with (
-            patch.object(
-                issue_detector.classifier,
-                "predict",
-                return_value=[classification],
-            ),
-            patch.dict(issue_detector.classifier.model.names, {0: "civic"}, clear=True),
             patch.object(issue_detector.model, "predict", return_value=[yolo_result]),
             patch.dict(issue_detector.model.model.names, {0: "Pothole"}, clear=True),
         ):
@@ -108,6 +80,43 @@ class IssueDetectorTests(unittest.TestCase):
                     image,
                     include_annotated_image=True,
                 )
+
+    def test_gemini_verification_returns_classification(self):
+        with patch.object(
+            issue_detector,
+            "classify_civic_image",
+            return_value={"success": True, "classification": "civic"},
+        ) as classify:
+            result = issue_detector.verify_civic_image(b"image", "image/png")
+
+        self.assertEqual(result, "civic")
+        classify.assert_called_once_with(b"image", "image/png")
+
+    def test_gemini_non_civic_and_uncertain_are_not_service_failures(self):
+        for classification in ("non_civic", "uncertain"):
+            with self.subTest(classification=classification), patch.object(
+                issue_detector,
+                "classify_civic_image",
+                return_value={
+                    "success": True,
+                    "classification": classification,
+                },
+            ):
+                self.assertEqual(
+                    issue_detector.verify_civic_image(b"image", "image/png"),
+                    classification,
+                )
+
+    def test_gemini_failure_is_not_interpreted_as_non_civic(self):
+        with patch.object(
+            issue_detector,
+            "classify_civic_image",
+            return_value={"success": False, "message": "private details"},
+        ):
+            with self.assertRaises(
+                issue_detector.CivicImageVerificationUnavailable
+            ):
+                issue_detector.verify_civic_image(b"image", "image/png")
 
 
 if __name__ == "__main__":

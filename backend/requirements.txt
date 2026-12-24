@@ -17,3 +17,5 @@ python-multipart
 Pillow
 boto3
 pyproj
+google-genai
+python-dotenv

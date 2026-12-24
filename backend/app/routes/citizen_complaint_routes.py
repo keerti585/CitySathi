@@ -5,7 +5,9 @@ import io
 from PIL import Image, UnidentifiedImageError
 from app.ai.issue_detector import (
     AnnotatedImageGenerationError,
+    CivicImageVerificationUnavailable,
     detect_issue,
+    verify_civic_image,
 )
 
 import jwt
@@ -143,7 +145,29 @@ def submit_complaint(
                 detail="Invalid image file.",
             )
 
-        # Run binary classifier and YOLO detector
+        try:
+            classification = verify_civic_image(
+                bytes(image_binary),
+                content_type,
+            )
+        except CivicImageVerificationUnavailable as exc:
+            logger.warning("Gemini image verification is unavailable.")
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="Image verification is temporarily unavailable. Please try again.",
+            ) from exc
+
+        if classification == "non_civic":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="This image does not show a visible civic issue. Please upload an image of a civic problem.",
+            )
+        if classification == "uncertain":
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="We couldn't verify a civic issue in this image. Please upload a clearer image.",
+            )
+
         ai_result = detect_issue(image, include_annotated_image=True)
 
         # Reject non-civic or unsupported images
