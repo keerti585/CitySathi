@@ -11,6 +11,7 @@ import {
   getAdminNotifications,
   markAdminNotificationRead,
   markAllAdminNotificationsRead,
+  markAdminNotificationUnread,
 } from "../../services/adminNotificationService";
 
 function formatTimestamp(value) {
@@ -79,6 +80,19 @@ function AdminNotifications() {
     }
   }
 
+  async function toggleReadState(notification) {
+    try {
+      if (notification.read_at) {
+        await markAdminNotificationUnread(notification.id);
+      } else {
+        await markAdminNotificationRead(notification.id);
+      }
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message || "Unable to update the notification.");
+    }
+  }
+
   return (
     <div className={`ad-root ${sidebarOpen ? "ad-root-sidebar-open" : ""}`}>
       <AdminSidebar
@@ -139,8 +153,16 @@ function AdminNotifications() {
                       </span>
                       <span className="an-type">{item.type.replaceAll("_", " ")}</span>
                     </button>
-                    {item.read_at && <span className="an-read-label">Read</span>}
-                    {!item.read_at && <span className="an-read-label">Unread</span>}
+                    <button
+                      type="button"
+                      className="an-read-toggle"
+                      onClick={(event) => {
+                        event.stopPropagation();
+                        toggleReadState(item);
+                      }}
+                    >
+                      {item.read_at ? "Mark unread" : "Mark read"}
+                    </button>
                   </li>
                 ))}
               </ul>

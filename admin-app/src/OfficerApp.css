@@ -1655,6 +1655,9 @@ button:active {
 
 .officer-dashboard .complaint-id {
   font-size: 11px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .officer-dashboard .issue-report-count {

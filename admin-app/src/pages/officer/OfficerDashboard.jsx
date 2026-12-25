@@ -150,6 +150,21 @@ const mapOfficerCivicIssue = (record) => {
     ...record,
     id: record.issueCode || record.issue_code || record.id || "",
     mongoId: record.mongoId || record._id || "",
+    civicIssueCode: record.issueCode || record.issue_code || record.id || "",
+    primaryComplaintId:
+      record.primaryComplaintId ||
+      record.primary_complaint_id ||
+      (Array.isArray(record.complaintIds) ? record.complaintIds[0] : "") ||
+      (Array.isArray(record.associatedComplaintIds)
+        ? record.associatedComplaintIds[0]
+        : "") ||
+      "",
+    complaintIds:
+      Array.isArray(record.complaintIds)
+        ? record.complaintIds
+        : Array.isArray(record.associatedComplaintIds)
+          ? record.associatedComplaintIds
+          : [],
     type: record.type || record.category || "Not provided",
     status: record.status || "Pending",
     priority: record.priority || "Medium",
@@ -871,12 +886,29 @@ function OfficerDashboard() {
       );
     }
 
+    let statusHistoryEvent = null;
     try {
-      await updateOfficerComplaint(complaintId, {
+      const response = await updateOfficerComplaint(complaintId, {
         status: newStatus,
         remarks: updateData.remarks || updateData.resolutionRemarks || "",
         resolutionPhoto: updateData.resolutionPhoto || null,
       });
+      const latestHistory =
+        Array.isArray(response?.status_history)
+          ? response.status_history.at(-1)
+          : null;
+      const eventTime =
+        latestHistory?.created_at ||
+        latestHistory?.changed_at ||
+        response?.updatedAt ||
+        response?.resolutionDate ||
+        new Date().toISOString();
+      statusHistoryEvent = {
+        status: newStatus,
+        remarks: updateData.remarks || updateData.resolutionRemarks || "",
+        actor_role: "officer",
+        created_at: eventTime,
+      };
     } catch (error) {
       if (error.status === 409) {
         setComplaintRetry((retry) => retry + 1);
@@ -895,6 +927,12 @@ function OfficerDashboard() {
           ? {
               ...complaint,
               status: newStatus,
+              status_history: [
+                ...(Array.isArray(complaint.status_history)
+                  ? complaint.status_history
+                  : []),
+                ...(statusHistoryEvent ? [statusHistoryEvent] : []),
+              ],
               resolutionRemarks:
                 updateData.resolutionRemarks ||
                 updateData.remarks ||
@@ -908,6 +946,12 @@ function OfficerDashboard() {
         ? {
             ...current,
             status: newStatus,
+            status_history: [
+              ...(Array.isArray(current.status_history)
+                ? current.status_history
+                : []),
+              ...(statusHistoryEvent ? [statusHistoryEvent] : []),
+            ],
             resolutionRemarks:
               updateData.resolutionRemarks ||
               updateData.remarks ||
@@ -923,6 +967,12 @@ function OfficerDashboard() {
             reports: current.reports?.map((report) => ({
               ...report,
               status: newStatus,
+              status_history: [
+                ...(Array.isArray(report.status_history)
+                  ? report.status_history
+                  : []),
+                ...(statusHistoryEvent ? [statusHistoryEvent] : []),
+              ],
               resolutionRemarks:
                 updateData.resolutionRemarks ||
                 updateData.remarks ||
@@ -974,8 +1024,15 @@ function OfficerDashboard() {
 
   const filteredCivicIssues = civicIssues.filter((issue) => {
     const search = searchTerm.trim().toLowerCase();
+    const associatedIds = Array.isArray(issue.complaintIds)
+      ? issue.complaintIds
+      : [];
     const matchesSearch =
       String(issue.id).toLowerCase().includes(search) ||
+      String(issue.primaryComplaintId || "").toLowerCase().includes(search) ||
+      associatedIds.some((complaintId) =>
+        String(complaintId).toLowerCase().includes(search)
+      ) ||
       String(issue.type).toLowerCase().includes(search) ||
       String(issue.location).toLowerCase().includes(search);
     const matchesStatus =
@@ -1480,7 +1537,7 @@ function OfficerDashboard() {
             <table>
               <thead>
                 <tr>
-                  <th>Civic Issue ID</th>
+                  <th>Complaint ID</th>
                   <th>Type</th>
                   <th>Location</th>
                   <th>Status</th>
@@ -1499,8 +1556,17 @@ function OfficerDashboard() {
                 ) : visibleCivicIssues.length > 0 ? (
                   visibleCivicIssues.map((issue) => (
                     <tr key={issue.id}>
-                      <td className="complaint-id" title={issue.id}>
-                        {issue.id}
+                      <td
+                        className="complaint-id"
+                        title={
+                          issue.complaintIds?.length
+                            ? issue.complaintIds.join(", ")
+                            : issue.primaryComplaintId || issue.id
+                        }
+                      >
+                        {issue.complaintIds?.length
+                          ? issue.complaintIds.join(", ")
+                          : issue.primaryComplaintId || issue.id}
                         {issue.reportCount > 1 && (
                           <small className="issue-report-count">
                             {issue.reportCount} reports

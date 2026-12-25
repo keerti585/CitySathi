@@ -56,6 +56,17 @@ class OfficerComplaintApiTests(unittest.TestCase):
             "status": "In Progress",
             "priority": "High",
             "assigned_officer_id": "OFF1001",
+            "assignment_history": [
+                {
+                    "assigned_officer_mongo_id": officer_object_id,
+                }
+            ],
+            "status_history": [
+                {
+                    "changed_by_id": officer_object_id,
+                    "status": "Assigned",
+                }
+            ],
             "created_at": "2025-01-01T00:00:00Z",
         }
         complaint_collection = Mock()
@@ -112,8 +123,24 @@ class OfficerComplaintApiTests(unittest.TestCase):
             listed_complaint["aiImageUrl"],
             f"/api/complaints/officer/{complaint_mongo_id}/ai-image",
         )
+        self.assertEqual(
+            listed_complaint["assignment_history"][0]["assigned_officer_mongo_id"],
+            str(officer_object_id),
+        )
+        self.assertEqual(
+            listed_complaint["status_history"][0]["changed_by_id"],
+            str(officer_object_id),
+        )
         self.assertEqual(response.json()["civic_issues"][0]["id"], "ISS000123")
         self.assertEqual(response.json()["civic_issues"][0]["reportCount"], 1)
+        self.assertEqual(
+            response.json()["civic_issues"][0]["primaryComplaintId"],
+            "CI000123",
+        )
+        self.assertEqual(
+            response.json()["civic_issues"][0]["complaintIds"],
+            ["CI000123"],
+        )
 
         query = complaint_collection.find.call_args.args[0]
         assigned_values = {
@@ -232,6 +259,14 @@ class OfficerComplaintApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["civic_issue"]["id"], "ISS000321")
+        self.assertEqual(
+            response.json()["civic_issue"]["primaryComplaintId"],
+            "CI000321",
+        )
+        self.assertEqual(
+            response.json()["civic_issue"]["associatedComplaintIds"],
+            ["CI000321"],
+        )
         self.assertEqual(response.json()["reports"][0]["id"], "CI000321")
         self.assertEqual(
             response.json()["reports"][0]["aiImageUrl"],
@@ -399,6 +434,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
                 complaint_routes,
                 "create_civic_issue_resolved_notification",
                 notification,
+            ),
+            patch.object(
+                complaint_routes,
+                "notify_administrators_of_resolution",
             ),
             patch.object(
                 complaint_routes,
@@ -587,10 +626,16 @@ class OfficerComplaintApiTests(unittest.TestCase):
             ),
             patch.object(security, "check_production_security_store"),
             patch.object(
+                officer_routes,
+                "get_active_officer",
+                return_value={"officer_id": officer_id},
+            ),
+            patch.object(
                 officer_service,
                 "get_active_officer",
                 return_value={"officer_id": officer_id},
             ),
+            patch.object(officer_service, "_ensure_indexes"),
             patch.object(
                 auth_dependencies,
                 "database",
@@ -619,6 +664,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
                 ],
             ),
             patch.object(complaint_routes, "create_complaint_resolved_notification"),
+            patch.object(
+                complaint_routes,
+                "notify_administrators_of_resolution",
+            ),
             patch.object(complaint_routes, "notify_citizen_complaint_resolved"),
         ):
             login_response = client.post(

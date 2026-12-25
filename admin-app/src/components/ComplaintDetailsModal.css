@@ -16,3 +16,228 @@
   font-size: 12px;
   line-height: 1.45;
 }
+
+.ad-root .ad-modal-backdrop {
+  background: rgba(7, 29, 20, 0.62);
+  backdrop-filter: blur(3px);
+}
+
+.ad-root .ad-modal {
+  max-width: 760px;
+  max-height: min(88vh, 820px);
+  padding: 22px;
+  border: 1px solid rgba(223, 230, 209, 0.9);
+  border-radius: 18px;
+  background: #fffef8;
+  box-shadow: 0 24px 70px rgba(5, 35, 23, 0.28);
+}
+
+.ad-root .ad-modal-head {
+  margin-bottom: 14px;
+}
+
+.ad-root .ad-modal-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: #788d80;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.ad-root .ad-modal-head h2 {
+  color: #153d2d;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+}
+
+.ad-root .ad-modal-head .ad-icon-btn {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #dde7db;
+  border-radius: 10px;
+  background: #f7f8f1;
+  color: #315744;
+}
+
+.ad-detail-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 12px;
+  padding: 16px;
+  border: 1px solid #dce8d7;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #edf5ea 0%, #f8faf3 100%);
+}
+
+.ad-detail-summary-main {
+  min-width: 0;
+}
+
+.ad-detail-category {
+  display: block;
+  margin-bottom: 5px;
+  color: #73877b;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.ad-detail-summary-main > strong {
+  display: block;
+  color: #173e2e;
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+
+.ad-detail-badges {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.ad-detail-badges > span {
+  display: inline-flex;
+  min-height: 28px;
+  align-items: center;
+  padding: 6px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.ad-detail-quick-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 12px;
+}
+
+.ad-detail-quick-grid > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+  padding: 10px;
+  border: 1px solid #e5eadf;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.ad-detail-icon {
+  display: grid;
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border-radius: 9px;
+  background: #edf5ea;
+  color: #2f8055;
+}
+
+.ad-detail-quick-grid > div > span:last-child {
+  min-width: 0;
+}
+
+.ad-detail-quick-grid small,
+.ad-detail-quick-grid strong {
+  display: block;
+}
+
+.ad-detail-quick-grid small {
+  margin-bottom: 3px;
+  color: #7a8d81;
+  font-size: 10px;
+}
+
+.ad-detail-quick-grid strong {
+  color: #294436;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ad-root .ad-details {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid #e5eadf;
+  border-radius: 12px;
+  background: #fbfcf7;
+}
+
+.ad-root .ad-details > div {
+  min-width: 0;
+  padding: 7px;
+  border-radius: 8px;
+  background: #fff;
+}
+
+.ad-root .ad-details dt {
+  margin-bottom: 4px;
+  color: #7a8d81;
+  font-size: 10px;
+}
+
+.ad-root .ad-details dd {
+  color: #294436;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.ad-root .ad-details-wide {
+  grid-column: 1 / -1;
+}
+
+.ad-root .ad-modal-actions {
+  position: sticky;
+  bottom: -22px;
+  margin: 14px -22px -22px;
+  padding: 12px 22px;
+  border-top: 1px solid #e5eadf;
+  background: rgba(255, 254, 248, 0.96);
+}
+
+.ad-root .ad-primary-btn {
+  background: #176642;
+  color: #fff;
+  border: 1px solid #176642;
+}
+
+.ad-root .ad-secondary-btn {
+  border: 1px solid #d9e3d5;
+  background: #fff;
+  color: #315744;
+}
+
+@media (max-width: 700px) {
+  .ad-root .ad-modal {
+    max-height: calc(100vh - 24px);
+    padding: 16px;
+  }
+
+  .ad-detail-summary {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .ad-detail-badges {
+    justify-content: flex-start;
+  }
+
+  .ad-detail-quick-grid,
+  .ad-root .ad-details {
+    grid-template-columns: 1fr;
+  }
+
+  .ad-root .ad-modal-actions {
+    bottom: -16px;
+    margin: 14px -16px -16px;
+    padding: 12px 16px;
+  }
+}

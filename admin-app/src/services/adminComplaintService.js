@@ -208,6 +208,28 @@ export async function getAdminComplaint(complaintId) {
   return normalizeComplaint(data);
 }
 
+export async function getAdminResolutionImage(complaintId, { signal } = {}) {
+  if (!API_BASE_URL) {
+    throw new Error("The administrator API URL is not configured.");
+  }
+  const token = window.localStorage.getItem("adminAccessToken");
+  if (!token) {
+    throw new Error("Administrator access is missing. Please sign in again.");
+  }
+  const response = await fetch(
+    `${API_BASE_URL.replace(/\/+$/, "")}/api/complaints/admin/${encodeURIComponent(complaintId)}/resolution-image`,
+    {
+      headers: { Authorization: `Bearer ${token}` },
+      signal,
+    }
+  );
+  if (!response.ok) {
+    const data = await readResponseBody(response);
+    throw new Error(getResponseError(response, data));
+  }
+  return response.blob();
+}
+
 export async function assignAdminComplaint(
   complaintId,
   { departmentId, officerId }

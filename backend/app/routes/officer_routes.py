@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import PyMongoError
+from bson import ObjectId
+from fastapi.encoders import jsonable_encoder
 
 from app.db.mongodb import database
 from app.services import civic_issue_service
@@ -35,6 +37,16 @@ users_collection = database["users"]
 complaints_collection = database["complaints"]
 
 
+def _mongo_json_value(value):
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _mongo_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_mongo_json_value(item) for item in value]
+    return value
+
+
 def _officer_assignment_values(officer_id):
     assignment_values = {officer_id}
     officer_records = [
@@ -64,10 +76,22 @@ def _serialize_civic_issue(issue, reports):
     location = issue.get("location") or {}
     if not isinstance(location, dict):
         location = {"address": location}
+    complaint_ids = []
+    for report in reports:
+        complaint_id = (
+            report.get("complaint_code")
+            or report.get("complaint_id")
+            or str(report["_id"])
+        )
+        if complaint_id not in complaint_ids:
+            complaint_ids.append(complaint_id)
     return {
         "id": issue["issue_code"],
         "issueCode": issue["issue_code"],
         "mongoId": str(issue["_id"]),
+        "primaryComplaintId": complaint_ids[0] if complaint_ids else None,
+        "complaintIds": complaint_ids,
+        "associatedComplaintIds": complaint_ids,
         "type": issue.get("category") or "Complaint",
         "detectedIssue": issue.get("detected_issue"),
         "description": (
@@ -81,6 +105,10 @@ def _serialize_civic_issue(issue, reports):
         "status": issue.get("status") or "",
         "priority": issue.get("priority") or "",
         "department": issue.get("department_name") or "",
+        "department_name": issue.get("department_name") or "",
+        "assigned_officer_name": issue.get("assigned_officer_name") or "",
+        "assigned_officer_id": issue.get("assigned_officer_id"),
+        "assigned_at": issue.get("assigned_at"),
         "region": issue.get("region_name") or "",
         "reportCount": len(reports),
         "createdAt": issue.get("created_at"),
@@ -121,6 +149,12 @@ def _serialize_civic_issue_report(report):
         "status": report.get("status") or "",
         "priority": report.get("priority") or report.get("severity") or "",
         "date": report.get("created_at"),
+        "department_name": report.get("department_name"),
+        "assigned_officer_name": report.get("assigned_officer_name"),
+        "assigned_officer_id": report.get("assigned_officer_id"),
+        "assigned_at": report.get("assigned_at"),
+        "assignment_history": report.get("assignment_history") or [],
+        "status_history": report.get("status_history") or [],
         "imageUrl": (
             f"/api/complaints/officer/{report['_id']}/image"
             if report.get("image_id") is not None or report.get("photo") is not None
@@ -472,6 +506,16 @@ def list_assigned_complaints(payload=Depends(require_officer)):
         serialized.append(
             {
                 "id": complaint.get("complaint_code") or str(complaint["_id"]),
+                "complaint_id": (
+                    complaint.get("complaint_code")
+                    or complaint.get("complaint_id")
+                    or str(complaint["_id"])
+                ),
+                "complaintCode": (
+                    complaint.get("complaint_code")
+                    or complaint.get("complaint_id")
+                    or str(complaint["_id"])
+                ),
                 "type": (
                     complaint.get("category")
                     or complaint.get("issue_type")
@@ -558,6 +602,12 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                 ),
                 "task": complaint.get("task") or "",
                 "date": complaint.get("created_at"),
+                "department_name": complaint.get("department_name"),
+                "assigned_officer_name": complaint.get("assigned_officer_name"),
+                "assigned_officer_id": complaint.get("assigned_officer_id"),
+                "assigned_at": complaint.get("assigned_at"),
+                "assignment_history": complaint.get("assignment_history") or [],
+                "status_history": complaint.get("status_history") or [],
                 "mongoId": str(complaint["_id"]),
                 "civicIssueId": str(
                     issue_by_report_id[complaint["_id"]]["_id"]
@@ -594,13 +644,13 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             }
         )
 
-    return {
+    return jsonable_encoder(_mongo_json_value({
         "complaints": serialized,
         "civic_issues": [
             _serialize_civic_issue(issue, reports)
             for issue, reports in authorized_issue_records
         ],
-    }
+    }), custom_encoder={ObjectId: str})
 
 
 @router.get("/civic-issues/{issue_code}")
@@ -638,10 +688,10 @@ def get_assigned_civic_issue(issue_code: str, payload=Depends(require_officer)):
         ) from exc
     if not reports:
         raise HTTPException(status_code=404, detail="Civic issue reports not found.")
-    return {
+    return jsonable_encoder(_mongo_json_value({
         "civic_issue": _serialize_civic_issue(issue, reports),
         "reports": [_serialize_civic_issue_report(report) for report in reports],
-    }
+    }), custom_encoder={ObjectId: str})
 
 
 @router.patch("/me")

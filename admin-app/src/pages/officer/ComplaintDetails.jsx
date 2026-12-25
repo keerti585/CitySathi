@@ -7,6 +7,7 @@ import {
   Marker,
   Popup,
   LayersControl,
+  useMap,
 } from "react-leaflet";
 
 import L from "leaflet";
@@ -28,6 +29,21 @@ const complaintIcon = new L.DivIcon({
   iconSize: [35, 35],
   iconAnchor: [17, 35],
 });
+
+function MapResizeHandler({ center }) {
+  const map = useMap();
+
+  useEffect(() => {
+    const frame = window.requestAnimationFrame(() => {
+      map.invalidateSize({ pan: false });
+      map.setView(center, 17, { animate: false });
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [map, center]);
+
+  return null;
+}
 
 /* ==========================================
    STATUS NORMALIZATION
@@ -55,58 +71,81 @@ const normalizeStatus = (value) => {
   return "New";
 };
 
+function formatDateTime(value, fallback = "Date unavailable") {
+  if (!value) return fallback;
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return fallback;
+  const parts = new Intl.DateTimeFormat("en-IN", {
+    day: "2-digit",
+    month: "short",
+    year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    hour12: true,
+  }).formatToParts(date);
+  const part = (type) => parts.find((item) => item.type === type)?.value || "";
+  return `${part("day")} ${part("month")} ${part("year")}, ${part("hour")}:${part("minute")} ${part("dayPeriod").toUpperCase()}`;
+}
+
 function CivicIssueReportCard({ report, photo, onViewOriginalPhoto }) {
   const timestamp = report.date ? new Date(report.date) : null;
   const reportedAt =
     timestamp && Number.isFinite(timestamp.getTime())
-      ? timestamp.toLocaleString("en-IN")
+      ? formatDateTime(timestamp)
       : "Reported date unavailable";
 
   return (
-    <article className="civic-issue-report">
-      <div className="civic-issue-report-heading">
-        <div>
-          <strong>{report.id}</strong>
-          <span>{reportedAt}</span>
+    <article className="civic-issue-report duplicate-report-row">
+      {photo?.url || photo?.aiUrl ? (
+        <img
+          className="duplicate-report-thumbnail"
+          src={photo.url || photo.aiUrl}
+          alt={`Citizen photo for ${report.id}`}
+        />
+      ) : (
+        <div className="duplicate-report-thumbnail duplicate-report-placeholder" aria-hidden="true">
+          <span>📷</span>
         </div>
-        <span
-          className={`status ${normalizeStatus(report.status)
-            .toLowerCase()
-            .replace(/\s+/g, "-")}`}
-        >
-          {report.status || "Pending"}
-        </span>
-      </div>
-      <p className="civic-issue-report-location">
-        <strong>Location:</strong> {report.location || "Location not provided"}
-      </p>
-      <p className="civic-issue-report-description">
-        {report.description || "No description provided."}
-      </p>
-      <button
-        type="button"
-        className="civic-issue-original-photo-btn"
-        disabled={!photo?.url && !photo?.aiUrl}
-        onClick={() => onViewOriginalPhoto(report)}
-      >
-        {photo?.url || photo?.aiUrl
-          ? "View Complaint Images"
-          : photo?.error
-            ? "Complaint Images Unavailable"
-            : report.imageUrl || report.aiImageUrl
-              ? "Loading Complaint Images..."
-              : "No Complaint Images"}
-      </button>
-      {photo?.error && (
-        <p className="civic-issue-report-image-state" role="alert">
-          {photo.error}
-        </p>
       )}
+      <div className="duplicate-report-content">
+        <div className="civic-issue-report-heading">
+          <div>
+            <strong>{report.id}</strong>
+            <span>{reportedAt}</span>
+          </div>
+          <span className="duplicate-linked-status">Merged</span>
+        </div>
+        <p className="civic-issue-report-location">
+          <strong>Location:</strong> {report.location || "Location not provided"}
+        </p>
+        <p className="civic-issue-report-description">
+          {report.description || "No description provided."}
+        </p>
+        <button
+          type="button"
+          className="civic-issue-original-photo-btn"
+          disabled={!photo?.url && !photo?.aiUrl}
+          onClick={() => onViewOriginalPhoto(report)}
+        >
+          {photo?.url || photo?.aiUrl
+            ? "View Complaint Images"
+            : photo?.error
+              ? "Complaint Images Unavailable"
+              : report.imageUrl || report.aiImageUrl
+                ? "Loading Complaint Images..."
+                : "No Complaint Images"}
+        </button>
+        {photo?.error && (
+          <p className="civic-issue-report-image-state" role="alert">
+            {photo.error}
+          </p>
+        )}
+      </div>
     </article>
   );
 }
 
-function CivicIssueDetails({ civicIssue }) {
+function CivicIssueDetails({ civicIssue, complaint }) {
   const [photoState, setPhotoState] = useState({
     reportKey: "",
     photos: [],
@@ -213,6 +252,11 @@ function CivicIssueDetails({ civicIssue }) {
       return unique;
     }, new Map()).values()
   );
+  const primaryReport = reports[0] || complaint;
+  const primaryPhoto = photosByReportId.get(
+    primaryReport?.mongoId || primaryReport?.id
+  );
+  const duplicateReports = reports.slice(1);
 
   const openOriginalPhoto = (report) => {
     const photo = photosByReportId.get(report.mongoId || report.id);
@@ -223,80 +267,73 @@ function CivicIssueDetails({ civicIssue }) {
 
   return (
     <>
-      <div className="civic-issue-photo-section">
+      <article className="primary-civic-report">
+        <div className="primary-civic-image-wrap">
+          {primaryPhoto?.url || primaryPhoto?.aiUrl ? (
+            <img
+              src={primaryPhoto.url || primaryPhoto.aiUrl}
+              alt={`Primary complaint photo for ${primaryReport.id}`}
+            />
+          ) : (
+            <div className="primary-civic-image-empty">
+              {primaryPhoto?.error
+                ? "Photo unavailable"
+                : primaryReport?.imageUrl || primaryReport?.aiImageUrl
+                  ? "Loading complaint photo..."
+                  : "No complaint photo"}
+            </div>
+          )}
+          {(primaryPhoto?.url || primaryPhoto?.aiUrl) && (
+            <button
+              type="button"
+              className="primary-photo-action"
+              onClick={() => openOriginalPhoto(primaryReport)}
+            >
+              View images
+            </button>
+          )}
+        </div>
+        <div className="primary-civic-content">
+          <span className="details-label">Primary complaint</span>
+          <h3>{primaryReport?.id || complaint?.id || "N/A"}</h3>
+          <div className="primary-civic-facts">
+            <span><strong>Issue type</strong>{primaryReport?.type || civicIssue.type || "Not provided"}</span>
+            <span><strong>Reported on</strong>{formatDateTime(primaryReport?.date || primaryReport?.reportedDate)}</span>
+            <span><strong>Location</strong>{primaryReport?.location || "Location not provided"}</span>
+          </div>
+          <p>{primaryReport?.description || "No complaint description provided."}</p>
+        </div>
+      </article>
+
+      <div className="duplicate-reports-section">
         <div className="civic-issue-photo-heading">
           <div>
-            <h3>Unique Report Photos</h3>
-            <p>
-              {uniquePhotos.length} unique photograph
-              {uniquePhotos.length === 1 ? "" : "s"} across the original reports.
-            </p>
+            <h3>Duplicate Reports <span>{duplicateReports.length}</span></h3>
+            <p>These citizen reports are linked to the primary complaint.</p>
           </div>
         </div>
-        {uniquePhotos.length > 0 ? (
-          <div className="civic-issue-photo-gallery">
-            {uniquePhotos.map((photo, index) => {
-              const sourceReport = reports.find(
-                (report) =>
-                  (report.mongoId || report.id) === photo.reportId
-              );
-              return (
-                <figure
-                  className={
-                    index === 0
-                      ? "civic-issue-photo-featured"
-                      : "civic-issue-photo-item"
-                  }
-                  key={photo.imageHash}
-                >
-                  <strong>Original Image</strong>
-                  <img
-                    src={photo.url}
-                    alt={
-                      index === 0
-                        ? "Representative civic issue photograph"
-                        : `Unique photograph from ${sourceReport?.id || "report"}`
-                    }
-                  />
-                  {photo.aiUrl && (
-                    <>
-                      <strong>AI-Detected Image</strong>
-                      <img
-                        src={photo.aiUrl}
-                        alt={`AI-detected image from ${sourceReport?.id || "report"}`}
-                      />
-                    </>
-                  )}
-                  <figcaption>
-                    <strong>
-                      {index === 0
-                        ? "Representative complaint images"
-                        : "Additional complaint images"}
-                    </strong>
-                    {sourceReport && <span>From {sourceReport.id}</span>}
-                  </figcaption>
-                </figure>
-              );
-            })}
+        <div className="duplicate-reports-notice">
+          Reports have been grouped to keep updates and resolution in one place.
+        </div>
+        {duplicateReports.length > 0 ? (
+          <div className="civic-issue-reports">
+            {duplicateReports.map((report) => (
+              <CivicIssueReportCard
+                key={report.mongoId || report.id}
+                report={report}
+                photo={photosByReportId.get(report.mongoId || report.id)}
+                onViewOriginalPhoto={openOriginalPhoto}
+              />
+            ))}
           </div>
         ) : (
+          <p className="civic-issue-photo-empty">No duplicate reports are linked to this complaint.</p>
+        )}
+        {uniquePhotos.length > 1 && (
           <p className="civic-issue-photo-empty">
-            {photos.some((photo) => photo.error)
-              ? "Report photographs could not all be checked for duplicates. See each report's photo access below."
-              : "No report photographs are available."}
+            {uniquePhotos.length} unique citizen photographs are available across all reports.
           </p>
         )}
-      </div>
-
-      <div className="civic-issue-reports">
-        {reports.map((report) => (
-          <CivicIssueReportCard
-            key={report.mongoId || report.id}
-            report={report}
-            photo={photosByReportId.get(report.mongoId || report.id)}
-            onViewOriginalPhoto={openOriginalPhoto}
-          />
-        ))}
       </div>
 
       {selectedReport && (
@@ -376,6 +413,8 @@ function ComplaintDetails({
   const initialStatus = normalizeStatus(complaint?.status);
 
   const [status, setStatus] = useState(initialStatus);
+  const [statusUpdatedAt, setStatusUpdatedAt] = useState({});
+  const [nextStatus, setNextStatus] = useState(initialStatus);
   const [remarks, setRemarks] = useState(
     complaint?.resolutionRemarks || complaint?.remarks || ""
   );
@@ -395,6 +434,30 @@ function ComplaintDetails({
   const [aiComplaintImage, setAiComplaintImage] = useState("");
   const [aiComplaintImageError, setAiComplaintImageError] = useState("");
   const [storedResolutionPhoto, setStoredResolutionPhoto] = useState("");
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
+
+  useEffect(() => {
+    if (!isMapExpanded) return undefined;
+
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") setIsMapExpanded(false);
+    };
+    window.addEventListener("keydown", closeOnEscape);
+
+    return () => {
+      document.body.style.overflow = previousOverflow;
+      window.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [isMapExpanded]);
+
+  useEffect(() => {
+    const latestStatus = normalizeStatus(complaint?.status);
+    setStatus(latestStatus);
+    setNextStatus(latestStatus);
+  }, [complaint?.status]);
 
   useEffect(() => {
     let isCurrent = true;
@@ -525,13 +588,22 @@ function ComplaintDetails({
 
     location:
       String(
-        complaint?.location ||
-        "Location not provided"
+        typeof complaint?.location === "string"
+          ? complaint.location
+          : complaint?.location?.address ||
+            complaint?.location?.formatted_address ||
+            complaint?.address ||
+            "Location not provided"
       ).replace(/Bagalakote/gi, "Bagalkote"),
 
     department:
+      complaint?.department_name ||
+      complaint?.departmentName ||
+      complaint?.assigned_department_name ||
       complaint?.department ||
-      "Not specified",
+      complaint?.department_id ||
+      complaint?.assigned_department_id ||
+      "Department not assigned",
 
     region:
       complaint?.region ||
@@ -541,15 +613,23 @@ function ComplaintDetails({
       complaint?.priority ||
       "Not set",
 
-    date:
+    date: formatDateTime(
       complaint?.date ||
-      complaint?.reportedDate ||
-      "Not available",
+        complaint?.reportedDate ||
+        complaint?.created_at ||
+        complaint?.createdAt ||
+        complaint?.timestamp,
+      "Date unavailable"
+    ),
 
     assignedOfficer:
+      complaint?.assigned_officer_name ||
+      complaint?.assignedOfficerName ||
       complaint?.assignedOfficer ||
       complaint?.officerName ||
-      "Current Officer",
+      complaint?.assigned_officer_id ||
+      complaint?.assignedOfficerId ||
+      "Not assigned",
   };
 
   /* ==========================================
@@ -697,6 +777,11 @@ function ComplaintDetails({
       }
 
       setStatus(nextStatus);
+      setStatusUpdatedAt((previous) => ({
+        ...previous,
+        [nextStatus]: new Date().toISOString(),
+      }));
+      setNextStatus(nextStatus);
 
       if (nextStatus !== "Resolved") {
         setRemarks("");
@@ -719,12 +804,7 @@ function ComplaintDetails({
   ========================================== */
 
   const handleOpenMap = () => {
-    document
-      .getElementById("complaint-map")
-      ?.scrollIntoView({
-        behavior: "smooth",
-        block: "center",
-      });
+    if (coordinates) setIsMapExpanded(true);
   };
 
   /* ==========================================
@@ -747,6 +827,60 @@ function ComplaintDetails({
   ];
 
   const currentStep = workflowSteps.indexOf(status);
+  const statusHistory = Array.isArray(complaint.status_history)
+    ? complaint.status_history
+    : [];
+  const getStatusDate = (...statusNames) => {
+    const event = [...statusHistory]
+      .reverse()
+      .find((item) =>
+        statusNames.includes(String(item.status || "").toLowerCase())
+      );
+    return event?.created_at || event?.changed_at || event?.timestamp || null;
+  };
+  const activitySteps = workflowSteps.map((step, index) => ({
+    key: step,
+    label: {
+      New: "Complaint received",
+      Assigned: "Assigned to officer",
+      "In Progress": "Work started",
+      Resolved: "Work completed / Resolved",
+    }[step],
+    date:
+      statusUpdatedAt[step] ||
+      {
+        New:
+          complaint.date ||
+          complaint.reportedDate ||
+          complaint.createdAt ||
+          complaint.created_at ||
+          getStatusDate("new", "pending"),
+        Assigned:
+          complaint.assignedAt ||
+          complaint.assigned_at ||
+          complaint.assignment_history?.at?.(-1)?.assigned_at ||
+          getStatusDate("assigned"),
+        "In Progress":
+          complaint.workStartedAt ||
+          complaint.work_started_at ||
+          complaint.startedAt ||
+          getStatusDate("in progress", "in_progress", "work started"),
+        Resolved:
+          complaint.resolutionDate ||
+          complaint.resolution_date ||
+          getStatusDate("resolved", "completed"),
+      }[step],
+    active: index <= currentStep,
+  }));
+  if (civicIssue && (civicIssue.reportCount || civicIssue.reports?.length || 0) > 1) {
+    activitySteps.splice(1, 0, {
+      key: "duplicates",
+      label: "Duplicate reports linked",
+      date: civicIssue.reports?.[1]?.date || civicIssue.createdAt,
+      detail: `${Math.max(0, civicIssue.reportCount - 1)} linked reports`,
+      active: true,
+    });
+  }
 
   /* ==========================================
      RESOLUTION DATA
@@ -785,6 +919,12 @@ function ComplaintDetails({
 
           <h1>Complaint Details</h1>
 
+          <nav className="details-breadcrumb" aria-label="Breadcrumb">
+            <button type="button" onClick={onBack}>My Complaints</button>
+            <span aria-hidden="true">/</span>
+            <span>Complaint Details</span>
+          </nav>
+
           <p>
             Review the complaint, inspect its location
             and manage its progress.
@@ -796,7 +936,7 @@ function ComplaintDetails({
         </span>
       </div>
 
-      <div className="details-layout">
+      <div className={"details-layout" + (civicIssue ? " has-civic-issue" : "")}>
 
         {/* MAIN CONTENT */}
 
@@ -805,6 +945,12 @@ function ComplaintDetails({
           {/* COMPLAINT OVERVIEW */}
 
           <div className="details-card complaint-overview">
+            {civicIssue && (
+              <div className="merged-complaint-banner">
+                <strong>Merged complaint</strong>
+                <span>{civicIssue.reportCount} citizen reports are combined under this master complaint.</span>
+              </div>
+            )}
 
             <div className="complaint-title-row">
               <div>
@@ -813,6 +959,11 @@ function ComplaintDetails({
                 </span>
 
                 <h2>{complaintData.id}</h2>
+                {civicIssue?.complaintIds?.length > 1 && (
+                  <p className="details-associated-complaint-ids">
+                    Associated Complaint IDs: {civicIssue.complaintIds.join(", ")}
+                  </p>
+                )}
               </div>
 
               <span
@@ -828,8 +979,13 @@ function ComplaintDetails({
             <div className="details-info-grid">
 
               <div className="info-item">
-                <span>Complaint Type</span>
+                <span>Issue Type</span>
                 <strong>{complaintData.type}</strong>
+              </div>
+
+              <div className="info-item">
+                <span>Citizen Reports</span>
+                <strong>{civicIssue?.reportCount || 1}</strong>
               </div>
 
               <div className="info-item">
@@ -838,27 +994,14 @@ function ComplaintDetails({
               </div>
 
               <div className="info-item">
-                <span>Assigned Region</span>
-                <strong>{complaintData.region}</strong>
-              </div>
-
-              <div className="info-item">
                 <span>Reported Date</span>
                 <strong>{complaintData.date}</strong>
               </div>
 
               <div className="info-item">
-                <span>Assigned Officer</span>
-                <strong>{complaintData.assignedOfficer}</strong>
-              </div>
-
-              <div className="info-item">
                 <span>Location</span>
-                <strong>
-                  📍 {complaintData.location}
-                </strong>
+                <strong>{complaintData.location}</strong>
               </div>
-
             </div>
           </div>
 
@@ -866,55 +1009,30 @@ function ComplaintDetails({
             <section className="details-card civic-issue-details-card">
               <div className="section-heading">
                 <div>
-                  <h2>Grouped Civic Issue</h2>
+                  <h2>Primary Complaint</h2>
                   <p>
-                    {civicIssue.reportCount} original citizen report
-                    {civicIssue.reportCount === 1 ? "" : "s"} linked to this
-                    issue.
+                    Primary report and citizen reports linked to this issue.
                   </p>
                 </div>
-                <strong className="civic-issue-code">
-                  {civicIssue.id}
-                </strong>
               </div>
-              <CivicIssueDetails civicIssue={civicIssue} />
+              <CivicIssueDetails civicIssue={civicIssue} complaint={complaint} />
             </section>
           )}
 
-          {/* DESCRIPTION */}
-
-          <div className="details-card">
-
-            <div className="section-heading">
-              <div>
-                <h2>Complaint Description</h2>
-
-                <p>
-                  Details submitted by the citizen.
-                </p>
-              </div>
-            </div>
-
-            <div className="description-box">
-              {complaintData.description}
-            </div>
-          </div>
-
-          {/* CITIZEN PHOTO */}
-
           {!civicIssue && (
-          <div className="details-card">
+          <div className="details-card complaint-images-card">
 
             <div className="section-heading">
               <div>
-                <h2>Complaint Images</h2>
+                <h2>Primary Complaint</h2>
 
                 <p>
-                  Images submitted by the citizen and annotated by AI.
+                  Main report and details submitted by the citizen.
                 </p>
               </div>
             </div>
 
+            <div className="primary-single-layout">
             <div
               className="complaint-photo"
               style={{
@@ -1005,16 +1123,27 @@ function ComplaintDetails({
                 </div>
               )}
             </div>
+            <div className="primary-single-facts">
+              <span><strong>Main Report ID</strong>{complaintData.id}</span>
+              <span><strong>Issue Type</strong>{complaintData.type}</span>
+              <span><strong>Location</strong>{complaintData.location}</span>
+              <span><strong>Reported On</strong>{complaintData.date}</span>
+              <div>
+                <strong>Description</strong>
+                <p>{complaintData.description}</p>
+              </div>
+            </div>
+            </div>
           </div>
           )}
 
           {/* LOCATION */}
 
-          <div className="details-card">
+          <div className="details-card complaint-location-card">
 
             <div className="section-heading">
               <div>
-                <h2>Complaint Location</h2>
+                <h2>Location on Map</h2>
 
                 <p>
                   Location detected from the citizen
@@ -1050,7 +1179,7 @@ function ComplaintDetails({
                 type="button"
                 onClick={handleOpenMap}
               >
-                Open Map →
+                View Larger Map →
               </button>
 
             </div>
@@ -1144,11 +1273,11 @@ function ComplaintDetails({
 
           {/* OFFICER STATUS MANAGEMENT */}
 
-          <div className="details-card">
+          <div className="details-card complaint-management-card">
 
             <div className="section-heading">
               <div>
-                <h2>Complaint Progress Management</h2>
+                <h2>Manage Complaint</h2>
 
                 <p>
                   Update the complaint as you handle
@@ -1158,44 +1287,6 @@ function ComplaintDetails({
             </div>
 
             {/* WORKFLOW */}
-
-            <div className="progress-timeline">
-
-              {workflowSteps.map((step, index) => (
-                <div
-                  key={step}
-                  className={
-                    "timeline-item " +
-                    (index <= currentStep ? "active" : "")
-                  }
-                >
-                  <div className="timeline-dot">
-                    {index <= currentStep
-                      ? "✓"
-                      : index + 1}
-                  </div>
-
-                  <div>
-                    <strong>{step}</strong>
-
-                    <span>
-                      {step === "New" &&
-                        "Complaint received"}
-
-                      {step === "Assigned" &&
-                        "Complaint accepted by officer"}
-
-                      {step === "In Progress" &&
-                        "Officer is handling the complaint"}
-
-                      {step === "Resolved" &&
-                        "Complaint resolution completed"}
-                    </span>
-                  </div>
-                </div>
-              ))}
-
-            </div>
 
             {/* ERROR */}
 
@@ -1292,6 +1383,37 @@ function ComplaintDetails({
                   />
                 </div>
 
+                <div className="status-save-row">
+                  <div className="resolution-field status-update-field">
+                    <label htmlFor="complaint-next-status" className="resolution-label">
+                      Work Status
+                    </label>
+                    <p className="resolution-help work-status-description">
+                      Select the current progress of the assigned complaint.
+                    </p>
+                    <select
+                      id="complaint-next-status"
+                      className="details-select"
+                      value={nextStatus}
+                      onChange={(event) => setNextStatus(event.target.value)}
+                      disabled={saving}
+                    >
+                      <option value={status}>{status}</option>
+                      {canAccept && <option value="Assigned">Assigned</option>}
+                      {canStart && <option value="In Progress">In Progress</option>}
+                      {canResolve && <option value="Resolved">Resolved</option>}
+                    </select>
+                  </div>
+
+                  <button
+                    className="primary-action status-save-button"
+                    disabled={saving || nextStatus === status}
+                    onClick={() => updateComplaintStatus(nextStatus)}
+                  >
+                    {saving ? "Updating..." : "Update Status"}
+                  </button>
+                </div>
+
                 {/* RESOLUTION PHOTO */}
 
                 {canResolve && (
@@ -1345,151 +1467,122 @@ function ComplaintDetails({
                   </div>
                 )}
 
-                {/* ACTION BUTTONS */}
-
-                <div
-                  style={{
-                    display: "flex",
-                    flexWrap: "wrap",
-                    gap: "12px",
-                    marginTop: "22px",
-                  }}
-                >
-
-                  {canAccept && (
-                    <button
-                      className="primary-action"
-                      disabled={saving}
-                      onClick={() =>
-                        updateComplaintStatus("Assigned")
-                      }
-                    >
-                      {saving
-                        ? "Updating..."
-                        : "Accept Complaint"}
-                    </button>
-                  )}
-
-                  {canStart && (
-                    <button
-                      className="primary-action"
-                      disabled={saving}
-                      onClick={() =>
-                        updateComplaintStatus("In Progress")
-                      }
-                    >
-                      {saving
-                        ? "Updating..."
-                        : "Start Work"}
-                    </button>
-                  )}
-
-                  {canResolve && (
-                    <button
-                      className="primary-action"
-                      disabled={saving}
-                      onClick={() =>
-                        updateComplaintStatus("Resolved")
-                      }
-                    >
-                      {saving
-                        ? "Updating..."
-                        : "✓ Mark as Resolved"}
-                    </button>
-                  )}
-
-                </div>
-
               </>
             )}
 
           </div>
 
+          {/* COMPLAINT ACTIVITY */}
+
+          <div className="details-card complaint-activity-card">
+            <div className="section-heading">
+              <div>
+                <h2>Complaint Activity</h2>
+                <p>Status milestones and recorded dates and times.</p>
+              </div>
+            </div>
+
+            <div className="progress-timeline">
+              {activitySteps.map((activity) => {
+                const timestamp = activity.date ? new Date(activity.date) : null;
+                const formattedDate = timestamp && Number.isFinite(timestamp.getTime())
+                  ? formatDateTime(timestamp, "Date and time not recorded")
+                  : activity.detail || "Pending";
+                return (
+                  <div
+                    key={activity.key}
+                    className={
+                      "timeline-item " +
+                      (activity.active ? "active" : "pending")
+                    }
+                  >
+                    <div className="timeline-dot">
+                      {activity.active ? "✓" : ""}
+                    </div>
+                    <div>
+                      <strong>{activity.label}</strong>
+                      <span>{activity.active ? formattedDate : "Pending"}</span>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+
         </div>
 
-        {/* RIGHT SIDEBAR */}
-
-        <aside className="details-sidebar">
-
-          {/* OFFICER INFORMATION */}
-
-          <div className="details-card">
-
-            <div className="section-heading">
-              <div>
-                <h2>Assigned Officer</h2>
-
-                <p>
-                  Officer responsible for this complaint.
-                </p>
-              </div>
-            </div>
-
-            <div className="worker-profile">
-              <div className="worker-avatar">
-                O
-              </div>
-
-              <div>
-                <strong>
-                  {complaintData.assignedOfficer}
-                </strong>
-
-                <span>
-                  {complaintData.department}
-                </span>
-              </div>
-            </div>
-
-            <div className="officer-only-note">
-              <strong>
-                🔐 Officer Access
-              </strong>
-
-              <p>
-                Officers can manage complaints assigned
-                to their authorized department and region.
-              </p>
-            </div>
-
-          </div>
-
-          {/* CURRENT STATUS */}
-
-          <div className="details-card">
-
-            <div className="section-heading">
-              <div>
-                <h2>Current Status</h2>
-
-                <p>
-                  Complaint progress.
-                </p>
-              </div>
-            </div>
-
-            <span className={"large-status " + statusClass}>
-              {status}
-            </span>
-
-            <p style={{ marginTop: "15px" }}>
-              {status === "New" &&
-                "This complaint is waiting for officer acceptance."}
-
-              {status === "Assigned" &&
-                "This complaint has been accepted and is waiting for work to begin."}
-
-              {status === "In Progress" &&
-                "Work is currently being carried out."}
-
-              {status === "Resolved" &&
-                "The complaint has been marked as resolved."}
-            </p>
-
-          </div>
-
-        </aside>
       </div>
+
+      {isMapExpanded && coordinates && (
+        <div
+          className="complaint-map-modal-backdrop"
+          role="presentation"
+          onMouseDown={(event) => {
+            if (event.target === event.currentTarget) setIsMapExpanded(false);
+          }}
+        >
+          <section
+            className="complaint-map-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="expanded-complaint-map-title"
+          >
+            <div className="complaint-map-modal-header">
+              <div>
+                <h2 id="expanded-complaint-map-title">Complaint Location</h2>
+                <p>{complaintData.location}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setIsMapExpanded(false)}
+                aria-label="Close expanded map"
+              >
+                ×
+              </button>
+            </div>
+
+            <div className="expanded-complaint-map">
+              <MapContainer
+                center={coordinates}
+                zoom={17}
+                minZoom={14}
+                maxZoom={19}
+                scrollWheelZoom={true}
+                className="expanded-complaint-details-map"
+              >
+                <MapResizeHandler center={coordinates} />
+                <LayersControl position="topright">
+                  <LayersControl.BaseLayer checked name="Street Map">
+                    <TileLayer
+                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                      attribution="&copy; OpenStreetMap contributors"
+                      subdomains={["a", "b", "c"]}
+                      maxZoom={19}
+                    />
+                  </LayersControl.BaseLayer>
+                  <LayersControl.BaseLayer name="Satellite">
+                    <TileLayer
+                      url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
+                      attribution="Tiles &copy; Esri, Maxar, Earthstar Geographics"
+                      maxZoom={19}
+                      maxNativeZoom={16}
+                    />
+                  </LayersControl.BaseLayer>
+                </LayersControl>
+                <Marker position={coordinates} icon={complaintIcon}>
+                  <Popup>
+                    <strong>{complaintData.id}</strong>
+                    <br />
+                    Issue: {complaintData.type}
+                    <br />
+                    Location: {complaintData.location}
+                  </Popup>
+                </Marker>
+              </MapContainer>
+            </div>
+          </section>
+        </div>
+      )}
     </div>
   );
 }

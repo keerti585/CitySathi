@@ -27,3 +27,10 @@ export async function markAdminNotificationRead(notificationId) {
 export async function markAllAdminNotificationsRead() {
   return requestAdminApi("/admin/notifications/read-all", { method: "POST" });
 }
+
+export async function markAdminNotificationUnread(notificationId) {
+  return requestAdminApi(
+    `/admin/notifications/${encodeURIComponent(notificationId)}/unread`,
+    { method: "PATCH" }
+  );
+}

@@ -18,6 +18,9 @@ from app.services.complaint_assignment_service import (
     complaint_coordinates,
     normalize_category,
 )
+from app.services.complaint_event_notification_service import (
+    notify_administrators_of_duplicate_reports,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -299,6 +302,40 @@ def _update_report_count(civic_issue_id):
     return count
 
 
+def _notify_admin_of_duplicate_link(issue, complaint, report_link):
+    report_count = int(issue.get("report_count") or 0)
+    if report_count < 2:
+        return
+    try:
+        notify_administrators_of_duplicate_reports(
+            civic_issue_id=issue["_id"],
+            civic_issue_code=issue["issue_code"],
+            master_complaint_code=(
+                complaint.get("complaint_code")
+                or complaint.get("complaint_id")
+                or str(complaint["_id"])
+            ),
+            issue_type=issue.get("category") or "Complaint",
+            location=issue.get("location"),
+            report_count=report_count,
+            new_report_code=(
+                complaint.get("complaint_code")
+                or complaint.get("complaint_id")
+                or str(complaint["_id"])
+            ),
+            created_at=(
+                report_link.get("created_at")
+                if report_link is not None
+                else issue.get("updated_at")
+            ),
+        )
+    except PyMongoError:
+        logger.exception(
+            "Duplicate reports were linked, but Administrator notifications "
+            "could not be saved."
+        )
+
+
 def _create_issue(complaint, department_key, department_name, region_key, region_name, category_key):
     location = complaint.get("location") or {}
     if not isinstance(location, dict):
@@ -468,9 +505,15 @@ def ensure_civic_issue(complaint_id):
                 if complaint is not None and current_issue is not None:
                     _synchronize_report(complaint, current_issue)
                     _update_report_count(current_issue["_id"])
-                    return civic_issues_collection.find_one(
+                    updated_issue = civic_issues_collection.find_one(
                         {"_id": current_issue["_id"]}
                     )
+                    _notify_admin_of_duplicate_link(
+                        updated_issue or current_issue,
+                        complaint,
+                        current_link,
+                    )
+                    return updated_issue
 
     department_key, department_name = _department(complaint)
     region_key, region_name = _region(complaint)
@@ -502,7 +545,15 @@ def ensure_civic_issue(complaint_id):
             if issue is not None:
                 _synchronize_report(complaint, issue)
                 _update_report_count(issue["_id"])
-                return civic_issues_collection.find_one({"_id": issue["_id"]})
+                updated_issue = civic_issues_collection.find_one(
+                    {"_id": issue["_id"]}
+                )
+                _notify_admin_of_duplicate_link(
+                    updated_issue or issue,
+                    complaint,
+                    existing_link,
+                )
+                return updated_issue
 
         match = _choose_matching_issue(
             complaint,
@@ -529,7 +580,9 @@ def ensure_civic_issue(complaint_id):
         }
         try:
             civic_issue_reports_collection.insert_one(link)
+            link_created = True
         except DuplicateKeyError:
+            link_created = False
             existing_link = _report_link(complaint_id)
             if existing_link is None:
                 raise
@@ -554,7 +607,10 @@ def ensure_civic_issue(complaint_id):
                 issue["priority"] = complaint.get("priority") or complaint.get("severity")
         _synchronize_report(complaint, issue)
         _update_report_count(issue["_id"])
-        return civic_issues_collection.find_one({"_id": issue["_id"]})
+        updated_issue = civic_issues_collection.find_one({"_id": issue["_id"]})
+        if updated_issue is not None and (match is not None or not link_created):
+            _notify_admin_of_duplicate_link(updated_issue, complaint, link)
+        return updated_issue
 
 
 def get_civic_issue(issue_code):
@@ -678,7 +734,16 @@ def update_civic_issue_status(
         issue_update = {
             "status": update_fields["status"],
             "updated_at": update_fields["updated_at"],
+            "status_remarks": update_fields.get("status_remarks"),
         }
+        for field in (
+            "work_started_at",
+            "resolution_remarks",
+            "resolution_image_id",
+            "resolution_date",
+        ):
+            if field in update_fields:
+                issue_update[field] = update_fields[field]
         if update_fields["status"].casefold() in _CLOSED_STATUSES:
             issue_update["closed_at"] = update_fields["updated_at"]
         else:
@@ -686,7 +751,10 @@ def update_civic_issue_status(
         try:
             issue_result = civic_issues_collection.update_one(
                 {"_id": issue["_id"]},
-                {"$set": issue_update},
+                {
+                    "$set": issue_update,
+                    "$push": {"status_history": status_history_event},
+                },
             )
             if issue_result.matched_count != 1:
                 _rollback_report_statuses(

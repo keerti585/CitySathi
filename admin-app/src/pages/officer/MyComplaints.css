@@ -359,6 +359,9 @@
 .complaint-id {
   color: #27754b !important;
   font-weight: 700;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
 .location-cell {

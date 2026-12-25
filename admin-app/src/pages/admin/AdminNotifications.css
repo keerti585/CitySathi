@@ -90,6 +90,22 @@
   font-size: 11px;
 }
 
+.an-read-toggle {
+  flex: 0 0 auto;
+  padding: 7px 9px;
+  border: 1px solid #dce6d8;
+  border-radius: 8px;
+  background: #fff;
+  color: #315744;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.an-read-toggle:hover {
+  background: #edf5ea;
+}
+
 .an-type {
   text-transform: capitalize;
 }

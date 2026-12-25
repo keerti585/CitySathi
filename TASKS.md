@@ -1,6 +1,21 @@
 # CitySathi Implementation Tasks
 
 ## Completed
+- Fixed Administrator notification coverage for new submissions, duplicate merges, officer status changes, and resolutions using the existing `admin_notifications` collection.
+- Extended Administrator notifications with complaint location, severity, priority, officer, and resolution-photo metadata; notification event keys remain unique and retry-safe.
+- Added Administrator mark-read and mark-unread API support and UI controls while preserving existing 30-second notification polling and complaint-detail navigation.
+- Reorganized the Officer Complaint Details page into a full-width complaint summary, primary/duplicate complaint content, evidence, map, activity timeline, and Manage Complaint flow.
+- Moved Complaint Activity below Location on Map and added the five required milestones with actual status dates when available and pending-state styling.
+- Changed the status control to a Complaint Status label, preserved current status and valid next options, and renamed the action to Save Changes.
+- Preserved officer complaint status persistence, resolution-photo validation, resolution proof display, and existing status history behavior.
+- Removed the duplicate Master Complaint Summary Status field while retaining the top-right status badge.
+- Renamed the status control to Work Status and added the current-progress description.
+- Updated the Officer Complaint Details timeline and status state synchronization to use existing status-history data.
+- Retained the existing forest-green Update Status action and resolution-photo validation flow.
+
+### Pending Verification
+- Live browser verification of status changes and resolution-photo uploads remains dependent on a working MongoDB connection and officer test credentials.
+- Live administrator notification delivery, unread counts, refresh persistence, and complaint navigation require a working MongoDB connection and administrator login.
 - Removed the officer login account-setup prompt and changed Activate account to Register.
 - Removed the officer profile dropdown arrow and dashboard welcome subtitle.
 - Renamed the officer map navigation label to Map Monitoring.

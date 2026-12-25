@@ -38,6 +38,11 @@ from app.services.notification_service import (
     create_complaint_resolved_notification,
     create_civic_issue_resolved_notification,
 )
+from app.services.complaint_event_notification_service import (
+    notify_administrators_of_submission,
+    notify_administrators_of_resolution,
+    notify_administrators_of_status_update,
+)
 from app.services.complaint_email_notification_service import (
     notify_citizen_complaint_resolved,
 )
@@ -862,6 +867,27 @@ async def create_complaint(
             )
             notification_saved = False
 
+    try:
+        notify_administrators_of_submission(
+            complaint_object_id=result.inserted_id,
+            complaint_code=complaint_code,
+            issue_type=detected_category,
+            location=address,
+            priority=priority_data.get("priority") or "Medium",
+            severity=priority_data.get("severity"),
+            citizen_name=(
+                current_user.get("name")
+                or current_user.get("full_name")
+                or current_user.get("username")
+            ),
+            citizen_email=current_user.get("email"),
+            created_at=created_at,
+        )
+    except PyMongoError:
+        logger.exception(
+            "Complaint was saved, but Administrator notifications could not be stored."
+        )
+
     response = {
         "message": "Complaint submitted successfully.",
         "complaint_id": str(result.inserted_id),
@@ -935,6 +961,28 @@ def get_admin_complaint_image(
     if complaint is None or complaint.get("image_id") is None:
         raise HTTPException(status_code=404, detail="Complaint image not found.")
     return _image_response(complaint["image_id"])
+
+
+@router.get("/admin/{complaint_id}/resolution-image")
+def get_admin_complaint_resolution_image(
+    complaint_id: str,
+    admin: dict = Depends(get_current_admin),
+):
+    complaint_filter = _complaint_identifier_filter(complaint_id)
+    try:
+        complaint = complaints_collection.find_one(
+            complaint_filter,
+            {"resolution_image_id": 1},
+        )
+    except PyMongoError as exc:
+        logger.exception("Administrator resolution image lookup failed.")
+        raise HTTPException(
+            status_code=503,
+            detail="Unable to retrieve resolution photo. Please try again.",
+        ) from exc
+    if complaint is None or complaint.get("resolution_image_id") is None:
+        raise HTTPException(status_code=404, detail="Resolution photo not found.")
+    return _image_response(complaint["resolution_image_id"])
 
 
 @router.get("/officer/{complaint_id}/image")
@@ -1164,6 +1212,8 @@ async def update_assigned_complaint_status(
         "status_remarks": normalized_remarks or None,
         "updated_at": now,
     }
+    if status_value == "In Progress":
+        update_fields["work_started_at"] = now
     if status_value == "Resolved":
         update_fields["resolution_remarks"] = normalized_remarks or None
         update_fields["resolution_date"] = now
@@ -1188,6 +1238,12 @@ async def update_assigned_complaint_status(
                 "complaint_code": 1,
                 "complaint_id": 1,
                 "civic_issue_id": 1,
+                "category": 1,
+                "assigned_officer_name": 1,
+                "status": 1,
+                "location": 1,
+                "severity": 1,
+                "priority": 1,
             },
         )
     except PyMongoError as exc:
@@ -1294,6 +1350,42 @@ async def update_assigned_complaint_status(
                 ),
             )
 
+    if status_value != "Resolved":
+        master_code = (
+            civic_issue.get("issue_code")
+            if civic_issue is not None
+            else (
+                complaint_before_update.get("complaint_code")
+                or complaint_before_update.get("complaint_id")
+                or str(complaint_before_update["_id"])
+            )
+        )
+        try:
+            notify_administrators_of_status_update(
+                complaint_code=master_code,
+                issue_type=(
+                    civic_issue.get("category")
+                    if civic_issue is not None
+                    else complaint_before_update.get("category")
+                )
+                or "Complaint",
+                previous_status=complaint_before_update.get("status") or "Pending",
+                status=status_value,
+                location=complaint_before_update.get("location"),
+                severity=complaint_before_update.get("severity"),
+                priority=complaint_before_update.get("priority"),
+                officer_name=(
+                    complaint_before_update.get("assigned_officer_name")
+                    or officer.get("name")
+                ),
+                changed_at=now,
+            )
+        except PyMongoError:
+            logger.exception(
+                "Officer status changed, but Administrator status notification "
+                "could not be stored."
+            )
+
     if status_value == "Resolved":
         resolved_complaints = grouped_reports or [complaint_before_update]
         notified_citizens = set()
@@ -1323,7 +1415,16 @@ async def update_assigned_complaint_status(
                                 civic_issue_code=civic_issue["issue_code"],
                                 complaint_id=resolved_complaint["_id"],
                                 complaint_code=complaint_code,
+                                issue_type=(
+                                    civic_issue.get("category")
+                                    or resolved_complaint.get("category")
+                                    or "Civic issue"
+                                ),
                                 resolved_at=now,
+                                resolution_image_url=(
+                                    f"/api/complaints/{resolved_complaint['_id']}"
+                                    "/resolution-image"
+                                ),
                             )
                         except PyMongoError:
                             logger.exception(
@@ -1336,6 +1437,10 @@ async def update_assigned_complaint_status(
                             citizen_id=citizen_object_id,
                             complaint_id=resolved_complaint["_id"],
                             complaint_code=complaint_code,
+                            issue_type=(
+                                resolved_complaint.get("category")
+                                or "Civic issue"
+                            ),
                             resolved_at=now,
                         )
                     except PyMongoError:
@@ -1347,6 +1452,48 @@ async def update_assigned_complaint_status(
                 citizen_id=citizen_id,
                 complaint_id=complaint_code,
                 resolved_at=now,
+            )
+        resolved_complaint_code = (
+            complaint_before_update.get("complaint_code")
+            or complaint_before_update.get("complaint_id")
+            or str(complaint_before_update["_id"])
+        )
+        try:
+            notify_administrators_of_resolution(
+                civic_issue_id=(
+                    civic_issue.get("_id")
+                    if civic_issue is not None
+                    else complaint_before_update["_id"]
+                ),
+                civic_issue_code=(
+                    civic_issue.get("issue_code")
+                    if civic_issue is not None
+                    else None
+                ),
+                complaint_code=resolved_complaint_code,
+                issue_type=(
+                    civic_issue.get("category")
+                    if civic_issue is not None
+                    else complaint_before_update.get("category")
+                )
+                or "Complaint",
+                officer_name=(
+                    complaint_before_update.get("assigned_officer_name")
+                    or officer.get("name")
+                ),
+                resolved_at=now,
+                location=complaint_before_update.get("location"),
+                severity=complaint_before_update.get("severity"),
+                priority=complaint_before_update.get("priority"),
+                resolution_image_url=(
+                    f"/api/complaints/{complaint_before_update['_id']}/resolution-image"
+                    if resolution_image_id is not None
+                    else None
+                ),
+            )
+        except PyMongoError:
+            logger.exception(
+                "Complaint was resolved, but Administrator notification could not be stored."
             )
 
     try:
