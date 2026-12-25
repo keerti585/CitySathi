@@ -46,23 +46,6 @@ const complaintIcon = L.divIcon({
 });
 
 // ==================================================
-// CUSTOM WORKER ICON
-// ==================================================
-
-const workerIcon = L.divIcon({
-  className: "custom-map-marker",
-
-  html: `
-    <div class="worker-marker">
-      👷
-    </div>
-  `,
-
-  iconSize: [40, 40],
-  iconAnchor: [20, 40],
-});
-
-// ==================================================
 // COMPONENT
 // ==================================================
 
@@ -95,31 +78,6 @@ function AIMapMonitoring({
       Number.isFinite(Number(complaint.lng))
   );
 
-  const officerWorkers = complaints.flatMap((complaint) => {
-    const lat = Number(complaint.workerLat);
-    const lng = Number(complaint.workerLng);
-    if (
-      !complaint.worker ||
-      complaint.workerLat == null ||
-      complaint.workerLng == null ||
-      !Number.isFinite(lat) ||
-      !Number.isFinite(lng)
-    ) {
-      return [];
-    }
-
-    return [{
-      name: complaint.worker,
-      workerId: complaint.workerId || complaint.id,
-      complaint: complaint.id,
-      department: complaint.department || "",
-      location: complaint.location || "",
-      lat,
-      lng,
-      status: complaint.status || "",
-    }];
-  });
-
   return (
     <div className="ai-map-page">
 
@@ -143,8 +101,7 @@ function AIMapMonitoring({
           </h1>
 
           <p>
-            Monitor your assigned complaints and
-            available worker locations.
+            Monitor the locations of your assigned complaints.
           </p>
 
         </div>
@@ -238,12 +195,8 @@ function AIMapMonitoring({
           <div>
 
             <h2>
-              Live Complaint & Worker Map
+              Live Complaint Map
             </h2>
-
-            <p>
-              Assigned complaint locations and available worker locations
-            </p>
 
           </div>
 
@@ -368,78 +321,6 @@ function AIMapMonitoring({
                 </Marker>
               )
             )}
-
-
-            {/* ==================================================
-                WORKER MARKERS
-            ================================================== */}
-
-            {officerWorkers.map(
-              (worker) => (
-
-                <Marker
-                  key={worker.workerId}
-                  position={[
-                    worker.lat,
-                    worker.lng,
-                  ]}
-                  icon={workerIcon}
-                >
-
-                  <Popup>
-
-                    <div className="popup-content">
-
-                      <h3>
-                        👷 {worker.name}
-                      </h3>
-
-                      <p>
-                        <strong>
-                          Complaint:
-                        </strong>{" "}
-                        {worker.complaint}
-                      </p>
-
-                      <p>
-                        <strong>
-                          Department:
-                        </strong>{" "}
-                        {worker.department}
-                      </p>
-
-                      <p>
-                        <strong>
-                          Location:
-                        </strong>{" "}
-                        {worker.location}
-                      </p>
-
-                      <p>
-                        <strong>
-                          Status:
-                        </strong>{" "}
-                        {worker.status}
-                      </p>
-
-                      <hr />
-
-                      <p>
-                        <strong>
-                          Assignment:
-                        </strong>{" "}
-                        AI Assigned
-                      </p>
-
-                    </div>
-
-                  </Popup>
-
-                </Marker>
-
-              )
-            )}
-
           </MapContainer>
 
         </div>

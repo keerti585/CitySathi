@@ -400,6 +400,13 @@
   font-size: 25px;
 }
 
+.details-associated-complaint-ids {
+  margin: 6px 0 0;
+  color: #6b7d75;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
 .large-priority {
   padding: 8px 13px;
   border-radius: 8px;
@@ -1021,6 +1028,592 @@
     flex-wrap: wrap;
   }
 }
+
+/* Complaint details dashboard layout */
+.complaint-details-page {
+  min-height: calc(100vh - 56px);
+  padding: 8px 0 28px;
+  background: #f7f8f3;
+  color: #24372f;
+}
+
+.details-top {
+  align-items: center;
+  margin-bottom: 20px;
+}
+
+.details-top h1 {
+  margin: 10px 0 4px;
+  font-size: 28px;
+  letter-spacing: -0.45px;
+}
+
+.details-top p {
+  margin-top: 8px;
+}
+
+.details-breadcrumb {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 8px;
+  color: #7a8b84;
+  font-size: 12px;
+}
+
+.details-breadcrumb button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #16845b;
+  font: inherit;
+  cursor: pointer;
+}
+
+.details-breadcrumb span {
+  color: #7a8b84;
+}
+
+.details-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    "overview"
+    "civic"
+    "location"
+    "activity"
+    "manage";
+  align-items: start;
+  gap: 16px;
+}
+
+.details-layout:not(.has-civic-issue) {
+  grid-template-areas:
+    "overview"
+    "civic"
+    "location"
+    "activity"
+    "manage";
+}
+
+.details-main,
+.details-sidebar {
+  display: contents;
+}
+
+.complaint-overview { grid-area: overview; }
+.civic-issue-details-card { grid-area: civic; }
+.complaint-images-card { grid-area: civic; }
+.complaint-location-card { grid-area: location; }
+.officer-info-card { grid-area: officer; }
+.complaint-activity-card { grid-area: activity; }
+.complaint-management-card { grid-area: manage; }
+.complaint-management-card { align-self: start; }
+
+.details-card {
+  min-width: 0;
+  padding: 20px;
+  border-color: #e8ebe3;
+  border-radius: 14px;
+  box-shadow: 0 3px 14px rgba(27, 59, 45, 0.055);
+}
+
+.details-card h2 {
+  font-size: 17px;
+}
+
+.details-card .section-heading {
+  margin-bottom: 15px;
+}
+
+.complaint-title-row {
+  align-items: flex-start;
+  padding-bottom: 16px;
+}
+
+.complaint-title-row h2 {
+  overflow-wrap: anywhere;
+  font-size: 22px;
+}
+
+.details-info-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px 18px;
+  margin-top: 16px;
+}
+
+.info-item {
+  min-width: 0;
+}
+
+.info-item strong {
+  overflow-wrap: anywhere;
+}
+
+.merged-complaint-banner {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 16px;
+  padding: 11px 13px;
+  border: 1px solid #c9e7d7;
+  border-radius: 10px;
+  background: #eef8f1;
+  color: #526b5d;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.merged-complaint-banner strong {
+  flex: 0 0 auto;
+  color: #17744f;
+}
+
+.large-status.new,
+.large-status.assigned {
+  background: #fff4d6;
+  color: #a16207;
+}
+
+.large-status.in-progress {
+  background: #e0f2fe;
+  color: #0369a1;
+}
+
+.large-status.resolved {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.status.new,
+.status.assigned {
+  background: #fff4d6;
+  color: #a16207;
+}
+
+.status.resolved {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+.primary-civic-report {
+  display: grid;
+  grid-template-columns: minmax(180px, 34%) minmax(0, 1fr);
+  gap: 18px;
+  padding: 15px;
+  border: 1px solid #e4eee9;
+  border-radius: 12px;
+  background: #fbfdfc;
+}
+
+.primary-single-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 18px;
+}
+
+.primary-single-images {
+  grid-template-columns: 1fr !important;
+  min-width: 0;
+}
+
+.primary-single-images > div > img {
+  display: block;
+  width: 100%;
+  max-height: 260px !important;
+  object-fit: contain !important;
+  border-radius: 9px;
+  background: #f1f5f1;
+}
+
+.primary-single-images .photo-placeholder {
+  min-height: 200px;
+  padding: 16px;
+}
+
+.primary-single-facts {
+  display: grid;
+  gap: 13px;
+  min-width: 0;
+  color: #52635b;
+  font-size: 13px;
+}
+
+.primary-single-facts > span,
+.primary-single-facts > div {
+  display: grid;
+  gap: 5px;
+  overflow-wrap: anywhere;
+}
+
+.primary-single-facts strong {
+  color: #81918a;
+  font-size: 11px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: 0.35px;
+}
+
+.primary-single-facts p {
+  margin: 0;
+  color: #52635b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.primary-civic-image-wrap {
+  position: relative;
+  display: grid;
+  min-height: 190px;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 9px;
+  background: #f1f5f1;
+}
+
+.primary-civic-image-wrap img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-height: 270px;
+  object-fit: contain;
+}
+
+.primary-civic-image-empty {
+  padding: 20px;
+  color: #82918b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.primary-photo-action {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 7px 10px;
+  border: 1px solid #dbe8df;
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #08785a;
+  font-size: 11px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.primary-civic-content {
+  min-width: 0;
+}
+
+.primary-civic-content h3 {
+  margin: 2px 0 12px;
+  color: #08785a;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.primary-civic-facts {
+  display: grid;
+  gap: 8px;
+}
+
+.primary-civic-facts > span {
+  display: grid;
+  grid-template-columns: minmax(82px, 110px) minmax(0, 1fr);
+  gap: 8px;
+  color: #52635b;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.primary-civic-facts strong {
+  color: #81918a;
+  font-weight: 600;
+}
+
+.primary-civic-content > p {
+  margin: 12px 0 0;
+  color: #52635b;
+  font-size: 13px;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.duplicate-reports-section {
+  margin-top: 20px;
+}
+
+.duplicate-reports-section .civic-issue-photo-heading {
+  margin-bottom: 10px;
+}
+
+.duplicate-reports-section .civic-issue-photo-heading h3 {
+  margin: 0;
+  color: #173f30;
+  font-size: 15px;
+}
+
+.duplicate-reports-section .civic-issue-photo-heading h3 span {
+  display: inline-grid;
+  min-width: 22px;
+  height: 22px;
+  margin-left: 5px;
+  place-items: center;
+  border-radius: 12px;
+  background: #edf5ef;
+  color: #08785a;
+  font-size: 11px;
+}
+
+.duplicate-reports-notice {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: #eef8f1;
+  color: #537261;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.duplicate-reports-section .civic-issue-reports {
+  gap: 9px;
+}
+
+.duplicate-report-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 11px;
+}
+
+.duplicate-report-thumbnail {
+  display: block;
+  flex: 0 0 76px;
+  width: 76px;
+  height: 72px;
+  border-radius: 8px;
+  background: #f0f4f1;
+  object-fit: cover;
+}
+
+.duplicate-report-placeholder {
+  display: grid;
+  place-items: center;
+  color: #9aaa9f;
+  font-size: 22px;
+}
+
+.duplicate-report-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.duplicate-linked-status {
+  flex: 0 0 auto;
+  padding: 5px 8px;
+  border-radius: 20px;
+  background: #eaf6ef;
+  color: #17744f;
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.complaint-activity-card > .large-status {
+  margin-bottom: 14px;
+}
+
+.complaint-activity-card .timeline-item {
+  gap: 10px;
+  padding-bottom: 17px;
+}
+
+.complaint-activity-card .timeline-item > div:last-child {
+  min-width: 0;
+}
+
+.complaint-activity-card .timeline-item span {
+  overflow-wrap: anywhere;
+}
+
+.complaint-activity-card .progress-timeline {
+  max-width: 760px;
+}
+
+.complaint-activity-card .timeline-item.pending {
+  opacity: 0.72;
+}
+
+.status-save-row {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) 180px;
+  align-items: end;
+  gap: 14px;
+  margin-top: 18px;
+}
+
+.status-save-row .status-update-field {
+  margin-top: 0;
+}
+
+.status-save-row .status-save-button {
+  width: 180px;
+  min-height: 44px;
+  margin-top: 0;
+  white-space: nowrap;
+}
+
+.work-status-description {
+  margin: 6px 0 10px !important;
+  color: #718079;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.complaint-management-card .details-select {
+  width: 100%;
+}
+
+.complaint-management-card .primary-action {
+  width: 100%;
+  margin-top: 18px;
+}
+
+.complaint-management-card .resolution-field {
+  margin-top: 18px;
+}
+
+.complaint-management-card .resolution-textarea {
+  min-height: 94px;
+}
+
+.complaint-management-card .officer-only-note {
+  margin-top: 8px;
+}
+
+.complaint-location-card .complaint-map-wrapper {
+  height: 340px !important;
+  min-height: 300px !important;
+}
+
+.view-larger-map-link {
+  display: inline-block;
+  margin-top: 11px;
+  color: #16845b;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+}
+
+.view-larger-map-link:hover {
+  color: #0d6846;
+  text-decoration: underline;
+}
+
+@media (max-width: 1050px) {
+  .details-layout,
+  .details-layout:not(.has-civic-issue) {
+    display: flex;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .details-main,
+  .details-sidebar {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 16px;
+  }
+
+  .details-sidebar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .complaint-management-card {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 700px) {
+  .complaint-details-page {
+    padding: 0 0 20px;
+  }
+
+  .details-top {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .details-top h1 {
+    font-size: 24px;
+  }
+
+  .details-card {
+    padding: 16px;
+    border-radius: 12px;
+  }
+
+  .details-info-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px 12px;
+  }
+
+  .status-save-row {
+    grid-template-columns: 1fr;
+  }
+
+  .status-save-row .status-save-button {
+    width: 100%;
+  }
+
+  .primary-civic-report {
+    grid-template-columns: 1fr;
+  }
+
+  .primary-single-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .primary-civic-image-wrap {
+    min-height: 180px;
+    max-height: 240px;
+  }
+
+  .details-sidebar {
+    grid-template-columns: 1fr;
+  }
+
+  .complaint-management-card {
+    grid-column: auto;
+  }
+
+  .duplicate-report-row {
+    gap: 9px;
+    padding: 9px;
+  }
+
+  .duplicate-report-thumbnail {
+    flex-basis: 58px;
+    width: 58px;
+    height: 58px;
+  }
+
+  .duplicate-report-row .civic-issue-report-heading {
+    flex-wrap: wrap;
+  }
+
+  .merged-complaint-banner {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .primary-civic-facts > span {
+    grid-template-columns: 86px minmax(0, 1fr);
+  }
+}
 /* ==========================================
    COMPLAINT LOCATION MAP
 ========================================== */
@@ -1039,6 +1632,92 @@
 .complaint-details-map {
   width: 100%;
   height: 100%;
+}
+
+.complaint-map-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  background: rgba(15, 35, 27, 0.72);
+}
+
+.complaint-map-modal {
+  width: min(1100px, 100%);
+  height: min(78vh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid #dfece5;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 18px 55px rgba(0, 0, 0, 0.25);
+}
+
+.complaint-map-modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.complaint-map-modal-header h2 {
+  margin: 0;
+  color: #173f30;
+  font-size: 18px;
+}
+
+.complaint-map-modal-header p {
+  margin: 4px 0 0;
+  color: #81918a;
+  font-size: 12px;
+}
+
+.complaint-map-modal-header button {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+  border: 0;
+  border-radius: 9px;
+  background: #edf6f1;
+  color: #08785a;
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.expanded-complaint-map {
+  flex: 1;
+  min-height: 0;
+  margin: 0 16px 16px;
+  overflow: hidden;
+  border-radius: 12px;
+  border: 1px solid #dce9e3;
+}
+
+.expanded-complaint-details-map {
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-width: 640px) {
+  .complaint-map-modal-backdrop {
+    padding: 8px;
+  }
+
+  .complaint-map-modal {
+    width: 100%;
+    height: calc(100vh - 16px);
+    height: calc(100dvh - 16px);
+  }
+
+  .expanded-complaint-map {
+    margin: 0 8px 8px;
+  }
 }
 
 .complaint-map-marker {

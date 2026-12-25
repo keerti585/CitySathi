@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from math import floor
 
 from bson import Binary, ObjectId
-from pymongo import ASCENDING, DESCENDING
+from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db.mongodb import database
@@ -23,6 +23,9 @@ from app.services.complaint_assignment_service import (
 from app.services.complaint_email_notification_service import (
     notify_citizen_complaint_resolved,
 )
+from app.services.complaint_event_notification_service import (
+    notify_administrators_of_submission,
+)
 from app.services.priority_service import evaluate_complaint_priority
 
 logger = logging.getLogger(__name__)
@@ -31,6 +34,7 @@ complaints_collection = database["complaints"]
 departments_collection = database["departments"]
 officers_collection = database["officers"]
 regions_collection = database["regions"]
+counters_collection = database["counters"]
 
 HOTSPOT_CELL_SIZE = 0.01
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -302,6 +306,7 @@ def serialize_complaint(
     result = {
         "id": complaint_id,
         "complaint_id": complaint_id,
+        "complaint_code": complaint_id,
         "category": _string(category, "Uncategorized"),
         "type": _string(category, "Uncategorized"),
         "title": _string(document.get("title")),
@@ -356,6 +361,15 @@ def serialize_complaint(
         "assigned_department": department_name if isinstance(department_name, str) else None,
         "assigned_officer_id": document.get("assigned_officer_id"),
         "assigned_officer_name": document.get("assigned_officer_name"),
+        "assigned_at": _iso_datetime(document.get("assigned_at")),
+        "work_started_at": _iso_datetime(document.get("work_started_at")),
+        "resolution_date": _iso_datetime(document.get("resolution_date")),
+        "resolution_remarks": document.get("resolution_remarks"),
+        "resolution_image_id": (
+            str(document["resolution_image_id"])
+            if document.get("resolution_image_id") is not None
+            else None
+        ),
         "citizen_name": _string(document.get("citizen_name") or citizen.get("name")),
         "citizen_email": _string(document.get("citizen_email") or citizen.get("email")),
         "assignment_history": _safe_history(document.get("assignment_history")),
@@ -439,7 +453,22 @@ def create_complaint(
 ):
     ensure_complaint_indexes()
     now = datetime.now(timezone.utc)
-    complaint_id = f"CMP-{ObjectId()}"
+    try:
+        counter = counters_collection.find_one_and_update(
+            {"_id": "complaint_code"},
+            {"$inc": {"sequence": 1}},
+            upsert=True,
+            return_document=ReturnDocument.AFTER,
+        )
+    except DuplicateKeyError:
+        counter = counters_collection.find_one_and_update(
+            {"_id": "complaint_code"},
+            {"$inc": {"sequence": 1}},
+            return_document=ReturnDocument.AFTER,
+        )
+    if counter is None:
+        raise DuplicateComplaintError("Unable to allocate a complaint ID.")
+    complaint_id = f"CI{int(counter['sequence']):06d}"
     department, department_reason = resolve_department(category)
     priority_data = evaluate_complaint_priority(
         category=category,
@@ -570,13 +599,29 @@ def create_complaint(
                 "could not be completed."
             )
             document["civic_issue_grouping_pending"] = True
+    try:
+        notify_administrators_of_submission(
+            complaint_object_id=result.inserted_id,
+            complaint_code=complaint_id,
+            issue_type=category,
+            location=location,
+            priority=document.get("priority") or "Medium",
+            severity=document.get("severity"),
+            citizen_name=citizen_name,
+            citizen_email=citizen_email,
+            created_at=now,
+        )
+    except PyMongoError:
+        logger.exception(
+            "Complaint was saved, but Administrator notifications could not be stored."
+        )
     return serialize_complaint(document, include_image=True)
 
 
 def _valid_complaint_id(value):
     if (
         not isinstance(value, str)
-        or not re.fullmatch(r"CMP-[A-Za-z0-9-]{1,75}", value.strip())
+        or not re.fullmatch(r"(?:CMP-[A-Za-z0-9-]{1,75}|CI\d{6,})", value.strip())
     ):
         raise InvalidComplaintIdError("Complaint ID is invalid.")
     return value.strip()

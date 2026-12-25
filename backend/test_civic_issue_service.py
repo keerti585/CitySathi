@@ -3,7 +3,7 @@ import unittest
 from copy import deepcopy
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from bson import ObjectId
 
@@ -164,6 +164,7 @@ class CivicIssueServiceTests(unittest.TestCase):
         self.reports = FakeCollection()
         self.locks = FakeCollection()
         self.counters = FakeCollection()
+        self.admin_duplicate_notifier = Mock()
         self.patches = [
             patch.object(civic_issue_service, "complaints_collection", self.complaints),
             patch.object(civic_issue_service, "civic_issues_collection", self.issues),
@@ -178,6 +179,11 @@ class CivicIssueServiceTests(unittest.TestCase):
                 self.locks,
             ),
             patch.object(civic_issue_service, "counters_collection", self.counters),
+            patch.object(
+                civic_issue_service,
+                "notify_administrators_of_duplicate_reports",
+                self.admin_duplicate_notifier,
+            ),
             patch.object(civic_issue_service, "_indexes_ready", False),
             patch.dict("os.environ", {"CIVIC_ISSUE_PROXIMITY_METERS": "50"}),
         ]
@@ -243,6 +249,11 @@ class CivicIssueServiceTests(unittest.TestCase):
         self.assertEqual(
             self.complaints.find_one({"_id": second["_id"]})["civic_issue_id"],
             first_issue["_id"],
+        )
+        self.admin_duplicate_notifier.assert_called_once()
+        self.assertEqual(
+            self.admin_duplicate_notifier.call_args.kwargs["report_count"],
+            2,
         )
 
     def test_duplicate_of_report_joins_the_assigned_canonical_issue(self):

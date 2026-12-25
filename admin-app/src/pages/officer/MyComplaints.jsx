@@ -88,10 +88,19 @@ function MyComplaints({
   const filteredCivicIssues = officerCivicIssues.filter(
     (issue) => {
       const search = searchTerm.trim().toLowerCase();
+      const associatedIds = Array.isArray(issue.complaintIds)
+        ? issue.complaintIds
+        : [];
       const matchesSearch =
         String(issue.id || issue.issueCode || "")
           .toLowerCase()
           .includes(search) ||
+        String(issue.primaryComplaintId || "")
+          .toLowerCase()
+          .includes(search) ||
+        associatedIds.some((complaintId) =>
+          String(complaintId).toLowerCase().includes(search)
+        ) ||
         String(issue.type || issue.category || "")
           .toLowerCase()
           .includes(search);
@@ -169,7 +178,7 @@ function MyComplaints({
 
         <div className="complaints-count">
           <strong>{filteredCivicIssues.length}</strong>
-          <span>Showing Civic Issues</span>
+          <span>Showing Complaints</span>
         </div>
       </div>
 
@@ -243,7 +252,7 @@ function MyComplaints({
 
         <div className="table-card-header">
           <div>
-            <h2>Assigned Civic Issues</h2>
+            <h2>Assigned Complaints</h2>
 
             <p>
               Issues grouped from citizen reports assigned to you.
@@ -260,7 +269,7 @@ function MyComplaints({
 
             <input
               type="text"
-              placeholder="Search by Issue ID or type"
+              placeholder="Search by Complaint ID or type"
               value={searchTerm}
               onChange={(e) =>
                 setSearchTerm(e.target.value)
@@ -312,15 +321,15 @@ function MyComplaints({
 
             <thead>
               <tr>
-                <th>Issue ID</th>
+                <th>Issue / Complaint ID</th>
                 <th>Image</th>
                 <th>Issue Type</th>
                 <th>Description</th>
                 <th>Region / Locality</th>
                 <th>Status</th>
                 <th>Priority</th>
-                <th>Citizen Reports</th>
-                <th>Community Support</th>
+                <th>Related Reports</th>
+                <th>Citizens Supporting</th>
                 <th>Assigned On</th>
                 <th>Actions</th>
               </tr>
@@ -331,7 +340,7 @@ function MyComplaints({
               {complaintsLoading ? (
                 <tr>
                   <td colSpan="11" className="no-results">
-                    Loading assigned civic issues...
+                    Loading assigned complaints...
                   </td>
                 </tr>
               ) : filteredCivicIssues.length > 0 ? (
@@ -341,6 +350,9 @@ function MyComplaints({
 
                     <td className="complaint-id">
                       {issue.id || issue.issueCode}
+                      {issue.primaryComplaintId
+                        ? ` / ${issue.primaryComplaintId}`
+                        : ""}
                     </td>
 
                     <td>
@@ -391,7 +403,7 @@ function MyComplaints({
                       {Number(issue.reportCount ?? issue.report_count ?? 1)}
                     </td>
 
-                    <td>
+                    <td className="report-count-cell support-count-cell">
                       {Number(issue.supportCount ?? issue.support_count ?? 0)}
                     </td>
 
@@ -424,7 +436,7 @@ function MyComplaints({
                   >
                     <div>
                       <span>🔍</span>
-                      <h3>No civic issues found</h3>
+                      <h3>No complaints found</h3>
                       <p>
                         Try changing your search or filters.
                       </p>
@@ -443,7 +455,7 @@ function MyComplaints({
 
         <div className="complaints-table-footer">
           Showing {filteredCivicIssues.length} of{" "}
-          {officerCivicIssues.length} civic issues
+          {officerCivicIssues.length} complaints
         </div>
 
       </div>

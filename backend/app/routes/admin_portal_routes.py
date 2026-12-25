@@ -110,6 +110,23 @@ def mark_notification_read(
         _database_unavailable(exc)
 
 
+@notifications_router.patch("/{notification_id}/unread")
+def mark_notification_unread(
+    notification_id: str,
+    admin: dict = Depends(get_current_admin),
+):
+    try:
+        return admin_portal_service.mark_admin_notification_unread(
+            admin["id"], notification_id
+        )
+    except InvalidNotificationIdError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except NotificationNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except PyMongoError as exc:
+        _database_unavailable(exc)
+
+
 @notifications_router.post("/read-all")
 def mark_all_notifications_read(admin: dict = Depends(get_current_admin)):
     try:

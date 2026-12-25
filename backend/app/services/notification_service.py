@@ -9,7 +9,6 @@ from app.db.mongodb import database
 
 
 notifications_collection = database["notifications"]
-users_collection = database["users"]
 _civic_issue_notification_indexes_ready = False
 _civic_issue_notification_indexes_lock = threading.Lock()
 
@@ -44,29 +43,28 @@ def create_civic_issue_resolved_notification(
     civic_issue_code: str,
     complaint_id: ObjectId,
     complaint_code: str,
+    issue_type: str,
     resolved_at: datetime,
+    resolution_image_url: str,
 ) -> bool:
-    citizen = users_collection.find_one(
-        {"_id": citizen_id},
-        {"preferences.in_app_notifications": 1},
-    )
-    preferences = (citizen or {}).get("preferences") or {}
-    if preferences.get("in_app_notifications", True) is False:
-        return False
-
     _ensure_civic_issue_notification_indexes()
+    normalized_issue_type = issue_type.strip() or "Civic issue"
     notification = {
         "citizen_id": citizen_id,
         "complaint_id": complaint_id,
         "complaint_code": complaint_code,
         "civic_issue_id": civic_issue_id,
         "civic_issue_code": civic_issue_code,
+        "issue_type": normalized_issue_type,
+        "status": "Resolved",
+        "resolution_image_url": resolution_image_url,
         "type": "civic_issue_resolved",
         "title": "Reported civic issue resolved",
         "message": (
-            f"The civic issue {civic_issue_code} that you reported has been "
-            f"completed and resolved. Your original report {complaint_code} "
-            "remains available in your complaint history."
+            f"Your complaint {complaint_code} ({normalized_issue_type}) has "
+            "been resolved successfully. The officer uploaded a photograph "
+            f"showing the completed work. View the resolution photograph. "
+            f"Grouped Civic Issue ID: {civic_issue_code}."
         ),
         "is_read": False,
         "created_at": resolved_at,
@@ -91,24 +89,38 @@ def create_complaint_resolved_notification(
     citizen_id: ObjectId,
     complaint_id: ObjectId,
     complaint_code: str,
+    issue_type: str,
     resolved_at: datetime,
 ) -> None:
-    notifications_collection.insert_one(
+    notifications_collection.update_one(
         {
             "citizen_id": citizen_id,
             "complaint_id": complaint_id,
-            "complaint_code": complaint_code,
             "type": "resolved",
-            "title": "Complaint resolved",
-            "message": (
-                f"Your complaint {complaint_code} has been resolved by the "
-                "assigned officer. The resolution photograph and remarks are "
-                "available. Thank you for helping us improve our city!"
-            ),
-            "is_read": False,
-            "created_at": resolved_at,
-            "read_at": None,
-        }
+        },
+        {
+            "$setOnInsert": {
+                "citizen_id": citizen_id,
+                "complaint_id": complaint_id,
+                "complaint_code": complaint_code,
+                "issue_type": issue_type,
+                "resolution_image_url": (
+                    f"/api/complaints/{complaint_id}/resolution-image"
+                ),
+                "type": "resolved",
+                "title": "Complaint resolved",
+                "message": (
+                    f"Your complaint {complaint_code} has been resolved by the "
+                    "assigned officer. The resolution photograph and remarks are "
+                    "available. Thank you for helping us improve our city!"
+                ),
+                "is_read": False,
+                "created_at": resolved_at,
+                "read_at": None,
+                "status": "Resolved",
+            }
+        },
+        upsert=True,
     )
 
 
@@ -141,6 +153,10 @@ def serialize_notification(notification: dict) -> dict:
         "notification_id": str(notification_id) if notification_id is not None else None,
         "complaint_id": str(complaint_id) if complaint_id is not None else None,
         "complaint_code": notification.get("complaint_code"),
+        "civic_issue_code": notification.get("civic_issue_code"),
+        "issue_type": notification.get("issue_type"),
+        "status": notification.get("status"),
+        "resolution_image_url": notification.get("resolution_image_url"),
         "type": notification.get("type"),
         "title": notification.get("title"),
         "message": notification.get("message"),

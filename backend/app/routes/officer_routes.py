@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import PyMongoError
+from bson import ObjectId
+from fastapi.encoders import jsonable_encoder
 
 from app.db.mongodb import database
 from app.services import civic_issue_service
@@ -33,6 +35,16 @@ router = APIRouter(prefix="/officers", tags=["Officers"])
 officers_collection = database["officers"]
 users_collection = database["users"]
 complaints_collection = database["complaints"]
+
+
+def _mongo_json_value(value):
+    if isinstance(value, ObjectId):
+        return str(value)
+    if isinstance(value, dict):
+        return {key: _mongo_json_value(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple, set)):
+        return [_mongo_json_value(item) for item in value]
+    return value
 
 
 def _officer_assignment_values(officer_id):
@@ -73,17 +85,51 @@ def _serialize_civic_issue(issue, reports):
         (canonical or {}).get("original_image_id")
         or (canonical or {}).get("image_id")
     )
+    ordered_reports = (
+        [canonical]
+        + [report for report in reports if report.get("_id") != canonical_id]
+        if canonical is not None
+        else reports
+    )
+    complaint_ids = []
+    for report in ordered_reports:
+        complaint_id = (
+            report.get("complaint_code")
+            or report.get("complaint_id")
+            or str(report["_id"])
+        )
+        if complaint_id not in complaint_ids:
+            complaint_ids.append(complaint_id)
+    primary_complaint_id = (
+        (canonical or {}).get("complaint_code")
+        or (canonical or {}).get("complaint_id")
+        or (str(canonical_id) if canonical_id is not None else None)
+    )
+    report_count = len(reports)
+    support_count = max(int((canonical or {}).get("support_count") or 0), 0)
+    resolution_image_url = (
+        f"/api/complaints/officer/{canonical_id}/resolution-image"
+        if canonical_id is not None
+        and (canonical or {}).get("resolution_image_id") is not None
+        else None
+    )
     return {
         "id": issue["issue_code"],
         "issueCode": issue["issue_code"],
         "mongoId": str(issue["_id"]),
         "canonicalComplaintId": str(canonical_id) if canonical_id is not None else None,
+        "canonical_complaint_id": str(canonical_id) if canonical_id is not None else None,
+        "primaryComplaintId": primary_complaint_id,
+        "primary_complaint_id": primary_complaint_id,
+        "complaintIds": complaint_ids,
+        "associatedComplaintIds": complaint_ids,
+        "associated_complaint_ids": complaint_ids,
         "type": issue.get("category") or "Complaint",
         "detectedIssue": issue.get("detected_issue"),
         "description": (canonical or {}).get("description") or "",
         "location": canonical_location.get("address") or location.get("address") or "",
-        "lat": location.get("latitude"),
-        "lng": location.get("longitude"),
+        "lat": canonical_location.get("latitude", location.get("latitude")),
+        "lng": canonical_location.get("longitude", location.get("longitude")),
         "status": (canonical or {}).get("status") or issue.get("status") or "",
         "priority": issue.get("priority") or "",
         "department": issue.get("department_name") or "",
@@ -92,7 +138,19 @@ def _serialize_civic_issue(issue, reports):
         "imageUrl": (
             f"/api/complaints/officer/{canonical_id}/image"
             if canonical_id is not None
-            and (image_id is not None or (canonical or {}).get("photo") is not None)
+            and (
+                image_id is not None
+                or (canonical or {}).get("photo") is not None
+            )
+            else None
+        ),
+        "image_url": (
+            f"/api/complaints/officer/{canonical_id}/image"
+            if canonical_id is not None
+            and (
+                image_id is not None
+                or (canonical or {}).get("photo") is not None
+            )
             else None
         ),
         "assignedOfficerId": issue.get("assigned_officer_id") or "",
@@ -107,8 +165,23 @@ def _serialize_civic_issue(issue, reports):
             or (canonical or {}).get("status_remarks")
             or ""
         ),
-        "reportCount": len(reports),
-        "supportCount": max(int((canonical or {}).get("support_count") or 0), 0),
+        "department_name": issue.get("department_name") or "",
+        "assigned_officer_name": issue.get("assigned_officer_name") or "",
+        "assigned_officer_id": issue.get("assigned_officer_id"),
+        "assigned_at": issue.get("assigned_at"),
+        "assignment_status": issue.get("assignment_status") or "",
+        "region_name": issue.get("region_name") or (canonical or {}).get("region_name") or "",
+        "resolution_remarks": (
+            (canonical or {}).get("resolution_remarks")
+            or (canonical or {}).get("status_remarks")
+            or ""
+        ),
+        "resolutionPhotoUrl": resolution_image_url,
+        "resolutionImageUrl": resolution_image_url,
+        "reportCount": report_count,
+        "report_count": report_count,
+        "supportCount": support_count,
+        "support_count": support_count,
         "createdAt": issue.get("created_at"),
         "updatedAt": issue.get("updated_at"),
     }
@@ -152,6 +225,13 @@ def _serialize_civic_issue_report(report):
         "assignedAt": report.get("assigned_at"),
         "assignedOfficerId": report.get("assigned_officer_id") or "",
         "assignedOfficerName": report.get("assigned_officer_name") or "",
+        "departmentId": report.get("department_id") or "",
+        "department_name": report.get("department_name"),
+        "assigned_officer_name": report.get("assigned_officer_name"),
+        "assigned_officer_id": report.get("assigned_officer_id"),
+        "assigned_at": report.get("assigned_at"),
+        "assignment_history": report.get("assignment_history") or [],
+        "status_history": report.get("status_history") or [],
         "imageUrl": (
             f"/api/complaints/officer/{report['_id']}/image"
             if report.get("original_image_id") is not None
@@ -165,6 +245,11 @@ def _serialize_civic_issue_report(report):
             else None
         ),
         "resolutionPhotoUrl": (
+            f"/api/complaints/officer/{report['_id']}/resolution-image"
+            if report.get("resolution_image_id") is not None
+            else None
+        ),
+        "resolutionImageUrl": (
             f"/api/complaints/officer/{report['_id']}/resolution-image"
             if report.get("resolution_image_id") is not None
             else None
@@ -376,6 +461,7 @@ def list_assigned_complaints(payload=Depends(require_officer)):
         }
         projection = {
             "complaint_code": 1,
+            "complaint_id": 1,
             "description": 1,
             "category": 1,
             "issue_type": 1,
@@ -412,6 +498,9 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "assigned_officer": 1,
             "assignedOfficer": 1,
             "assigned_officer_name": 1,
+            "assigned_at": 1,
+            "assignment_history": 1,
+            "status_history": 1,
             "worker": 1,
             "worker_name": 1,
             "worker_id": 1,
@@ -511,6 +600,16 @@ def list_assigned_complaints(payload=Depends(require_officer)):
         serialized.append(
             {
                 "id": complaint.get("complaint_code") or str(complaint["_id"]),
+                "complaint_id": (
+                    complaint.get("complaint_code")
+                    or complaint.get("complaint_id")
+                    or str(complaint["_id"])
+                ),
+                "complaintCode": (
+                    complaint.get("complaint_code")
+                    or complaint.get("complaint_id")
+                    or str(complaint["_id"])
+                ),
                 "type": (
                     complaint.get("category")
                     or complaint.get("issue_type")
@@ -597,6 +696,12 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                 ),
                 "task": complaint.get("task") or "",
                 "date": complaint.get("created_at"),
+                "department_name": complaint.get("department_name"),
+                "assigned_officer_name": complaint.get("assigned_officer_name"),
+                "assigned_officer_id": complaint.get("assigned_officer_id"),
+                "assigned_at": complaint.get("assigned_at"),
+                "assignment_history": complaint.get("assignment_history") or [],
+                "status_history": complaint.get("status_history") or [],
                 "mongoId": str(complaint["_id"]),
                 "civicIssueId": str(
                     issue_by_report_id[complaint["_id"]]["_id"]
@@ -610,7 +715,8 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                 ),
                 "imageUrl": (
                     f"/api/complaints/officer/{complaint['_id']}/image"
-                    if complaint.get("image_id") is not None
+                    if complaint.get("original_image_id") is not None
+                    or complaint.get("image_id") is not None
                     or complaint.get("photo") is not None
                     else None
                 ),
@@ -633,13 +739,13 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             }
         )
 
-    return {
+    return jsonable_encoder(_mongo_json_value({
         "complaints": serialized,
         "civic_issues": [
             _serialize_civic_issue(issue, reports)
             for issue, reports in authorized_issue_records
         ],
-    }
+    }), custom_encoder={ObjectId: str})
 
 
 @router.get("/civic-issues/{issue_code}")
@@ -684,10 +790,10 @@ def get_assigned_civic_issue(issue_code: str, payload=Depends(require_officer)):
             for report in reports
             if report["_id"] != canonical_report["_id"]
         ]
-    return {
+    return jsonable_encoder(_mongo_json_value({
         "civic_issue": _serialize_civic_issue(issue, reports),
         "reports": [_serialize_civic_issue_report(report) for report in reports],
-    }
+    }), custom_encoder={ObjectId: str})
 
 
 @router.patch("/me")

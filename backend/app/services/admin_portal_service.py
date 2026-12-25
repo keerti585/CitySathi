@@ -582,6 +582,11 @@ def create_admin_notification(
     message,
     complaint_id,
     created_at,
+    location=None,
+    severity=None,
+    priority=None,
+    officer_name=None,
+    resolution_image_url=None,
 ):
     ensure_notification_indexes()
     if isinstance(created_at, str):
@@ -602,6 +607,11 @@ def create_admin_notification(
                     "complaint_id": complaint_id,
                     "created_at": created_at or datetime.now(timezone.utc),
                     "read_at": None,
+                    "location": location,
+                    "severity": severity,
+                    "priority": priority,
+                    "officer_name": officer_name,
+                    "resolution_image_url": resolution_image_url,
                 }
             },
             upsert=True,
@@ -622,6 +632,11 @@ def _serialize_notification(document):
         "complaint_id": document.get("complaint_id"),
         "created_at": created_at.isoformat() if isinstance(created_at, datetime) else None,
         "read_at": read_at.isoformat() if isinstance(read_at, datetime) else None,
+        "location": document.get("location"),
+        "severity": document.get("severity"),
+        "priority": document.get("priority"),
+        "officer_name": document.get("officer_name"),
+        "resolution_image_url": document.get("resolution_image_url"),
     }
 
 
@@ -656,6 +671,24 @@ def mark_admin_notification_read(admin_id, notification_id):
             {"$set": {"read_at": datetime.now(timezone.utc)}},
         )
         document = notifications_collection.find_one(notification_filter)
+    return _serialize_notification(document)
+
+
+def mark_admin_notification_unread(admin_id, notification_id):
+    ensure_notification_indexes()
+    try:
+        object_id = ObjectId(notification_id)
+    except (InvalidId, TypeError) as exc:
+        raise InvalidNotificationIdError("Notification ID is invalid.") from exc
+    notification_filter = {"_id": object_id, "admin_id": admin_id}
+    document = notifications_collection.find_one(notification_filter)
+    if document is None:
+        raise NotificationNotFoundError("Notification not found.")
+    notifications_collection.update_one(
+        notification_filter,
+        {"$set": {"read_at": None}},
+    )
+    document = notifications_collection.find_one(notification_filter)
     return _serialize_notification(document)
 
 

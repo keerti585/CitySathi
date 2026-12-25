@@ -1,13 +1,14 @@
 import "../pages/admin/AdministratorDashboard.css";
 import "./ComplaintDetailsModal.css";
-import { useEffect, useRef } from "react";
-import { X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Building2, MapPin, ShieldCheck, UserRound, X } from "lucide-react";
 import {
   getComplaintType,
   statusClass,
   priorityClass,
 } from "../data/complaintsData";
 import { useComplaintStore } from "../data/complaintStore";
+import { getAdminResolutionImage } from "../services/adminComplaintService";
 
 const FOCUSABLE =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -16,6 +17,8 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
   const dialogRef = useRef(null);
   const closeRef = useRef(null);
   const onCloseRef = useRef(onClose);
+  const [resolutionImage, setResolutionImage] = useState("");
+  const [resolutionImageError, setResolutionImageError] = useState("");
 
   /* Always show the latest status and officer from the shared store, even if the
      page that opened this modal is still holding an older copy of the complaint. */
@@ -49,6 +52,39 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
     (typeof live.region === "string" ? live.region : null) ||
     live.region_id ||
     "Unassigned";
+
+  useEffect(() => {
+    if (!live.resolution_image_id) {
+      setResolutionImage("");
+      setResolutionImageError("");
+      return undefined;
+    }
+    const controller = new AbortController();
+    let active = true;
+    let objectUrl = "";
+    setResolutionImage("");
+    setResolutionImageError("");
+    getAdminResolutionImage(live.id || live.complaint_id, {
+      signal: controller.signal,
+    })
+      .then((blob) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(blob);
+        setResolutionImage(objectUrl);
+      })
+      .catch((requestError) => {
+        if (active && !controller.signal.aborted) {
+          setResolutionImageError(
+            requestError.message || "Unable to load resolution photograph."
+          );
+        }
+      });
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [live.id, live.complaint_id, live.resolution_image_id]);
 
   useEffect(() => {
     onCloseRef.current = onClose;
@@ -100,7 +136,10 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ad-modal-head">
-          <h2 id="ad-modal-title">Complaint {live.id || live.complaint_id}</h2>
+          <div>
+            <span className="ad-modal-eyebrow">Complaint details</span>
+            <h2 id="ad-modal-title">{live.id || live.complaint_id}</h2>
+          </div>
           <button
             type="button"
             className="ad-icon-btn"
@@ -110,6 +149,36 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
           >
             <X size={18} />
           </button>
+        </div>
+
+        <div className="ad-detail-summary">
+          <div className="ad-detail-summary-main">
+            <span className="ad-detail-category">{getComplaintType(live) || "Civic issue"}</span>
+            <strong>{live.location || "Location unavailable"}</strong>
+          </div>
+          <div className="ad-detail-badges">
+            <span className={statusClass(live.status)}>{live.status}</span>
+            <span className={priorityClass(live.priority)}>{live.priority} priority</span>
+          </div>
+        </div>
+
+        <div className="ad-detail-quick-grid">
+          <div>
+            <span className="ad-detail-icon"><Building2 size={15} /></span>
+            <span><small>Department</small><strong>{department}</strong></span>
+          </div>
+          <div>
+            <span className="ad-detail-icon"><UserRound size={15} /></span>
+            <span><small>Assigned officer</small><strong>{officer?.name || assignedOfficer}</strong></span>
+          </div>
+          <div>
+            <span className="ad-detail-icon"><MapPin size={15} /></span>
+            <span><small>Region</small><strong>{region}</strong></span>
+          </div>
+          <div>
+            <span className="ad-detail-icon"><ShieldCheck size={15} /></span>
+            <span><small>Reported</small><strong>{live.reportedOn || "Date unavailable"}</strong></span>
+          </div>
         </div>
 
         <dl className="ad-details">
@@ -213,6 +282,24 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             <div className="ad-details-wide">
               <dt>Uploaded image</dt>
               <dd><img className="ad-complaint-image" src={live.imageData} alt={`Evidence for complaint ${live.id}`} /></dd>
+            </div>
+          )}
+          {live.resolution_image_id && (
+            <div className="ad-details-wide">
+              <dt>Resolution photograph</dt>
+              <dd>
+                {resolutionImage ? (
+                  <img
+                    className="ad-complaint-image"
+                    src={resolutionImage}
+                    alt={`Resolution evidence for complaint ${live.id}`}
+                  />
+                ) : (
+                  <p role={resolutionImageError ? "alert" : "status"}>
+                    {resolutionImageError || "Loading resolution photograph..."}
+                  </p>
+                )}
+              </dd>
             </div>
           )}
           {Array.isArray(live.assignment_history) && live.assignment_history.length > 0 && (
