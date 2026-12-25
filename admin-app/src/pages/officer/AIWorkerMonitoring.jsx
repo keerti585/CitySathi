@@ -63,10 +63,6 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
 
           <h1>AI Worker Monitoring</h1>
 
-          <p>
-            Monitor work automatically assigned to workers by CitySathi AI.
-          </p>
-
         </div>
 
         <div className="ai-status-badge">
@@ -210,13 +206,6 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
             Work is assigned automatically by AI
           </strong>
 
-          <p>
-            CitySathi AI selects the appropriate worker based on complaint
-            type, department, location, priority and worker availability.
-            Officers do not manually assign workers. They only monitor the
-            assigned work and verify completion.
-          </p>
-
         </div>
 
       </div>
@@ -235,13 +224,6 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
             <h2>
               AI Assigned Worker Tasks
             </h2>
-
-            <p>
-              Worker tasks assigned to{" "}
-              <strong>
-                {currentOfficerName}
-              </strong>
-            </p>
 
           </div>
 
@@ -503,11 +485,6 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
               How AI Worker Assignment Works
             </strong>
 
-            <p>
-              The officer monitors the process. Worker selection is handled by
-              CitySathi AI.
-            </p>
-
           </div>
 
         </div>
@@ -649,12 +626,6 @@ function AIWorkerMonitoring({ workerTasks, onBack }) {
           <strong>
             Officer Monitoring Only
           </strong>
-
-          <p>
-            Workers are assigned automatically by AI. The officer cannot
-            manually assign or reassign workers. The officer monitors task
-            progress and verifies completion.
-          </p>
 
         </div>
 

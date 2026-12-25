@@ -6,9 +6,6 @@ import {
 } from "react-leaflet";
 
 import L from "leaflet";
-import markerIconRetina from "leaflet/dist/images/marker-icon-2x.png";
-import markerIcon from "leaflet/dist/images/marker-icon.png";
-import markerShadow from "leaflet/dist/images/marker-shadow.png";
 import "leaflet/dist/leaflet.css";
 import "./AIMapMonitoring.css";
 
@@ -19,31 +16,46 @@ const normalizeValue = (value) =>
     .replace(/[_-]/g, " ")
     .replace(/\s+/g, " ");
 
-// Fix Leaflet marker icons
-delete L.Icon.Default.prototype._getIconUrl;
+const getComplaintPriority = (complaint) => {
+  const rawPriority = [
+    complaint?.priority,
+    complaint?.priorityLevel,
+    complaint?.priority_level,
+    complaint?.severity,
+  ].find((value) => normalizeValue(value));
 
-L.Icon.Default.mergeOptions({
-  iconRetinaUrl: markerIconRetina,
-  iconUrl: markerIcon,
-  shadowUrl: markerShadow,
-});
+  return normalizeValue(rawPriority);
+};
 
 // ==================================================
 // CUSTOM COMPLAINT ICON
 // ==================================================
 
-const complaintIcon = L.divIcon({
-  className: "custom-map-marker",
+const getComplaintMarkerIcon = (complaint) => {
+  const priority = getComplaintPriority(complaint);
+  const isHighPriority =
+    priority === "high" ||
+    priority === "high priority" ||
+    priority.startsWith("high ");
+  const colorClass = isHighPriority
+    ? "complaint-pin-red"
+    : "complaint-pin-orange";
 
-  html: `
-    <div class="complaint-marker">
-      ⚠
-    </div>
-  `,
-
-  iconSize: [40, 40],
-  iconAnchor: [20, 40],
-});
+  return L.divIcon({
+    className: "custom-map-marker",
+    html: `
+      <div class="complaint-pin ${colorClass}" data-priority="${priority || "unknown"}">
+        <svg viewBox="0 0 32 40" aria-hidden="true">
+          <path d="M16 1C7.7 1 1 7.7 1 16c0 11.2 15 22.5 15 22.5S31 27.2 31 16C31 7.7 24.3 1 16 1z"/>
+          <circle cx="16" cy="16" r="6"/>
+        </svg>
+      </div>
+    `,
+    iconSize: [32, 40],
+    iconAnchor: [16, 40],
+    popupAnchor: [0, -38],
+  });
+};
 
 // ==================================================
 // COMPONENT
@@ -99,10 +111,6 @@ function AIMapMonitoring({
           <h1>
             Map Monitoring
           </h1>
-
-          <p>
-            Monitor the locations of your assigned complaints.
-          </p>
 
         </div>
 
@@ -218,13 +226,12 @@ function AIMapMonitoring({
         <div className="map-legend">
 
           <div>
-
-            <span className="legend-complaint">
-              ⚠
-            </span>
-
-            Your Complaint
-
+            <span className="legend-pin legend-pin-red" aria-hidden="true"></span>
+            High Priority
+          </div>
+          <div>
+            <span className="legend-pin legend-pin-orange" aria-hidden="true"></span>
+            Medium / Low Priority
           </div>
 
 
@@ -263,12 +270,12 @@ function AIMapMonitoring({
             {mappedComplaints.map(
               (complaint) => (
                 <Marker
-                  key={complaint.id}
+                  key={`${complaint.id}-${getComplaintPriority(complaint)}-${complaint.lat}-${complaint.lng}`}
                   position={[
                     Number(complaint.lat),
                     Number(complaint.lng),
                   ]}
-                  icon={complaintIcon}
+                  icon={getComplaintMarkerIcon(complaint)}
                 >
 
                   <Popup>
