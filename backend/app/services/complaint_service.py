@@ -328,6 +328,27 @@ def serialize_complaint(
             "road_classification_status", "not_classified"
         ),
         "status": _string(document.get("status"), "Pending"),
+        "report_count": max(
+            int(
+                document.get("civic_issue_report_count")
+                or document.get("report_count")
+                or 1
+            ),
+            1,
+        ),
+        "related_report_count": max(
+            int(
+                document.get("civic_issue_report_count")
+                or document.get("report_count")
+                or 1
+            ),
+            1,
+        ),
+        "support_count": max(int(document.get("support_count") or 0), 0),
+        "community_support_count": max(
+            int(document.get("support_count") or 0),
+            0,
+        ),
         "created_at": _iso_datetime(created_at),
         "department_id": department_id,
         "department_name": department_name if isinstance(department_name, str) else None,
@@ -853,10 +874,97 @@ def _officer_is_active(officer):
     )
 
 
+def _resolve_duplicate_root(document):
+    current = document
+    visited = {str(current["_id"])}
+    while True:
+        duplicate_ref = current.get("duplicate_of")
+        if duplicate_ref is None or duplicate_ref == "":
+            return current
+        if isinstance(duplicate_ref, ObjectId):
+            parent = complaints_collection.find_one({"_id": duplicate_ref})
+        else:
+            duplicate_ref = str(duplicate_ref).strip()
+            parent = None
+            if ObjectId.is_valid(duplicate_ref):
+                parent = complaints_collection.find_one(
+                    {"_id": ObjectId(duplicate_ref)}
+                )
+            if parent is None:
+                parent = complaints_collection.find_one(
+                    {
+                        "$or": [
+                            {"complaint_code": duplicate_ref},
+                            {"complaint_id": duplicate_ref},
+                            {"id": duplicate_ref},
+                        ]
+                    }
+                )
+        if parent is None:
+            return current
+        parent_id = str(parent["_id"])
+        if parent_id in visited:
+            logger.error(
+                "Cycle found in complaint duplicate_of chain for %s.",
+                document["_id"],
+            )
+            return current
+        visited.add(parent_id)
+        current = parent
+
+
+def _linked_duplicate_documents(canonical_document):
+    linked = {canonical_document["_id"]: canonical_document}
+    frontier = set()
+
+    def add_references(document):
+        for value in (
+            document.get("_id"),
+            document.get("complaint_code"),
+            document.get("complaint_id"),
+            document.get("id"),
+        ):
+            if value is not None and value != "":
+                frontier.add(value)
+                frontier.add(str(value))
+
+    add_references(canonical_document)
+    while frontier:
+        current_references = frontier
+        frontier = set()
+        for child in complaints_collection.find(
+            {"duplicate_of": {"$in": list(current_references)}}
+        ):
+            if child["_id"] in linked:
+                continue
+            linked[child["_id"]] = child
+            add_references(child)
+    return list(linked.values())
+
+
 def assign_complaint(complaint_id, department_id, officer_id, admin_id):
-    document = _find_admin_complaint(complaint_id)
-    if document is None:
+    requested_document = _find_admin_complaint(complaint_id)
+    if requested_document is None:
         raise ComplaintNotFoundError("Complaint not found.")
+    document = _resolve_duplicate_root(requested_document)
+    issue = None
+    if document.get("civic_issue_id") is not None:
+        issue = civic_issue_service.get_civic_issue_for_complaint(
+            document["_id"]
+        )
+    elif requested_document.get("civic_issue_id") is not None:
+        issue = civic_issue_service.get_civic_issue_for_complaint(
+            requested_document["_id"]
+        )
+    issue_reports = (
+        civic_issue_service.get_civic_issue_reports(issue["_id"])
+        if issue is not None
+        else []
+    )
+    if issue_reports:
+        issue_root = civic_issue_service.canonical_civic_issue_report(issue_reports)
+        if issue_root is not None:
+            document = _resolve_duplicate_root(issue_root)
     if document.get("status") == "Resolved":
         raise InvalidComplaintAssignmentError(
             "Resolved complaints cannot be assigned. Reopen the complaint first."
@@ -942,29 +1050,73 @@ def assign_complaint(complaint_id, department_id, officer_id, admin_id):
         "actor_role": "admin",
         "previous_assignment": previous_assignment,
     }
-    complaints_collection.update_one(
-        {"_id": document["_id"]},
-        {
-            "$set": {
-                "department_id": department_id,
-                "department_name": department.get("department_name"),
-                "department": department.get("department_name"),
-                "assigned_department_id": department_id,
-                "assigned_department_name": department.get("department_name"),
-                "region_id": region_id,
-                "region_name": region_name,
-                "assigned_officer_mongo_id": officer.get("_id"),
-                "assigned_officer_id": officer_id,
-                "assigned_officer_name": officer.get("name"),
-                "assigned_at": now,
-                "assignment_status": "assigned",
-                "assignment_reason": None,
-                "assignment_updated_at": now,
-                "updated_at": now,
+    assignment_fields = {
+        "department_id": department_id,
+        "department_name": department.get("department_name"),
+        "department": department.get("department_name"),
+        "assigned_department_id": department_id,
+        "assigned_department_name": department.get("department_name"),
+        "region_id": region_id,
+        "region_name": region_name,
+        "assigned_officer_mongo_id": officer.get("_id"),
+        "assigned_officer_id": officer_id,
+        "assigned_officer_name": officer.get("name"),
+        "assigned_at": now,
+        "assignment_status": "assigned",
+        "assignment_reason": None,
+        "assignment_updated_at": now,
+        "updated_at": now,
+    }
+    linked_reports = _linked_duplicate_documents(document)
+    additional_report_ids = [report["_id"] for report in linked_reports]
+    if issue is not None:
+        civic_issue_service.sync_civic_issue_assignment(
+            issue["_id"],
+            assignment_fields={
+                **assignment_fields,
+                "department_key": department_id,
+                "region_key": region_id,
+                "assigned_officer_id_key": officer_id,
+                "assigned_officer_mongo_id_key": str(officer["_id"]),
             },
-            "$push": {"assignment_history": event},
-        },
-    )
+            complaint_fields=assignment_fields,
+            assignment_event=event,
+            additional_report_ids=additional_report_ids,
+        )
+    else:
+        if len(linked_reports) > 1:
+            assignment_fields["report_count"] = len(linked_reports)
+            assignment_fields["civic_issue_report_count"] = len(linked_reports)
+        def persist_report_assignment(report, session=None):
+            report_event = {
+                **event,
+                "previous_assignment": {
+                    "department_id": report.get("assigned_department_id"),
+                    "department_name": report.get("assigned_department_name"),
+                    "officer_id": report.get("assigned_officer_id"),
+                    "officer_name": report.get("assigned_officer_name"),
+                },
+            }
+            result = complaints_collection.update_one(
+                {"_id": report["_id"]},
+                {
+                    "$set": assignment_fields,
+                    "$push": {"assignment_history": report_event},
+                },
+                **({"session": session} if session is not None else {}),
+            )
+            if result.matched_count != 1:
+                raise RuntimeError(
+                    "Not all linked duplicate complaints could be assigned."
+                )
+
+        if len(linked_reports) == 1:
+            persist_report_assignment(linked_reports[0])
+        else:
+            with database.client.start_session() as session:
+                with session.start_transaction():
+                    for report in linked_reports:
+                        persist_report_assignment(report, session)
     return get_admin_complaint(_complaint_code(document))
 
 

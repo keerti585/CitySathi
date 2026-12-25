@@ -13,6 +13,7 @@ complaints_collection = database["complaints"]
 departments_collection = database["departments"]
 regions_collection = database["regions"]
 officers_collection = database["officers"]
+complaint_votes_collection = database["complaint_votes"]
 
 CATEGORY_LABELS = {
     "pothole": "Pothole",
@@ -1081,6 +1082,24 @@ def serialize_complaint(complaint: dict, *, image_route: str, regions=None) -> d
         ),
         "civic_issue_code": complaint.get("civic_issue_code"),
         "civic_issue_report_count": complaint.get("civic_issue_report_count"),
+        "support_count": max(int(complaint.get("support_count") or 0), 0),
+        "community_support_count": max(int(complaint.get("support_count") or 0), 0),
+        "report_count": max(
+            int(
+                complaint.get("civic_issue_report_count")
+                or complaint.get("report_count")
+                or 1
+            ),
+            1,
+        ),
+        "related_report_count": max(
+            int(
+                complaint.get("civic_issue_report_count")
+                or complaint.get("report_count")
+                or 1
+            ),
+            1,
+        ),
         "created_at": complaint.get("created_at"),
         "updated_at": complaint.get("updated_at"),
         "image_id": str(image_id) if image_id is not None else None,

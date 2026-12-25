@@ -154,6 +154,16 @@ const mapOfficerCivicIssue = (record) => {
     status: record.status || "Pending",
     priority: record.priority || "Medium",
     reportCount: Number(record.reportCount ?? record.report_count ?? 1),
+    supportCount: Number(record.supportCount ?? record.support_count ?? 0),
+    canonicalComplaintId:
+      record.canonicalComplaintId || record.canonical_complaint_id || "",
+    imageUrl: record.imageUrl || record.image_url || null,
+    assignedAt:
+      record.assignedAt ||
+      record.assigned_at ||
+      record.assignedDate ||
+      record.assigned_date ||
+      null,
     lat: record.lat ?? record.latitude ?? null,
     lng: record.lng ?? record.longitude ?? null,
     updatedAt: record.updatedAt || record.updated_at || record.createdAt || record.created_at,
@@ -920,6 +930,10 @@ function OfficerDashboard() {
         ? {
             ...current,
             status: newStatus,
+            resolutionRemarks:
+              updateData.resolutionRemarks ||
+              updateData.remarks ||
+              current.resolutionRemarks,
             reports: current.reports?.map((report) => ({
               ...report,
               status: newStatus,
@@ -945,27 +959,27 @@ function OfficerDashboard() {
   // STATISTICS
   // ==================================================
 
-  const totalAssigned = officerComplaints.length;
+  const totalAssigned = civicIssues.length;
 
-  const pendingCount = officerComplaints.filter(
-    (complaint) =>
+  const pendingCount = civicIssues.filter(
+    (issue) =>
       ["pending", "new", "assigned"].includes(
-        normalizeText(complaint.status)
+        normalizeText(issue.status)
       )
   ).length;
 
-  const inProgressCount = officerComplaints.filter(
-    (complaint) =>
-      normalizeText(complaint.status) === "in progress"
+  const inProgressCount = civicIssues.filter(
+    (issue) =>
+      normalizeText(issue.status) === "in progress"
   ).length;
 
-  const completedCount = officerComplaints.filter(
-    (complaint) => isCompleted(complaint.status)
+  const completedCount = civicIssues.filter(
+    (issue) => isCompleted(issue.status)
   ).length;
 
-  const highPriorityCount = officerComplaints.filter(
-    (complaint) =>
-      normalizeText(complaint.priority) === "high"
+  const highPriorityCount = civicIssues.filter(
+    (issue) =>
+      normalizeText(issue.priority) === "high"
   ).length;
 
   // ==================================================

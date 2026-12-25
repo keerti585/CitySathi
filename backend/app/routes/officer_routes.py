@@ -61,28 +61,54 @@ def _officer_assignment_values(officer_id):
 
 
 def _serialize_civic_issue(issue, reports):
+    canonical = civic_issue_service.canonical_civic_issue_report(reports)
     location = issue.get("location") or {}
     if not isinstance(location, dict):
         location = {"address": location}
+    canonical_location = (canonical or {}).get("location") or {}
+    if not isinstance(canonical_location, dict):
+        canonical_location = {"address": canonical_location}
+    canonical_id = (canonical or {}).get("_id")
+    image_id = (
+        (canonical or {}).get("original_image_id")
+        or (canonical or {}).get("image_id")
+    )
     return {
         "id": issue["issue_code"],
         "issueCode": issue["issue_code"],
         "mongoId": str(issue["_id"]),
+        "canonicalComplaintId": str(canonical_id) if canonical_id is not None else None,
         "type": issue.get("category") or "Complaint",
         "detectedIssue": issue.get("detected_issue"),
-        "description": (
-            reports[0].get("description", "")
-            if reports
-            else ""
-        ),
-        "location": location.get("address") or "",
+        "description": (canonical or {}).get("description") or "",
+        "location": canonical_location.get("address") or location.get("address") or "",
         "lat": location.get("latitude"),
         "lng": location.get("longitude"),
-        "status": issue.get("status") or "",
+        "status": (canonical or {}).get("status") or issue.get("status") or "",
         "priority": issue.get("priority") or "",
         "department": issue.get("department_name") or "",
-        "region": issue.get("region_name") or "",
+        "departmentId": issue.get("department_id") or "",
+        "region": issue.get("region_name") or (canonical or {}).get("region_name") or "",
+        "imageUrl": (
+            f"/api/complaints/officer/{canonical_id}/image"
+            if canonical_id is not None
+            and (image_id is not None or (canonical or {}).get("photo") is not None)
+            else None
+        ),
+        "assignedOfficerId": issue.get("assigned_officer_id") or "",
+        "assignedOfficerName": issue.get("assigned_officer_name") or "",
+        "assignedAt": (
+            issue.get("assigned_at")
+            or (canonical or {}).get("assigned_at")
+        ),
+        "assignmentStatus": issue.get("assignment_status") or "",
+        "resolutionRemarks": (
+            (canonical or {}).get("resolution_remarks")
+            or (canonical or {}).get("status_remarks")
+            or ""
+        ),
         "reportCount": len(reports),
+        "supportCount": max(int((canonical or {}).get("support_count") or 0), 0),
         "createdAt": issue.get("created_at"),
         "updatedAt": issue.get("updated_at"),
     }
@@ -116,14 +142,21 @@ def _serialize_civic_issue_report(report):
         ),
         "description": report.get("description") or "",
         "location": address,
+        "region": report.get("region_name") or "",
+        "department": report.get("department_name") or "",
         "lat": latitude,
         "lng": longitude,
         "status": report.get("status") or "",
         "priority": report.get("priority") or report.get("severity") or "",
         "date": report.get("created_at"),
+        "assignedAt": report.get("assigned_at"),
+        "assignedOfficerId": report.get("assigned_officer_id") or "",
+        "assignedOfficerName": report.get("assigned_officer_name") or "",
         "imageUrl": (
             f"/api/complaints/officer/{report['_id']}/image"
-            if report.get("image_id") is not None or report.get("photo") is not None
+            if report.get("original_image_id") is not None
+            or report.get("image_id") is not None
+            or report.get("photo") is not None
             else None
         ),
         "aiImageUrl": (
@@ -140,6 +173,11 @@ def _serialize_civic_issue_report(report):
             report.get("resolution_remarks")
             or report.get("status_remarks")
             or ""
+        ),
+        "resolutionImageUrl": (
+            f"/api/complaints/officer/{report['_id']}/resolution-image"
+            if report.get("resolution_image_id") is not None
+            else None
         ),
         "resolutionDate": report.get("resolution_date"),
     }
@@ -390,6 +428,7 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "resolution_image_id": 1,
             "resolution_remarks": 1,
             "status_remarks": 1,
+            "support_count": 1,
             "resolution_date": 1,
             "_id": 1,
             "complaint_code": 1,
@@ -638,6 +677,13 @@ def get_assigned_civic_issue(issue_code: str, payload=Depends(require_officer)):
         ) from exc
     if not reports:
         raise HTTPException(status_code=404, detail="Civic issue reports not found.")
+    canonical_report = civic_issue_service.canonical_civic_issue_report(reports)
+    if canonical_report is not None and reports[0]["_id"] != canonical_report["_id"]:
+        reports = [canonical_report] + [
+            report
+            for report in reports
+            if report["_id"] != canonical_report["_id"]
+        ]
     return {
         "civic_issue": _serialize_civic_issue(issue, reports),
         "reports": [_serialize_civic_issue_report(report) for report in reports],

@@ -332,7 +332,7 @@
 .complaints-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1120px;
+  min-width: 1500px;
 }
 
 .complaints-table th {
@@ -365,6 +365,37 @@
   max-width: 230px;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+
+.location-cell strong,
+.location-cell span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.issue-description-cell {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.civic-issue-thumbnail,
+.civic-issue-thumbnail-fallback {
+  width: 72px;
+  height: 54px;
+  border-radius: 7px;
+  object-fit: cover;
+}
+
+.civic-issue-thumbnail-fallback {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: #edf3ef;
+  color: #718078;
+  font-size: 10px;
 }
 
 .report-count-cell {

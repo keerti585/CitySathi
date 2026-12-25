@@ -115,7 +115,7 @@ class FakeCollection:
             self.documents.append(inserted)
             return SimpleNamespace(inserted_id=inserted["_id"])
 
-    def update_one(self, query, update, upsert=False):
+    def update_one(self, query, update, upsert=False, **_kwargs):
         with self.lock:
             document = next(
                 (item for item in self.documents if _matches(item, query)),
@@ -139,7 +139,7 @@ class FakeCollection:
                 modified_count=int(document != before),
             )
 
-    def update_many(self, query, update):
+    def update_many(self, query, update, **_kwargs):
         matched = 0
         with self.lock:
             for document in self.documents:
@@ -244,6 +244,79 @@ class CivicIssueServiceTests(unittest.TestCase):
             self.complaints.find_one({"_id": second["_id"]})["civic_issue_id"],
             first_issue["_id"],
         )
+
+    def test_duplicate_of_report_joins_the_assigned_canonical_issue(self):
+        canonical = self._complaint()
+        self.complaints.insert_one(canonical)
+        canonical_issue = civic_issue_service.ensure_civic_issue(canonical["_id"])
+
+        duplicate = self._complaint()
+        duplicate["duplicate_of"] = canonical["_id"]
+        duplicate["assigned_officer_id"] = "OFF2002"
+        self.complaints.insert_one(duplicate)
+
+        duplicate_issue = civic_issue_service.ensure_civic_issue(duplicate["_id"])
+        stored_duplicate = self.complaints.find_one({"_id": duplicate["_id"]})
+
+        self.assertEqual(duplicate_issue["_id"], canonical_issue["_id"])
+        self.assertEqual(duplicate_issue["report_count"], 2)
+        self.assertEqual(stored_duplicate["assigned_officer_id"], "OFF1001")
+        self.assertEqual(
+            stored_duplicate["civic_issue_id"],
+            canonical_issue["_id"],
+        )
+
+    def test_assignment_sync_updates_the_issue_and_every_linked_report(self):
+        first_id = self.complaints.insert_one(self._complaint()).inserted_id
+        second_id = self.complaints.insert_one(self._complaint()).inserted_id
+        issue_id = self.issues.insert_one(
+            {
+                "issue_code": "ISS000501",
+                "assigned_officer_id": "OFF1001",
+            }
+        ).inserted_id
+        for complaint_id in (first_id, second_id):
+            self.reports.insert_one(
+                {
+                    "civic_issue_id": issue_id,
+                    "complaint_object_id": complaint_id,
+                    "created_at": datetime.now(timezone.utc),
+                }
+            )
+
+        class FakeSession:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def start_transaction(self):
+                return self
+
+        fake_database = SimpleNamespace(
+            client=SimpleNamespace(start_session=FakeSession)
+        )
+        assignment_fields = {
+            "assigned_officer_id": "OFF2002",
+            "assignment_status": "assigned",
+            "assigned_at": datetime.now(timezone.utc),
+        }
+        event = {"officer_id": "OFF2002", "actor_role": "admin"}
+
+        with patch.object(civic_issue_service, "database", fake_database):
+            updated_issue = civic_issue_service.sync_civic_issue_assignment(
+                issue_id,
+                assignment_fields=assignment_fields,
+                complaint_fields=assignment_fields,
+                assignment_event=event,
+            )
+
+        self.assertEqual(updated_issue["assigned_officer_id"], "OFF2002")
+        for complaint_id in (first_id, second_id):
+            report = self.complaints.find_one({"_id": complaint_id})
+            self.assertEqual(report["assigned_officer_id"], "OFF2002")
+            self.assertEqual(report["assignment_history"][-1], event)
 
     def test_different_category_department_region_or_ai_issue_do_not_merge(self):
         first = self._complaint()

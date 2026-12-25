@@ -32,6 +32,7 @@ function Sidebar() {
     { labelKey: "common.dashboard", icon: "⌂", path: "/dashboard" },
     { labelKey: "common.reportNewIssue", icon: "＋", path: "/complaint" },
     { labelKey: "common.myReports", icon: "▤", path: "/my-reports" },
+    { label: "Community Issues", labelKey: null, icon: "◎", path: "/community-issues" },
     { labelKey: "common.emergency", icon: "🚨", path: "/emergency" },
     { labelKey: "common.notifications", icon: "♧", path: "/notifications" },
     { labelKey: "common.profileSettings", icon: "⚙", path: "/profile" },
@@ -121,7 +122,7 @@ function Sidebar() {
               onClick={() => navigate(item.path)}
             >
               <span>{item.icon}</span>
-              {t(item.labelKey)}
+              {item.labelKey ? t(item.labelKey) : item.label}
             </button>
           ))}
         </nav>

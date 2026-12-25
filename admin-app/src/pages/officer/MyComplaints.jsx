@@ -1,5 +1,6 @@
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { getComplaintImage } from "../../services/complaintService";
 import "./MyComplaints.css";
 
 const normalizeText = (value) =>
@@ -8,6 +9,54 @@ const normalizeText = (value) =>
     .toLowerCase()
     .replace(/[_-]/g, " ")
     .replace(/\s+/g, " ");
+
+function CivicIssueImage({ issue }) {
+  const [loadedImage, setLoadedImage] = useState({ key: "", url: "" });
+  const [failedImageKey, setFailedImageKey] = useState("");
+  const imageKey = `${issue.canonicalComplaintId || ""}|${issue.imageUrl || ""}`;
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = "";
+    if (!issue.canonicalComplaintId || !issue.imageUrl) {
+      return () => {
+        active = false;
+      };
+    }
+
+    getComplaintImage(
+      "officer",
+      issue.canonicalComplaintId,
+      issue.imageUrl
+    )
+      .then((image) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(image);
+      setLoadedImage({ key: imageKey, url: objectUrl });
+      })
+    .catch(() => {
+      if (active) setFailedImageKey(imageKey);
+    });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [imageKey, issue.canonicalComplaintId, issue.imageUrl]);
+
+  const imageUrl = loadedImage.key === imageKey ? loadedImage.url : "";
+  return imageUrl ? (
+    <img
+      className="civic-issue-thumbnail"
+      src={imageUrl}
+      alt={`Original image for ${issue.id}`}
+    />
+  ) : (
+    <span className="civic-issue-thumbnail-fallback">
+      {failedImageKey === imageKey ? "Unavailable" : "No image"}
+    </span>
+  );
+}
 
 // ====================================================
 // MY COMPLAINTS
@@ -264,11 +313,15 @@ function MyComplaints({
             <thead>
               <tr>
                 <th>Issue ID</th>
+                <th>Image</th>
                 <th>Issue Type</th>
-                <th>Location</th>
+                <th>Description</th>
+                <th>Region / Locality</th>
                 <th>Status</th>
                 <th>Priority</th>
                 <th>Citizen Reports</th>
+                <th>Community Support</th>
+                <th>Assigned On</th>
                 <th>Actions</th>
               </tr>
             </thead>
@@ -277,7 +330,7 @@ function MyComplaints({
 
               {complaintsLoading ? (
                 <tr>
-                  <td colSpan="7" className="no-results">
+                  <td colSpan="11" className="no-results">
                     Loading assigned civic issues...
                   </td>
                 </tr>
@@ -290,10 +343,25 @@ function MyComplaints({
                       {issue.id || issue.issueCode}
                     </td>
 
+                    <td>
+                      <CivicIssueImage issue={issue} />
+                    </td>
+
                     <td>{issue.type || issue.category || "Not provided"}</td>
 
-                    <td className="location-cell" title={issue.location || ""}>
-                      {issue.location || "Location not provided"}
+                    <td
+                      className="issue-description-cell"
+                      title={issue.description || ""}
+                    >
+                      {issue.description || "No description provided"}
+                    </td>
+
+                    <td
+                      className="location-cell"
+                      title={`${issue.region || ""} ${issue.location || ""}`}
+                    >
+                      <strong>{issue.region || "Region unavailable"}</strong>
+                      <span>{issue.location || "Locality unavailable"}</span>
                     </td>
 
                     <td>
@@ -324,6 +392,16 @@ function MyComplaints({
                     </td>
 
                     <td>
+                      {Number(issue.supportCount ?? issue.support_count ?? 0)}
+                    </td>
+
+                    <td>
+                      {issue.assignedAt
+                        ? new Date(issue.assignedAt).toLocaleDateString("en-IN")
+                        : "—"}
+                    </td>
+
+                    <td>
                       <button
                         type="button"
                         className="complaint-view-btn"
@@ -341,7 +419,7 @@ function MyComplaints({
               ) : (
                 <tr>
                   <td
-                    colSpan="7"
+                    colSpan="11"
                     className="no-results"
                   >
                     <div>

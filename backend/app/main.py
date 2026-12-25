@@ -21,6 +21,7 @@ from app.routes.notification_routes import router as notification_router
 from app.routes.citizen_complaint_routes import (
     router as citizen_complaint_router,
 )
+from app.routes.community_routes import router as community_router
 
 # Administrator routes
 from app.routes.admin_auth_routes import (
@@ -73,6 +74,7 @@ fastapi_app.include_router(users_router)
 fastapi_app.include_router(complaint_router)
 fastapi_app.include_router(notification_router)
 fastapi_app.include_router(citizen_complaint_router)
+fastapi_app.include_router(community_router)
 
 
 # Administrator routes

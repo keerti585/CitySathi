@@ -156,6 +156,14 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             <dd>{region}</dd>
           </div>
           <div>
+            <dt>Community support</dt>
+            <dd>{live.support_count ?? live.community_support_count ?? 0} citizens</dd>
+          </div>
+          <div>
+            <dt>Related reports</dt>
+            <dd>{live.report_count ?? live.related_report_count ?? live.civic_issue_report_count ?? 1}</dd>
+          </div>
+          <div>
             <dt>Department</dt>
             <dd>{department}</dd>
           </div>

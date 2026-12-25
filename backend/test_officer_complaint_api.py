@@ -36,6 +36,55 @@ class OfficerComplaintApiTests(unittest.TestCase):
         }
         self.client = TestClient(app)
 
+    def test_civic_issue_summary_uses_canonical_image_and_support_count(self):
+        canonical_id = ObjectId()
+        issue = {
+            "_id": ObjectId(),
+            "issue_code": "ISS000321",
+            "category": "Pothole",
+            "status": "Assigned",
+            "priority": "High",
+            "region_name": "North",
+            "department_name": "Roads",
+            "assigned_officer_id": "OFF1001",
+            "assigned_officer_name": "Officer One",
+            "assigned_at": datetime(2025, 1, 2, tzinfo=timezone.utc),
+            "location": {"address": "Main Street"},
+        }
+        reports = [
+            {
+                "_id": ObjectId(),
+                "duplicate_of": canonical_id,
+                "description": "Linked duplicate report.",
+                "support_count": 4,
+            },
+            {
+                "_id": canonical_id,
+                "complaint_code": "CI000321",
+                "description": "Canonical complaint description.",
+                "original_image_id": ObjectId(),
+                "support_count": 2,
+                "location": {"address": "Main Street"},
+                "status": "Assigned",
+            },
+        ]
+
+        serialized = officer_routes._serialize_civic_issue(issue, reports)
+
+        self.assertEqual(serialized["canonicalComplaintId"], str(canonical_id))
+        self.assertEqual(
+            serialized["imageUrl"],
+            f"/api/complaints/officer/{canonical_id}/image",
+        )
+        self.assertEqual(
+            serialized["description"],
+            "Canonical complaint description.",
+        )
+        self.assertEqual(serialized["reportCount"], 2)
+        self.assertEqual(serialized["supportCount"], 2)
+        self.assertEqual(serialized["assignedOfficerId"], "OFF1001")
+        self.assertEqual(serialized["assignedAt"], issue["assigned_at"])
+
     def test_lists_only_complaints_assigned_to_authenticated_officer(self):
         officer_object_id = ObjectId()
         complaint_mongo_id = ObjectId()

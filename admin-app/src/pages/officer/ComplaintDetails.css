@@ -115,6 +115,38 @@
   font-size: 13px;
 }
 
+.civic-issue-assignment-details {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 12px 20px;
+  margin: 18px 0 0;
+}
+
+.civic-issue-assignment-details dt,
+.civic-issue-resolution-remarks strong {
+  color: #64736b;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+}
+
+.civic-issue-assignment-details dd {
+  margin: 4px 0 0;
+  color: #20352b;
+  font-size: 13px;
+}
+
+.civic-issue-resolution-remarks {
+  margin-top: 16px;
+}
+
+.civic-issue-resolution-remarks p {
+  margin: 5px 0 0;
+  color: #425149;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .civic-issue-reports {
   display: grid;
   gap: 14px;

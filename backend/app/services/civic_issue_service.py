@@ -284,6 +284,62 @@ def _report_link(complaint_id):
     )
 
 
+def _find_complaint_by_reference(reference):
+    if reference is None or reference == "":
+        return None
+    if isinstance(reference, ObjectId):
+        return complaints_collection.find_one({"_id": reference})
+
+    value = str(reference).strip()
+    if not value:
+        return None
+    if ObjectId.is_valid(value):
+        complaint = complaints_collection.find_one({"_id": ObjectId(value)})
+        if complaint is not None:
+            return complaint
+    return complaints_collection.find_one(
+        {
+            "$or": [
+                {"complaint_code": value},
+                {"complaint_id": value},
+                {"id": value},
+            ]
+        }
+    )
+
+
+def resolve_duplicate_root(complaint):
+    current = complaint
+    visited = {str(current["_id"])}
+    while True:
+        parent_ref = current.get("duplicate_of")
+        if parent_ref is None or parent_ref == "":
+            return current
+        parent = _find_complaint_by_reference(parent_ref)
+        if parent is None:
+            return current
+        parent_id = str(parent["_id"])
+        if parent_id in visited:
+            logger.error(
+                "Cycle found in complaint duplicate_of chain for %s.",
+                complaint["_id"],
+            )
+            return current
+        visited.add(parent_id)
+        current = parent
+
+
+def canonical_civic_issue_report(reports):
+    if not reports:
+        return None
+    roots = [
+        report
+        for report in reports
+        if report.get("duplicate_of") is None or report.get("duplicate_of") == ""
+    ]
+    return (roots or reports)[0]
+
+
 def _update_report_count(civic_issue_id):
     count = civic_issue_reports_collection.count_documents(
         {"civic_issue_id": civic_issue_id}
@@ -344,6 +400,10 @@ def _create_issue(complaint, department_key, department_name, region_key, region
             or complaint.get("assignedOfficer")
             or ""
         ),
+        "assignment_status": complaint.get("assignment_status"),
+        "assignment_reason": complaint.get("assignment_reason"),
+        "assigned_at": complaint.get("assigned_at"),
+        "assignment_updated_at": complaint.get("assignment_updated_at"),
         "location": {
             "address": (
                 location.get("address")
@@ -351,6 +411,11 @@ def _create_issue(complaint, department_key, department_name, region_key, region
                 or location.get("name")
                 or ""
             ),
+            "assignment_status": complaint.get("assignment_status")
+            or ("assigned" if officer_id else "pending_assignment"),
+            "assignment_reason": complaint.get("assignment_reason"),
+            "assigned_at": complaint.get("assigned_at"),
+            "assignment_updated_at": complaint.get("assignment_updated_at"),
             "latitude": coordinates[0] if coordinates else None,
             "longitude": coordinates[1] if coordinates else None,
         },
@@ -411,16 +476,42 @@ def _choose_matching_issue(complaint, department_key, region_key, category_key):
 def _synchronize_report(complaint, issue):
     issue_status = _complaint_status(issue)
     complaint_status = _complaint_status(complaint)
+    assigned_officer_id = (
+        issue.get("assigned_officer_id")
+        or complaint.get("assigned_officer_id")
+    )
+    assigned_officer_mongo_id = (
+        issue.get("assigned_officer_mongo_id")
+        or complaint.get("assigned_officer_mongo_id")
+    )
+    assigned_officer_name = (
+        issue.get("assigned_officer_name")
+        or complaint.get("assigned_officer_name")
+        or ""
+    )
+    assignment_status = issue.get("assignment_status") or (
+        "assigned"
+        if assigned_officer_id or assigned_officer_mongo_id
+        else complaint.get("assignment_status")
+    )
     update = {
         "civic_issue_id": issue["_id"],
         "civic_issue_code": issue["issue_code"],
-        "assigned_officer_id": issue.get("assigned_officer_id"),
-        "assigned_officer_mongo_id": issue.get("assigned_officer_mongo_id"),
-        "assigned_officer_name": issue.get("assigned_officer_name") or "",
-        "department_id": issue.get("department_id"),
-        "department_name": issue.get("department_name"),
-        "region_id": issue.get("region_id"),
-        "region_name": issue.get("region_name"),
+        "assigned_officer_id": assigned_officer_id,
+        "assigned_officer_mongo_id": assigned_officer_mongo_id,
+        "assigned_officer_name": assigned_officer_name,
+        "assignment_status": assignment_status,
+        "assignment_reason": issue.get("assignment_reason")
+        or complaint.get("assignment_reason"),
+        "assigned_at": issue.get("assigned_at") or complaint.get("assigned_at"),
+        "assignment_updated_at": issue.get("assignment_updated_at")
+        or complaint.get("assignment_updated_at"),
+        "department_id": issue.get("department_id")
+        or complaint.get("department_id"),
+        "department_name": issue.get("department_name")
+        or complaint.get("department_name"),
+        "region_id": issue.get("region_id") or complaint.get("region_id"),
+        "region_name": issue.get("region_name") or complaint.get("region_name"),
         "updated_at": datetime.now(timezone.utc),
     }
     update_doc = {"$set": update}
@@ -433,6 +524,29 @@ def _synchronize_report(complaint, issue):
                 "actor_role": "system",
                 "created_at": datetime.now(timezone.utc),
             }
+        }
+    if (
+        complaint.get("assigned_officer_id") != assigned_officer_id
+        or complaint.get("department_id") != update["department_id"]
+        or complaint.get("region_id") != update["region_id"]
+    ):
+        update_doc.setdefault("$push", {})["assignment_history"] = {
+            "department_id": update["department_id"],
+            "department_name": update["department_name"],
+            "region_id": update["region_id"],
+            "region_name": update["region_name"],
+            "officer_id": assigned_officer_id,
+            "officer_name": assigned_officer_name,
+            "assigned_officer_mongo_id": assigned_officer_mongo_id,
+            "assigned_at": update["assigned_at"]
+            or datetime.now(timezone.utc),
+            "actor_role": "system",
+            "previous_assignment": {
+                "department_id": complaint.get("assigned_department_id"),
+                "department_name": complaint.get("assigned_department_name"),
+                "officer_id": complaint.get("assigned_officer_id"),
+                "officer_name": complaint.get("assigned_officer_name"),
+            },
         }
     complaints_collection.update_one({"_id": complaint["_id"]}, update_doc)
 
@@ -485,7 +599,23 @@ def ensure_civic_issue(complaint_id):
     if officer_id is None:
         return None
 
-    if department_key is None or region_key is None or _coordinates(complaint) is None:
+    duplicate_root = resolve_duplicate_root(complaint)
+    duplicate_issue = None
+    if duplicate_root["_id"] != complaint_id:
+        parent_link = _report_link(duplicate_root["_id"])
+        if parent_link is None and (
+            duplicate_root.get("assigned_officer_id")
+            or duplicate_root.get("assigned_officer_mongo_id")
+        ):
+            duplicate_issue = ensure_civic_issue(duplicate_root["_id"])
+        elif parent_link is not None:
+            duplicate_issue = civic_issues_collection.find_one(
+                {"_id": parent_link["civic_issue_id"]}
+            )
+
+    if duplicate_issue is not None:
+        scope_key = _issue_scope_key(duplicate_issue)
+    elif department_key is None or region_key is None or _coordinates(complaint) is None:
         scope_key = f"singleton:{complaint_id}"
     else:
         scope_key = f"{department_key}:{region_key}:{category_key}"
@@ -504,11 +634,15 @@ def ensure_civic_issue(complaint_id):
                 _update_report_count(issue["_id"])
                 return civic_issues_collection.find_one({"_id": issue["_id"]})
 
-        match = _choose_matching_issue(
-            complaint,
-            department_key,
-            region_key,
-            category_key,
+        match = (
+            duplicate_issue
+            if duplicate_issue is not None and _is_open(duplicate_issue.get("status"))
+            else _choose_matching_issue(
+                complaint,
+                department_key,
+                region_key,
+                category_key,
+            )
         )
         issue = match or _create_issue(
             complaint,
@@ -580,6 +714,51 @@ def get_civic_issue_reports(issue_id):
         )
     }
     return [reports[complaint_id] for complaint_id in complaint_ids if complaint_id in reports]
+
+
+def sync_civic_issue_assignment(
+    issue_id,
+    *,
+    assignment_fields,
+    complaint_fields,
+    assignment_event,
+    additional_report_ids=None,
+):
+    issue = civic_issues_collection.find_one({"_id": issue_id})
+    if issue is None:
+        raise ValueError("Civic issue not found.")
+
+    with _serialized_scope(_issue_scope_key(issue)):
+        reports = get_civic_issue_reports(issue_id)
+        report_ids = {report["_id"] for report in reports}
+        report_ids.update(additional_report_ids or [])
+        if not report_ids:
+            raise ValueError(
+                "A civic issue assignment requires at least one linked complaint."
+            )
+
+        with database.client.start_session() as session:
+            with session.start_transaction():
+                issue_result = civic_issues_collection.update_one(
+                    {"_id": issue_id},
+                    {"$set": assignment_fields},
+                    session=session,
+                )
+                if issue_result.matched_count != 1:
+                    raise ValueError("Civic issue not found.")
+                complaints_result = complaints_collection.update_many(
+                    {"_id": {"$in": list(report_ids)}},
+                    {
+                        "$set": complaint_fields,
+                        "$push": {"assignment_history": assignment_event},
+                    },
+                    session=session,
+                )
+                if complaints_result.matched_count != len(report_ids):
+                    raise RuntimeError(
+                        "Not all linked complaints could be assigned to the civic issue."
+                    )
+    return civic_issues_collection.find_one({"_id": issue_id})
 
 
 def _rollback_report_statuses(reports, update_fields, status_history_event):

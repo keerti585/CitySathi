@@ -127,7 +127,7 @@ class FakeCollection:
     def count_documents(self, query):
         return sum(1 for document in self.documents if _matches(document, query))
 
-    def update_one(self, query, update, upsert=False):
+    def update_one(self, query, update, upsert=False, **_kwargs):
         with self.lock:
             for document in self.documents:
                 if not _matches(document, query):
@@ -668,6 +668,65 @@ class AdminComplaintAPITests(unittest.TestCase):
         )
         self.assertEqual(history_status, 200)
         self.assertEqual(len(history["assignment_history"]), 2)
+
+    def test_assignment_by_duplicate_id_assigns_the_canonical_report_and_group(self):
+        canonical = next(
+            document
+            for document in self.complaints.documents
+            if document.get("complaint_id") == self.complaint_id
+        )
+        canonical["support_count"] = 5
+        duplicate_id = ObjectId()
+        self.complaints.documents.append(
+            {
+                "_id": duplicate_id,
+                "complaint_id": "CMP-TEST-DUPLICATE",
+                "duplicate_of": canonical["_id"],
+                "category": canonical["category"],
+                "description": "Another report of the same pothole.",
+                "location": canonical["location"],
+                "latitude": canonical["latitude"],
+                "longitude": canonical["longitude"],
+                "status": "Pending",
+                "priority": "Medium",
+                "assignment_history": [],
+                "status_history": [],
+            }
+        )
+
+        class FakeSession:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *_args):
+                return False
+
+            def start_transaction(self):
+                return self
+
+        fake_database = SimpleNamespace(
+            client=SimpleNamespace(start_session=FakeSession)
+        )
+        with patch.object(complaint_service, "database", fake_database):
+            status_code, assigned = request(
+                "POST",
+                "/admin/complaints/CMP-TEST-DUPLICATE/assignment",
+                {"department_id": "DEP1003", "officer_id": "OFF1001"},
+            )
+
+        duplicate = next(
+            document
+            for document in self.complaints.documents
+            if document["_id"] == duplicate_id
+        )
+        self.assertEqual(status_code, 200)
+        self.assertEqual(assigned["id"], self.complaint_id)
+        self.assertEqual(assigned["report_count"], 2)
+        self.assertEqual(assigned["support_count"], 5)
+        self.assertEqual(canonical["assigned_officer_id"], "OFF1001")
+        self.assertEqual(duplicate["assigned_officer_id"], "OFF1001")
+        self.assertEqual(len(canonical["assignment_history"]), 1)
+        self.assertEqual(len(duplicate["assignment_history"]), 1)
 
     def test_invalid_assignments_reject_inactive_department_and_officer(self):
         inactive_department = request(

@@ -55,6 +55,12 @@ const normalizeStatus = (value) => {
   return "New";
 };
 
+const formatDate = (value) => {
+  if (!value) return "—";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString("en-IN");
+};
+
 function CivicIssueReportCard({ report, photo, onViewOriginalPhoto }) {
   const timestamp = report.date ? new Date(report.date) : null;
   const reportedAt =
@@ -872,6 +878,47 @@ function ComplaintDetails({
                     {civicIssue.reportCount === 1 ? "" : "s"} linked to this
                     issue.
                   </p>
+                  <p>
+                    Community support: {civicIssue.supportCount ?? civicIssue.support_count ?? 0} citizens
+                  </p>
+                  <dl className="civic-issue-assignment-details">
+                    <div>
+                      <dt>Department</dt>
+                      <dd>{civicIssue.department || "Not assigned"}</dd>
+                    </div>
+                    <div>
+                      <dt>Assigned officer</dt>
+                      <dd>
+                        {civicIssue.assignedOfficerName || "Not assigned"}
+                        {civicIssue.assignedOfficerId
+                          ? ` (${civicIssue.assignedOfficerId})`
+                          : ""}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Region / locality</dt>
+                      <dd>
+                        {[civicIssue.region, civicIssue.location]
+                          .filter(Boolean)
+                          .join(" · ") || "Not recorded"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Assigned on</dt>
+                      <dd>{formatDate(civicIssue.assignedAt)}</dd>
+                    </div>
+                    <div>
+                      <dt>Current status</dt>
+                      <dd>{civicIssue.status || "Unknown"}</dd>
+                    </div>
+                  </dl>
+                  <div className="civic-issue-resolution-remarks">
+                    <strong>Resolution remarks</strong>
+                    <p>
+                      {civicIssue.resolutionRemarks ||
+                        "No resolution remarks recorded."}
+                    </p>
+                  </div>
                 </div>
                 <strong className="civic-issue-code">
                   {civicIssue.id}

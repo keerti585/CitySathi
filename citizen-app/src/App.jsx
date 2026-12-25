@@ -22,6 +22,7 @@ const TrackComplaint = lazy(() => import("./pages/TrackComplaint"));
 const Notifications = lazy(() => import("./pages/Notifications"));
 const Profile = lazy(() => import("./pages/Profile"));
 const Emergency = lazy(() => import("./pages/Emergency"));
+const CommunityIssues = lazy(() => import("./pages/CommunityIssues"));
 
 import CitizenLayout from "./components/CitizenLayout";
 import { ComplaintDraftProvider } from "./components/ComplaintDraftProvider";
@@ -85,6 +86,15 @@ function App() {
             element={
               <ProtectedRoute>
                 <MyReports />
+              </ProtectedRoute>
+            }
+          />
+
+          <Route
+            path="/community-issues"
+            element={
+              <ProtectedRoute>
+                <CommunityIssues />
               </ProtectedRoute>
             }
           />
