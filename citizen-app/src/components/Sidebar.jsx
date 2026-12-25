@@ -78,10 +78,12 @@ function Sidebar() {
     <>
       {/* Mobile hamburger button */}
       <button
+        type="button"
         className="mobile-menu-toggle"
         onClick={() => setMenuOpen(!menuOpen)}
         aria-label={menuOpen ? t("sidebar.closeMenu") : t("sidebar.openMenu")}
         aria-expanded={menuOpen}
+        aria-controls="citizen-sidebar"
       >
         {menuOpen ? "✕" : "☰"}
       </button>
@@ -95,7 +97,10 @@ function Sidebar() {
         />
       )}
 
-      <aside className={`sidebar ${menuOpen ? "mobile-sidebar-open" : ""}`}>
+      <aside
+        id="citizen-sidebar"
+        className={`sidebar ${menuOpen ? "mobile-sidebar-open" : ""}`}
+      >
         <div className="brand">
           <img
             src={civicconnectLogo}

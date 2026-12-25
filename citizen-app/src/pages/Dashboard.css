@@ -506,9 +506,12 @@
 }
 
 .recent-complaint-item {
-  display: flex;
-  align-items: center;
-  gap: 15px;
+  display: grid;
+  grid-template-columns: 55px minmax(0, 1fr) auto;
+  grid-template-rows: auto auto;
+  align-items: start;
+  column-gap: 15px;
+  row-gap: 8px;
   padding: 16px 0;
   border-bottom: 1px solid #eeece3;
 }
@@ -519,10 +522,12 @@
 
 .recent-complaint-icon {
   display: grid;
-  flex-shrink: 0;
+  grid-column: 1;
+  grid-row: 1 / 3;
   place-items: center;
   width: 55px;
   height: 55px;
+  overflow: hidden;
   border-radius: 10px;
   background: #e8eee3;
   color: var(--cc-green);
@@ -537,7 +542,8 @@
 }
 
 .recent-complaint-details {
-  flex: 1;
+  grid-column: 2;
+  grid-row: 1 / 3;
   min-width: 0;
 }
 
@@ -551,6 +557,16 @@
   overflow-wrap: anywhere;
   color: var(--cc-muted);
   font-size: 12px;
+  line-height: 1.45;
+}
+
+.recent-complaint-badges {
+  display: grid;
+  grid-column: 3;
+  grid-row: 1 / 3;
+  justify-items: end;
+  gap: 8px;
+  min-width: 0;
 }
 
 .report-status {
@@ -561,6 +577,14 @@
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.recent-complaint-badges .report-status {
+  display: inline-block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
 }
 
 .report-status.in-progress {
@@ -580,6 +604,13 @@
   font-size: 11px;
   font-weight: 700;
   white-space: nowrap;
+}
+
+.recent-complaint-badges .citizen-priority-badge {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  text-align: center;
+  white-space: normal;
 }
 
 .citizen-priority-badge.priority-high {
@@ -664,6 +695,13 @@
 }
 
 @media (max-width: 600px) {
+  .dashboard-header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+    margin-bottom: 20px;
+  }
+
   .dashboard-header h1 {
     font-size: 27px;
   }
@@ -704,17 +742,49 @@
   }
 
   .recent-complaint-item {
-    flex-wrap: wrap;
+    grid-template-columns: 55px minmax(0, 1fr);
+    column-gap: 12px;
   }
 
-  .report-status {
-    margin-left: 70px;
+  .recent-complaint-badges {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2;
+    grid-row: 2;
+    justify-content: flex-start;
+    gap: 8px;
+  }
+
+  .recent-complaint-details {
+    grid-row: 1;
+  }
+
+  .recent-heading {
+    align-items: flex-start;
+    gap: 12px;
+  }
+
+  .recent-heading > div {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .recent-heading h2 {
+    font-size: 19px;
+  }
+
+  .recent-heading .text-button {
+    flex-shrink: 0;
+    white-space: nowrap;
   }
 
   .dashboard-footer {
+    flex-wrap: wrap;
     align-items: flex-start;
-    flex-direction: column;
+    justify-content: flex-start;
+    gap: 6px 12px;
   }
+
 }
 
 /* ================================
@@ -1441,7 +1511,7 @@
     display: flex;
     position: fixed;
     top: 12px;
-    left: 12px;
+    left: 15px;
     z-index: 1200;
 
     width: 44px;
@@ -1509,7 +1579,11 @@
   .dashboard-layout .dashboard-main {
     width: 100% !important;
     margin-left: 0 !important;
-    padding: 70px 15px 20px !important;
+    padding: 64px 15px 20px !important;
+  }
+
+  .dashboard-layout .dashboard-page {
+    padding: 0;
   }
 }
 
@@ -1628,103 +1702,5 @@
   .emergency-button svg {
     width: 18px;
     height: 18px;
-  }
-}
-
-
-/* Recent complaints - responsive layout fix */
-
-.recent-complaints-section {
-  width: 100%;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.recent-heading {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-}
-
-.recent-complaints-list {
-  width: 100%;
-  min-width: 0;
-}
-
-.recent-complaint-item {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  width: 100%;
-  min-width: 0;
-}
-
-.recent-complaint-item > div {
-  flex: 1 1 auto;
-  width: 100%;
-  min-width: 0;
-}
-
-.recent-complaint-item h3 {
-  margin: 0 0 8px;
-  white-space: normal;
-  overflow-wrap: break-word;
-}
-
-.recent-complaint-item p {
-  margin: 5px 0;
-  overflow-wrap: anywhere;
-}
-
-.recent-complaint-item > div > p:first-of-type {
-  white-space: nowrap;
-}
-
-.report-status {
-  flex-shrink: 0;
-  white-space: nowrap;
-  align-self: center;
-}
-
-@media (max-width: 600px) {
-  .recent-complaints-section {
-    padding: 16px;
-  }
-
-  .recent-heading {
-    align-items: flex-start;
-    gap: 12px;
-  }
-
-  .recent-heading h2 {
-    font-size: 19px;
-  }
-
-  .recent-heading > div {
-    flex: 1;
-    min-width: 0;
-  }
-
-  .recent-heading .text-button {
-    flex-shrink: 0;
-  }
-
-  .recent-complaint-item {
-    align-items: flex-start;
-    flex-wrap: wrap;
-    gap: 10px;
-    padding: 16px 0;
-  }
-
-  .recent-complaint-item > div {
-    flex: 1 1 100%;
-  }
-
-  .report-status {
-    margin-left: 0;
-    align-self: flex-start;
   }
 }

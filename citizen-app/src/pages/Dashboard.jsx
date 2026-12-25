@@ -487,23 +487,25 @@ function Dashboard() {
                   </p>
                 </div>
 
-                <span
-                  className={
-                    "report-status " +
-                    String(complaint.status || "Pending")
-                      .toLowerCase()
-                      .replace(/\s+/g, "-")
-                  }
-                >
-                  {complaint.status || t("dashboard.pending")}
-                </span>
-                <span
-                  className={`citizen-priority-badge priority-${String(
-                    complaint.priority || "medium"
-                  ).toLowerCase()}`}
-                >
-                  {complaint.priority || t("common.notSpecified")}
-                </span>
+                <div className="recent-complaint-badges">
+                  <span
+                    className={
+                      "report-status " +
+                      String(complaint.status || "Pending")
+                        .toLowerCase()
+                        .replace(/\s+/g, "-")
+                    }
+                  >
+                    {complaint.status || t("dashboard.pending")}
+                  </span>
+                  <span
+                    className={`citizen-priority-badge priority-${String(
+                      complaint.priority || "medium"
+                    ).toLowerCase()}`}
+                  >
+                    {complaint.priority || t("common.notSpecified")}
+                  </span>
+                </div>
               </div>
             ))}
           </div>
