@@ -62,23 +62,24 @@ def detect_issue(
             "message": "Civic image detected, but no supported issue was identified."
         }
 
-    # Find detection with highest confidence
-    best_index = int(detections.conf.argmax())
-
-    class_id = int(detections.cls[best_index])
-    detection_confidence = float(detections.conf[best_index])
-
-    detected_issue = model.names[class_id]
-
-    # Convert AI label into backend category
-    category = normalize_category(detected_issue)
-
-    if category is None:
+    # Check detections in descending confidence order and accept only a supported category.
+    confidence_indices = sorted(
+        range(len(detections)),
+        key=lambda index: float(detections.conf[index]),
+        reverse=True,
+    )
+    for detection_index in confidence_indices:
+        class_id = int(detections.cls[detection_index])
+        detection_confidence = float(detections.conf[detection_index])
+        detected_issue = model.names[class_id]
+        category = normalize_category(detected_issue)
+        if category is not None:
+            break
+    else:
         return {
             "success": False,
             "is_civic": True,
             "message": "Detected issue is not supported.",
-            "detected_issue": detected_issue
         }
 
     result = {

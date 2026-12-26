@@ -386,6 +386,36 @@ class ComplaintImageTests(unittest.TestCase):
         ):
             return asyncio.run(complaint_routes.create_complaint(**arguments))
 
+    def test_multipart_submission_rejects_no_supported_detection_without_storage(self):
+        upload = Mock()
+        insert = Mock()
+        detection = Mock(return_value={
+            "success": False,
+            "is_civic": True,
+            "message": "Civic image detected, but no supported issue was identified.",
+        })
+        with (
+            patch.object(complaint_routes, "upload_complaint_image", new=upload),
+            patch.object(complaint_routes, "assign_complaint") as assign,
+            patch.object(complaint_routes, "complaints_collection", insert),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                self.submit_complaint(
+                    FakeUpload(),
+                    detection_mock=detection,
+                )
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(
+            raised.exception.detail,
+            "No supported civic issue was detected. "
+            "Please upload a clear image showing a pothole, garbage issue, "
+            "or damaged streetlight.",
+        )
+        upload.assert_not_called()
+        insert.insert_one.assert_not_called()
+        assign.assert_not_called()
+
     def test_gemini_civic_verification_precedes_yolo_detection(self):
         prediction = {
             "success": True,
@@ -1427,6 +1457,126 @@ class ComplaintImageTests(unittest.TestCase):
             ),
             image_buffer.getvalue(),
         )
+
+    def test_json_submission_allows_pothole_garbage_and_streetlight(self):
+        for category, category_label in (
+            ("pothole", "Pothole"),
+            ("garbage", "Garbage"),
+            ("streetlight", "Broken/Damaged Streetlight"),
+        ):
+            with self.subTest(category_label=category_label):
+                body, image_bytes = self._citizen_complaint_request()
+                prediction = {
+                    "success": True,
+                    "category": category,
+                    "category_label": category_label,
+                    "detected_issue": category_label,
+                    "confidence": 0.91,
+                }
+                create = Mock(return_value={"complaint_id": "created"})
+                with (
+                    patch.object(
+                        citizen_complaint_routes.complaint_service,
+                        "decode_image_data",
+                        return_value=("image/png", image_bytes),
+                    ),
+                    patch.object(
+                        citizen_complaint_routes,
+                        "verify_civic_image",
+                        return_value="civic",
+                    ),
+                    patch.object(
+                        citizen_complaint_routes,
+                        "detect_ai_generated_image",
+                        return_value=DEFAULT_SIGHTENGINE_RESULT,
+                    ),
+                    patch.object(
+                        citizen_complaint_routes,
+                        "detect_issue",
+                        return_value=prediction,
+                    ),
+                    patch.object(
+                        citizen_complaint_routes,
+                        "upload_complaint_image",
+                        return_value=self.annotated_image_id,
+                    ),
+                    patch.object(
+                        citizen_complaint_routes.complaint_service,
+                        "create_complaint",
+                        new=create,
+                    ),
+                ):
+                    result = citizen_complaint_routes.submit_complaint(
+                        body,
+                        citizen={
+                            "id": str(self.citizen_id),
+                            "name": "Citizen",
+                            "email": "citizen@example.com",
+                        },
+                    )
+
+                self.assertEqual(result, {"complaint_id": "created"})
+                create.assert_called_once()
+
+    def test_json_submission_rejects_no_supported_detection_without_storage(self):
+        body, image_bytes = self._citizen_complaint_request()
+        create = Mock()
+        upload = Mock()
+        with (
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "decode_image_data",
+                return_value=("image/png", image_bytes),
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                return_value="civic",
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_ai_generated_image",
+                return_value=DEFAULT_SIGHTENGINE_RESULT,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+                return_value={
+                    "success": False,
+                    "is_civic": True,
+                    "message": "Civic image detected, but no supported issue was identified.",
+                },
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "upload_complaint_image",
+                new=upload,
+            ),
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "create_complaint",
+                new=create,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                citizen_complaint_routes.submit_complaint(
+                    body,
+                    citizen={
+                        "id": str(self.citizen_id),
+                        "name": "Citizen",
+                        "email": "citizen@example.com",
+                    },
+                )
+
+        self.assertEqual(raised.exception.status_code, 422)
+        self.assertEqual(
+            raised.exception.detail,
+            "No supported civic issue was detected. "
+            "Please upload a clear image showing a pothole, garbage issue, "
+            "or damaged streetlight.",
+        )
+        upload.assert_not_called()
+        create.assert_not_called()
 
     def test_json_submission_verifies_civic_image_before_yolo(self):
         body, image_bytes = self._citizen_complaint_request()

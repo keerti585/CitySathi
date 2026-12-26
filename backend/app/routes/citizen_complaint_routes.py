@@ -50,10 +50,7 @@ class CitizenComplaintCreateRequest(BaseModel):
     category: Literal[
     "Pothole",
     "Garbage",
-    "Street Light",
-    "Drainage",
-    "Water Leakage",
-    "Pollution",
+    "Broken/Damaged Streetlight",
 ] | None = None
     location: str = Field(min_length=1, max_length=300)
     description: str = Field(default="", max_length=5000)
@@ -234,9 +231,10 @@ def submit_complaint(
         if not ai_result.get("success"):
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-                detail=ai_result.get(
-                    "message",
-                    "Unable to identify a supported civic issue."
+                detail=(
+                    "No supported civic issue was detected. "
+                    "Please upload a clear image showing a pothole, garbage issue, "
+                    "or damaged streetlight."
                 ),
             )
 

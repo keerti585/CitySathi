@@ -38,9 +38,6 @@ SEVERITY_BASELINES = {
     "pothole": "Medium",
     "streetlight": "Medium",
     "street light": "Medium",
-    "water": "Medium",
-    "water_issue": "Medium",
-    "drainage": "Medium",
     "pollution": "Medium",
 }
 HIGH_SEVERITY_PATTERN = re.compile(

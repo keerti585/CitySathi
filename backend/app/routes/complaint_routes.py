@@ -687,6 +687,16 @@ async def create_complaint(
             "message": "AI detection service failed.",
         }
 
+    if not isinstance(ai_prediction, dict) or ai_prediction.get("success") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "No supported civic issue was detected. "
+                "Please upload a clear image showing a pothole, garbage issue, "
+                "or damaged streetlight."
+            ),
+        )
+
     annotated_image_contents = (
         ai_prediction.pop("annotated_image", None)
         if isinstance(ai_prediction, dict)

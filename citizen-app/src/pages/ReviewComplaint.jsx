@@ -9,8 +9,6 @@ import "./ReviewComplaint.css";
 const CATEGORY_TRANSLATION_KEYS = {
   pothole: "review.categories.pothole",
   garbage: "review.categories.garbage",
-  water_issue: "review.categories.waterIssue",
-  water_leakage: "review.categories.waterIssue",
   streetlight: "review.categories.streetlight",
   streetlight_fault: "review.categories.streetlight",
 };

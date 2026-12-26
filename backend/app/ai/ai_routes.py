@@ -20,6 +20,12 @@ import io
 
 logger = logging.getLogger(__name__)
 
+NO_SUPPORTED_CIVIC_ISSUE_MESSAGE = (
+    "No supported civic issue was detected. "
+    "Please upload a clear image showing a pothole, garbage issue, "
+    "or damaged streetlight."
+)
+
 router = APIRouter(
     prefix="/api/ai",
     tags=["AI Issue Detection"]
@@ -116,6 +122,11 @@ async def detect_civic_issue(
         )
 
     result = detect_issue(image)
+    if not isinstance(result, dict) or result.get("success") is not True:
+        raise HTTPException(
+            status_code=422,
+            detail=NO_SUPPORTED_CIVIC_ISSUE_MESSAGE,
+        )
     result.update(
         ai_generated_score=ai_image_analysis["ai_generated_score"],
         ai_image_classification=ai_image_analysis["classification"],
