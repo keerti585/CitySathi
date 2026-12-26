@@ -22,6 +22,7 @@ Copy `.env.example` to `.env`. Set:
 - `OFFICER_ACTIVATION_SECRET` to a different random secret of at least 32 characters.
 - `ADMIN_ID` and `ADMIN_PASSWORD_HASH` for the administrator sign-in.
 - `OFFICER_ACTIVATION_CODE_EXPIRY_HOURS` to an integer from 1 through 8760 (default: 168).
+- `SIGHTENGINE_API_USER` and `SIGHTENGINE_API_SECRET` for AI-generated-image detection. If unavailable, complaints are accepted for manual image review; keep both values in environment configuration and never commit credentials.
 
 Generate the administrator Argon2 password hash without putting the plaintext password in shell history:
 

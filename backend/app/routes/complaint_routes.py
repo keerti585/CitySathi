@@ -9,7 +9,7 @@ from typing import Literal
 
 from bson import ObjectId
 from bson.errors import InvalidId
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
 from gridfs.errors import NoFile
@@ -624,34 +624,22 @@ async def create_complaint(
                 status_code=422,
                 detail="We couldn't verify a civic issue in this image. Please upload a clearer image.",
             )
-        sightengine_exception = False
         try:
             sightengine_result = detect_ai_generated_image(
                 image_contents,
                 processed_content_type,
             )
         except Exception as exc:
-            logger.warning(
-                "Sightengine image verification failed (%s); manual review is required.",
+            logger.error(
+                "Unexpected Sightengine verification error (%s).",
                 type(exc).__name__,
             )
-            sightengine_exception = True
-            sightengine_result = None
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Image verification failed due to an internal error.",
+            ) from None
 
         ai_image_analysis = build_ai_image_analysis(sightengine_result)
-        if (
-            ai_image_analysis["verification_status"] == "unavailable"
-            and not sightengine_exception
-        ):
-            logger.warning(
-                "Sightengine image verification is unavailable; manual review is required."
-            )
-
-        if ai_image_analysis["verification_status"] == "unavailable":
-            raise HTTPException(
-                status_code=503,
-                detail="Image verification is temporarily unavailable. Please try again.",
-            )
         if ai_image_analysis["classification"] == "ai_generated":
             raise HTTPException(
                 status_code=422,
