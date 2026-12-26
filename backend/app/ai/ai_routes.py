@@ -11,6 +11,10 @@ from .sightengine_image_detector import (
     build_ai_image_analysis,
     detect_ai_generated_image,
 )
+from app.services.image_processing import (
+    InvalidComplaintImage,
+    prepare_compressed_complaint_image,
+)
 
 import io
 
@@ -27,13 +31,13 @@ async def detect_civic_issue(
     file: UploadFile = File(...)
 ):
 
-    if not file.content_type or not file.content_type.startswith("image/"):
-        raise HTTPException(
-            status_code=400,
-            detail="Please upload a valid image"
-        )
-
     image_bytes = await file.read()
+    try:
+        image_bytes, content_type, _ = prepare_compressed_complaint_image(
+            image_bytes
+        )
+    except InvalidComplaintImage as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
         image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
@@ -47,7 +51,7 @@ async def detect_civic_issue(
     try:
         classification = verify_civic_image(
             image_bytes,
-            file.content_type,
+            content_type,
         )
     except CivicImageVerificationUnavailable as exc:
         raise HTTPException(
@@ -78,7 +82,7 @@ async def detect_civic_issue(
     try:
         sightengine_result = detect_ai_generated_image(
             image_bytes,
-            file.content_type,
+            content_type,
         )
     except Exception as exc:
         logger.warning(

@@ -1,6 +1,7 @@
 ﻿import { useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import imageCompression from "browser-image-compression";
 import { useComplaintDraft } from "../components/complaintDraftContext";
 import LocationPicker from "../components/LocationPicker";
 import { translateKnownMessage } from "../i18n";
@@ -8,7 +9,13 @@ import { API_BASE_URL as API_URL } from "../config/api";
 import "./Complaint.css";
 
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+const MAX_COMPRESSED_IMAGE_SIZE = 1.8 * 1024 * 1024;
+const IMAGE_TYPE_BY_EXTENSION = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+};
 
 function isValidAIDetection(result) {
   return (
@@ -35,15 +42,20 @@ function Complaint() {
   } = draft;
 
   const [detecting, setDetecting] = useState(false);
+  const [compressing, setCompressing] = useState(false);
   const [detectionError, setDetectionError] = useState("");
   const [error, setError] = useState("");
 
   const analysisControllerRef = useRef(null);
+  const compressionControllerRef = useRef(null);
+  const photoSelectionRef = useRef(0);
 
   useEffect(() => {
     return () => {
       analysisControllerRef.current?.abort();
+      compressionControllerRef.current?.abort();
       analysisControllerRef.current = null;
+      compressionControllerRef.current = null;
     };
   }, []);
 
@@ -89,7 +101,10 @@ function Complaint() {
         result = await response.json();
       } catch (error) {
         if (error instanceof SyntaxError) {
-          throw new Error("The AI service returned an invalid response.");
+          throw new Error(
+            "The AI service returned an invalid response.",
+            { cause: error }
+          );
         }
 
         throw error;
@@ -132,39 +147,112 @@ function Complaint() {
     }
   }
 
-  function handlePhotoChange(event) {
+  async function handlePhotoChange(event) {
     const selectedPhoto = event.target.files?.[0];
 
     if (!selectedPhoto) return;
 
-    if (!ALLOWED_IMAGE_TYPES.includes(selectedPhoto.type)) {
-      alert(t("complaint.selectImage"));
+    const extension = selectedPhoto.name.split(".").pop()?.toLowerCase();
+    const reportedType = selectedPhoto.type.toLowerCase();
+    const mimeType = ALLOWED_IMAGE_TYPES.includes(reportedType)
+      ? reportedType
+      : IMAGE_TYPE_BY_EXTENSION[extension] || "";
+
+    if (!ALLOWED_IMAGE_TYPES.includes(mimeType)) {
+      setError(t("complaint.selectImage"));
       event.target.value = "";
       return;
     }
+    const outputMimeType =
+      mimeType === "image/png" &&
+      selectedPhoto.size > MAX_COMPRESSED_IMAGE_SIZE
+        ? "image/webp"
+        : mimeType;
 
-    if (selectedPhoto.size > MAX_IMAGE_SIZE) {
-      alert(t("complaint.imageUnder5Mb"));
-      event.target.value = "";
-      return;
-    }
+    const selectionId = ++photoSelectionRef.current;
+    compressionControllerRef.current?.abort();
+    analysisControllerRef.current?.abort();
+    const controller = new AbortController();
+    compressionControllerRef.current = controller;
 
-    setDraftPhoto(selectedPhoto);
-
+    setDraftPhoto(null);
     updateDraft({ aiDetection: null });
-
     setDetectionError("");
     setError("");
-
-    void detectIssue(selectedPhoto);
-
+    setCompressing(true);
+    setDetecting(false);
     event.target.value = "";
+
+    try {
+      const sourcePhoto =
+        selectedPhoto.type === mimeType
+          ? selectedPhoto
+          : new File([selectedPhoto], selectedPhoto.name, {
+              type: mimeType,
+              lastModified: selectedPhoto.lastModified,
+            });
+      const compressedPhoto = await imageCompression(sourcePhoto, {
+        maxSizeMB: 1.8,
+        maxWidthOrHeight: 1920,
+        useWebWorker: true,
+        preserveExif: false,
+        initialQuality: 0.85,
+        maxIteration: 6,
+        fileType: outputMimeType,
+        signal: controller.signal,
+      });
+
+      if (
+        controller.signal.aborted ||
+        selectionId !== photoSelectionRef.current
+      ) {
+        return;
+      }
+
+      const outputExtension = {
+        "image/jpeg": "jpg",
+        "image/png": "png",
+        "image/webp": "webp",
+      }[compressedPhoto.type];
+      if (!outputExtension) {
+        throw new Error(t("complaint.imageProcessingFailed"));
+      }
+      const outputName = `${selectedPhoto.name.replace(/\.[^.]+$/, "")}.${outputExtension}`;
+      const uploadPhoto =
+        compressedPhoto.name === outputName
+          ? compressedPhoto
+          : new File([compressedPhoto], outputName, {
+              type: compressedPhoto.type,
+              lastModified: compressedPhoto.lastModified,
+            });
+
+      setDraftPhoto(uploadPhoto);
+      void detectIssue(uploadPhoto);
+    } catch (compressionError) {
+      if (
+        controller.signal.aborted ||
+        selectionId !== photoSelectionRef.current
+      ) {
+        return;
+      }
+      console.error("Image compression error:", compressionError);
+      setError(t("complaint.imageProcessingFailed"));
+    } finally {
+      if (selectionId === photoSelectionRef.current) {
+        compressionControllerRef.current = null;
+        setCompressing(false);
+      }
+    }
   }
 
   function handleRemovePhoto() {
+    photoSelectionRef.current += 1;
+    compressionControllerRef.current?.abort();
+    compressionControllerRef.current = null;
     analysisControllerRef.current?.abort();
     analysisControllerRef.current = null;
 
+    setCompressing(false);
     setDetecting(false);
     setDetectionError("");
     setError("");
@@ -179,6 +267,11 @@ function Complaint() {
 
     if (!photo) {
       setError("Please upload or capture a photo of the issue.");
+      return;
+    }
+
+    if (compressing) {
+      setError(t("complaint.imageCompressing"));
       return;
     }
 
@@ -294,7 +387,7 @@ function Complaint() {
                 <input
                   id="uploadPhoto"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                   hidden
                   onChange={handlePhotoChange}
                 />
@@ -313,7 +406,7 @@ function Complaint() {
                 <input
                   id="capturePhoto"
                   type="file"
-                  accept="image/*"
+                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                   capture="environment"
                   hidden
                   onChange={handlePhotoChange}
@@ -331,6 +424,11 @@ function Complaint() {
                   )}
 
                   <p>{t("complaint.selectedPhoto", { name: photo.name })}</p>
+                  <p>
+                    {t("complaint.compressedPhotoSize", {
+                      size: (photo.size / (1024 * 1024)).toFixed(2),
+                    })}
+                  </p>
 
                   <button
                     type="button"
@@ -347,6 +445,12 @@ function Complaint() {
               )}
 
               {/* AI detection status */}
+              {compressing && (
+                <div className="ai-detection-status" role="status">
+                  <p>{t("complaint.imageCompressing")}</p>
+                </div>
+              )}
+
               {detecting && (
                 <div className="ai-detection-status" role="status">
                   <p>
@@ -419,10 +523,14 @@ function Complaint() {
           <button
             type="button"
             className="submit-btn"
-            disabled={detecting}
+            disabled={compressing || detecting}
             onClick={handleContinue}
           >
-            {detecting ? t("complaint.analyzingImage") : t("complaint.continueReview")}
+            {compressing
+              ? t("complaint.imageCompressing")
+              : detecting
+                ? t("complaint.analyzingImage")
+                : t("complaint.continueReview")}
           </button>
 
           {error && (

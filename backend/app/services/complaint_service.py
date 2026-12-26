@@ -37,8 +37,7 @@ regions_collection = database["regions"]
 counters_collection = database["counters"]
 
 HOTSPOT_CELL_SIZE = 0.01
-MAX_IMAGE_BYTES = 5 * 1024 * 1024
-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
 _indexes_ready = False
 _indexes_lock = threading.Lock()
 
@@ -431,8 +430,8 @@ def decode_image_data(image_data):
         image = base64.b64decode(match.group(2), validate=True)
     except (binascii.Error, ValueError) as exc:
         raise ValueError("Complaint image data is invalid.") from exc
-    if not image or len(image) > MAX_IMAGE_BYTES:
-        raise ValueError("Complaint images must be smaller than 5 MB.")
+    if not image:
+        raise ValueError("Complaint image data is empty.")
     return content_type, Binary(image)
 
 

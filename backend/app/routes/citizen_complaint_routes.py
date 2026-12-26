@@ -1,4 +1,5 @@
 import logging
+import base64
 from typing import Literal
 
 import io
@@ -25,6 +26,10 @@ from bson.errors import InvalidId
 from app.routes.admin_auth_routes import JWT_SECRET
 from app.services.auth_service import users_collection
 from app.services import complaint_service
+from app.services.image_processing import (
+    InvalidComplaintImage,
+    prepare_compressed_complaint_image,
+)
 from app.services.complaint_service import (
     ComplaintNotFoundError,
     DuplicateComplaintError,
@@ -56,7 +61,7 @@ class CitizenComplaintCreateRequest(BaseModel):
     longitude: float | None = Field(default=None, ge=-180, le=180)
     gps_accuracy: float | None = Field(default=None, ge=0)
     location_source: str = Field(default="manual", min_length=1, max_length=40)
-    image_data: str | None = Field(default=None, max_length=7_000_000)
+    image_data: str | None = None
 
 
 def get_current_citizen(
@@ -136,7 +141,21 @@ def submit_complaint(
             body.image_data
         )
 
-        content_type, image_binary = decoded_image
+        _, image_binary = decoded_image
+        try:
+            processed_image, content_type, _ = prepare_compressed_complaint_image(
+                bytes(image_binary)
+            )
+        except InvalidComplaintImage as exc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            ) from exc
+        image_binary = processed_image
+        processed_image_data = (
+            f"data:{content_type};base64,"
+            f"{base64.b64encode(processed_image).decode('ascii')}"
+        )
 
         try:
             image = Image.open(
@@ -252,7 +271,7 @@ def submit_complaint(
                 longitude=body.longitude,
                 gps_accuracy=body.gps_accuracy,
                 location_source=body.location_source.strip(),
-                image_data=body.image_data,
+                image_data=processed_image_data,
                 ai_annotated_image_id=annotated_image_id,
                 ai_image_analysis=ai_image_analysis,
             )

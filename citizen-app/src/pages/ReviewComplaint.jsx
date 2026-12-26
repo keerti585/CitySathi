@@ -15,7 +15,6 @@ const CATEGORY_TRANSLATION_KEYS = {
   streetlight_fault: "review.categories.streetlight",
 };
 const SUPPORTED_CATEGORIES = new Set(Object.keys(CATEGORY_TRANSLATION_KEYS));
-const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
 const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 
 function ReviewComplaint() {
@@ -97,12 +96,9 @@ function ReviewComplaint() {
       return;
     }
 
-    if (
-      !ALLOWED_IMAGE_TYPES.includes(photo.type) ||
-      photo.size > MAX_IMAGE_SIZE
-    ) {
+    if (!ALLOWED_IMAGE_TYPES.includes(photo.type)) {
       setErrorMessage(
-        "The selected image is invalid. Please return to the form and choose a JPG, PNG or WEBP image under 5 MB."
+        "The selected image is invalid. Please return to the form and choose a JPG, PNG or WEBP image."
       );
       return;
     }

@@ -51,7 +51,7 @@ from app.services.image_processing import (
     InvalidComplaintImage,
     prepare_compressed_complaint_image,
 )
-from PIL import Image, ImageOps, UnidentifiedImageError
+from PIL import Image, UnidentifiedImageError
 from app.ai.issue_detector import (
     AnnotatedImageGenerationError,
     CivicImageVerificationUnavailable,
@@ -571,19 +571,13 @@ async def create_complaint(
             detail="Only JPEG, PNG and WEBP images are allowed.",
         )
 
-    # 2. Read and validate image size
-    image_contents = await image.read(MAX_IMAGE_SIZE + 1)
+    # 2. Read and validate image content
+    uploaded_contents = await image.read()
 
-    if not image_contents:
+    if not uploaded_contents:
         raise HTTPException(
             status_code=400,
             detail="Please upload an image.",
-        )
-
-    if len(image_contents) > MAX_IMAGE_SIZE:
-        raise HTTPException(
-            status_code=400,
-            detail="Image size must not exceed 5 MB.",
         )
 
     if (latitude is None) != (longitude is None):
@@ -604,17 +598,15 @@ async def create_complaint(
     ai_image_analysis = build_ai_image_analysis(None)
 
     try:
+        image_contents, processed_content_type, stored_filename = (
+            prepare_compressed_complaint_image(uploaded_contents)
+        )
         uploaded_image = Image.open(io.BytesIO(image_contents))
-        if uploaded_image.format not in {"JPEG", "PNG", "WEBP"}:
-            raise HTTPException(
-                status_code=400,
-                detail="Only JPEG, PNG and WEBP images are supported.",
-            )
-        uploaded_image = ImageOps.exif_transpose(uploaded_image).convert("RGB")
+        uploaded_image = uploaded_image.convert("RGB")
         try:
             classification = verify_civic_image(
                 image_contents,
-                image.content_type,
+                processed_content_type,
             )
         except CivicImageVerificationUnavailable as exc:
             logger.warning("Gemini image verification is unavailable.")
@@ -636,7 +628,7 @@ async def create_complaint(
         try:
             sightengine_result = detect_ai_generated_image(
                 image_contents,
-                image.content_type,
+                processed_content_type,
             )
         except Exception as exc:
             logger.warning(
@@ -675,6 +667,8 @@ async def create_complaint(
         )
     except HTTPException:
         raise
+    except InvalidComplaintImage as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except (UnidentifiedImageError, OSError):
         ai_prediction = {
             "success": False,
@@ -724,19 +718,12 @@ async def create_complaint(
         longitude=longitude,
     )
 
-    # 3. Create and upload a separate compressed storage copy.
-    try:
-        stored_image_contents, stored_content_type, stored_filename = (
-            prepare_compressed_complaint_image(image_contents)
-        )
-    except InvalidComplaintImage as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
+    # 3. Store the processed image used by all verification and detection steps.
     try:
         image_id = upload_complaint_image(
-            stored_image_contents,
+            image_contents,
             filename=stored_filename,
-            content_type=stored_content_type,
+            content_type=processed_content_type,
         )
     except PyMongoError as exc:
         logger.exception("GridFS image upload failed.")
@@ -745,14 +732,9 @@ async def create_complaint(
             detail="Image upload failed. Please try again.",
         ) from exc
 
-    original_image_id = None
+    original_image_id = image_id
     annotated_image_id = None
     try:
-        original_image_id = upload_complaint_image(
-            image_contents,
-            filename=image.filename or "complaint-original",
-            content_type=image.content_type,
-        )
         if annotated_image_contents:
             annotated_image_id = upload_complaint_image(
                 annotated_image_contents,
@@ -760,7 +742,7 @@ async def create_complaint(
                 content_type="image/png",
             )
     except PyMongoError as exc:
-        for stored_id in (image_id, original_image_id, annotated_image_id):
+        for stored_id in {image_id, original_image_id, annotated_image_id}:
             if stored_id is not None:
                 try:
                     delete_complaint_image(stored_id)
@@ -827,7 +809,7 @@ async def create_complaint(
         result = complaints_collection.insert_one(complaint)
     except Exception as exc:
         logger.exception("Failed to allocate a complaint code or save complaint.")
-        for stored_id in (image_id, original_image_id, annotated_image_id):
+        for stored_id in {image_id, original_image_id, annotated_image_id}:
             if stored_id is not None:
                 try:
                     delete_complaint_image(stored_id)

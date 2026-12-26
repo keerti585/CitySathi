@@ -1,9 +1,11 @@
 import asyncio
 import unittest
+from io import BytesIO
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 from fastapi import HTTPException
+from PIL import Image
 
 from app.ai import ai_routes, issue_detector
 from app.ai.issue_detector import CivicImageVerificationUnavailable
@@ -69,6 +71,40 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
         classify.assert_called_once_with(self.civic_image, "image/jpeg")
         sightengine.assert_called_once_with(self.civic_image, "image/jpeg")
         detect.assert_called_once()
+
+    async def test_all_preview_verification_uses_the_processed_image(self):
+        source = BytesIO()
+        Image.new("RGB", (2400, 1200), "blue").save(
+            source,
+            format="JPEG",
+            quality=95,
+        )
+        original = source.getvalue()
+        expected_bytes, expected_type, _ = (
+            ai_routes.prepare_compressed_complaint_image(original)
+        )
+        verification = Mock(return_value="civic")
+        sightengine = Mock(
+            return_value={
+                "success": True,
+                "ai_generated_score": 0.15,
+                "classification": "likely_real",
+            }
+        )
+        detection = Mock(return_value={"success": True})
+
+        with (
+            patch.object(ai_routes, "verify_civic_image", new=verification),
+            patch.object(ai_routes, "detect_ai_generated_image", new=sightengine),
+            patch.object(ai_routes, "detect_issue", new=detection),
+        ):
+            await ai_routes.detect_civic_issue(FakeImageUpload(original))
+
+        verification.assert_called_once_with(expected_bytes, expected_type)
+        sightengine.assert_called_once_with(expected_bytes, expected_type)
+        detection.assert_called_once()
+        self.assertEqual(detection.call_args.args[0].size, (1920, 960))
+        self.assertNotEqual(expected_bytes, original)
 
     async def test_sightengine_blocks_at_threshold_and_allows_below(self):
         for score in (0.96, 0.80, 0.79):

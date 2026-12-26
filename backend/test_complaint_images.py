@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import unittest
 from io import BytesIO
 from datetime import datetime, timezone
@@ -77,8 +78,8 @@ class FakeUpload:
         self.filename = "complaint.png"
         self.contents = contents
 
-    async def read(self, size):
-        return self.contents[:size]
+    async def read(self, size=-1):
+        return self.contents if size < 0 else self.contents[:size]
 
 
 class ComplaintImageTests(unittest.TestCase):
@@ -107,7 +108,7 @@ class ComplaintImageTests(unittest.TestCase):
         )
 
         with Image.open(BytesIO(content)) as stored:
-            self.assertEqual(stored.size, (1600, 800))
+            self.assertEqual(stored.size, (1920, 960))
             self.assertEqual(stored.format, "JPEG")
             self.assertFalse(stored.info.get("exif"))
         self.assertEqual(content_type, "image/jpeg")
@@ -116,6 +117,110 @@ class ComplaintImageTests(unittest.TestCase):
     def test_corrupted_storage_image_is_rejected(self):
         with self.assertRaises(InvalidComplaintImage):
             prepare_compressed_complaint_image(b"not-an-image")
+
+    def test_small_jpeg_is_not_recompressed(self):
+        source = BytesIO()
+        Image.new("RGB", (100, 80), "blue").save(source, format="JPEG")
+
+        image_bytes = source.getvalue()
+        content, content_type, filename = prepare_compressed_complaint_image(
+            image_bytes
+        )
+
+        self.assertEqual(content, image_bytes)
+        self.assertEqual(content_type, "image/jpeg")
+        self.assertEqual(filename, "complaint-image.jpg")
+
+    def test_large_png_is_resized_and_compressed(self):
+        image = Image.frombytes(
+            "RGB",
+            (2200, 1800),
+            os.urandom(2200 * 1800 * 3),
+        )
+        source = BytesIO()
+        image.save(
+            source,
+            format="PNG",
+        )
+        self.assertGreater(len(source.getvalue()), 5 * 1024 * 1024)
+
+        content, content_type, _ = prepare_compressed_complaint_image(
+            source.getvalue()
+        )
+
+        with Image.open(BytesIO(content)) as stored:
+            self.assertLessEqual(max(stored.size), 1920)
+            self.assertEqual(stored.format, "JPEG")
+        self.assertEqual(content_type, "image/jpeg")
+
+    def test_large_jpeg_is_resized_without_an_original_size_limit(self):
+        image = Image.frombytes(
+            "RGB",
+            (2700, 2100),
+            os.urandom(2700 * 2100 * 3),
+        )
+        source = BytesIO()
+        image.save(source, format="JPEG", quality=100)
+        image_bytes = source.getvalue()
+        self.assertGreaterEqual(len(image_bytes), 10 * 1024 * 1024)
+        self.assertLessEqual(len(image_bytes), 20 * 1024 * 1024)
+
+        compressed, content_type, _ = prepare_compressed_complaint_image(
+            image_bytes
+        )
+
+        with Image.open(BytesIO(compressed)) as stored:
+            self.assertLessEqual(max(stored.size), 1920)
+        self.assertLessEqual(len(compressed), 2 * 1024 * 1024)
+        self.assertEqual(content_type, "image/jpeg")
+
+    def test_transparent_png_preserves_alpha_when_compressed(self):
+        source = BytesIO()
+        Image.new("RGBA", (2100, 1200), (20, 40, 60, 100)).save(
+            source,
+            format="PNG",
+        )
+
+        content, content_type, _ = prepare_compressed_complaint_image(
+            source.getvalue()
+        )
+
+        with Image.open(BytesIO(content)) as stored:
+            self.assertEqual(stored.format, "WEBP")
+            self.assertIn("A", stored.getbands())
+        self.assertEqual(content_type, "image/webp")
+
+    def test_webp_is_accepted_without_recompression_when_small(self):
+        source = BytesIO()
+        Image.new("RGB", (80, 60), "green").save(source, format="WEBP")
+
+        image_bytes = source.getvalue()
+        content, content_type, _ = prepare_compressed_complaint_image(
+            image_bytes
+        )
+
+        self.assertEqual(content, image_bytes)
+        self.assertEqual(content_type, "image/webp")
+
+    def test_exif_orientation_is_applied(self):
+        source = BytesIO()
+        image = Image.new("RGB", (120, 80), "red")
+        exif = Image.Exif()
+        exif[274] = 6
+        image.save(source, format="JPEG", exif=exif)
+
+        content, _, _ = prepare_compressed_complaint_image(source.getvalue())
+
+        with Image.open(BytesIO(content)) as normalized:
+            self.assertEqual(normalized.size, (80, 120))
+            self.assertNotEqual(normalized.getexif().get(274), 6)
+
+    def test_unsupported_image_format_is_rejected(self):
+        source = BytesIO()
+        Image.new("RGB", (10, 10), "black").save(source, format="GIF")
+
+        with self.assertRaises(InvalidComplaintImage):
+            prepare_compressed_complaint_image(source.getvalue())
 
     def test_officer_auth_resolves_the_active_profile_from_officer_claims(self):
         payload = {
@@ -507,10 +612,8 @@ class ComplaintImageTests(unittest.TestCase):
         self.assertEqual(stored["image_id"], self.image_id)
         self.assertEqual(stored["original_image_id"], self.image_id)
         self.assertNotIn("ai_annotated_image_id", stored)
-        self.assertEqual(
-            upload.call_args_list[1].args[0],
-            self.last_uploaded_contents,
-        )
+        self.assertEqual(upload.call_count, 1)
+        self.assertEqual(upload.call_args.args[0], self.last_uploaded_contents)
         self.assertEqual(stored["complaint_code"], "CI000001")
         self.assertEqual(stored["priority"], "Medium")
         self.assertEqual(stored["severity"], "Medium")
@@ -532,12 +635,7 @@ class ComplaintImageTests(unittest.TestCase):
             [
                 call(
                     ANY,
-                    filename="complaint-image.jpg",
-                    content_type="image/jpeg",
-                ),
-                call(
-                    ANY,
-                    filename="complaint.png",
+                    filename="complaint-image.png",
                     content_type="image/png",
                 ),
             ]
@@ -571,11 +669,7 @@ class ComplaintImageTests(unittest.TestCase):
             patch.object(
                 complaint_routes,
                 "upload_complaint_image",
-                side_effect=[
-                    self.image_id,
-                    self.original_image_id,
-                    self.annotated_image_id,
-                ],
+                side_effect=[self.image_id, self.annotated_image_id],
             ) as upload,
             patch.object(
                 complaint_routes,
@@ -586,13 +680,13 @@ class ComplaintImageTests(unittest.TestCase):
 
         stored = self.collection.insert_one.call_args.args[0]
         self.assertEqual(stored["image_id"], self.image_id)
-        self.assertEqual(stored["original_image_id"], self.original_image_id)
+        self.assertEqual(stored["original_image_id"], self.image_id)
         self.assertEqual(
             stored["ai_annotated_image_id"],
             self.annotated_image_id,
         )
         self.assertNotIn("annotated_image", stored["ai_analysis"])
-        self.assertEqual(upload.call_args_list[2], call(
+        self.assertEqual(upload.call_args_list[1], call(
             b"annotated-png",
             filename="ai-detected.png",
             content_type="image/png",
@@ -825,7 +919,7 @@ class ComplaintImageTests(unittest.TestCase):
             patch.object(
                 complaint_routes,
                 "upload_complaint_image",
-                side_effect=[self.image_id, self.original_image_id],
+                side_effect=[self.image_id],
             ),
             patch.object(complaint_routes, "delete_complaint_image") as delete,
         ):
@@ -833,12 +927,7 @@ class ComplaintImageTests(unittest.TestCase):
                 self.submit_complaint(FakeUpload())
 
         self.assertEqual(raised.exception.status_code, 503)
-        delete.assert_has_calls(
-            [
-                call(self.image_id),
-                call(self.original_image_id),
-            ]
-        )
+        delete.assert_called_once_with(self.image_id)
 
     def test_complaint_code_uses_atomic_counter_increment(self):
         counters = Mock()
@@ -888,20 +977,24 @@ class ComplaintImageTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 404)
 
-    def test_upload_size_limit_is_checked_before_gridfs(self):
+    def test_large_valid_upload_is_compressed_instead_of_rejected(self):
+        source = BytesIO()
+        Image.new("RGB", (1, 1), "white").save(source, format="PNG")
+        contents = source.getvalue()
+        large_contents = contents + b"\0" * (
+            complaint_routes.MAX_IMAGE_SIZE + 1 - len(contents)
+        )
         with patch.object(
             complaint_routes,
             "upload_complaint_image",
+            return_value=self.image_id,
         ) as upload:
-            with self.assertRaises(HTTPException) as raised:
-                self.submit_complaint(
-                    FakeUpload(
-                        contents=b"x" * (complaint_routes.MAX_IMAGE_SIZE + 1),
-                    )
-                )
+            self.submit_complaint(
+                FakeUpload(contents=large_contents),
+            )
 
-        self.assertEqual(raised.exception.status_code, 400)
-        upload.assert_not_called()
+        upload.assert_called_once()
+        self.assertLess(len(upload.call_args.args[0]), len(large_contents))
 
     def test_invalid_upload_type_is_rejected_before_gridfs(self):
         with patch.object(
@@ -1404,6 +1497,11 @@ class ComplaintImageTests(unittest.TestCase):
             create.call_args.kwargs["ai_image_analysis"],
             build_ai_image_analysis(DEFAULT_SIGHTENGINE_RESULT),
         )
+        saved_content_type, saved_image = complaint_service.decode_image_data(
+            create.call_args.kwargs["image_data"]
+        )
+        self.assertEqual(saved_content_type, "image/png")
+        self.assertEqual(bytes(saved_image), image_bytes)
 
     def test_json_submission_blocks_ai_generated_scores_before_yolo(self):
         for score in (0.96, 0.80):
