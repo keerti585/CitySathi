@@ -2,9 +2,10 @@ import asyncio
 import unittest
 from io import BytesIO
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
-from fastapi import HTTPException
+from fastapi import FastAPI, HTTPException
+from fastapi.testclient import TestClient
 from PIL import Image
 
 from app.ai import ai_routes, issue_detector
@@ -27,7 +28,85 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
         cls.civic_image = (test_images / "streetlight.jpg").read_bytes()
         cls.non_civic_image = (test_images / "Image3.jpeg").read_bytes()
 
+    def test_detect_endpoint_returns_manual_review_result(self):
+        app = FastAPI()
+        app.include_router(ai_routes.router)
+        processed_image, content_type, _ = (
+            ai_routes.prepare_compressed_complaint_image(self.civic_image)
+        )
+        detection = {
+            "success": True,
+            "is_civic": True,
+            "detected_issue": "pothole",
+            "category": "pothole",
+            "confidence": 0.91,
+        }
+        sightengine = Mock(
+            return_value={
+                "success": False,
+                "classification": "unavailable",
+                "failure_category": "timeout",
+            }
+        )
+        with (
+            patch.object(
+                issue_detector,
+                "classify_civic_image",
+                return_value={"success": True, "classification": "civic"},
+            ),
+            patch.object(
+                ai_routes,
+                "detect_ai_generated_image",
+                new=sightengine,
+            ),
+            patch.object(ai_routes, "detect_issue", return_value=detection),
+            TestClient(app) as client,
+        ):
+            response = client.post(
+                "/api/ai/detect",
+                files={
+                    "file": (
+                        "issue.jpg",
+                        self.civic_image,
+                        "image/jpeg",
+                    ),
+                },
+            )
+            retry_response = client.post(
+                "/api/ai/detect?retry=true",
+                files={
+                    "file": (
+                        "issue.jpg",
+                        self.civic_image,
+                        "image/jpeg",
+                    ),
+                },
+            )
+
+        self.assertEqual(response.status_code, 200)
+        self.assertTrue(response.json()["success"])
+        self.assertEqual(
+            response.json()["ai_image_classification"],
+            "unavailable",
+        )
+        self.assertTrue(response.json()["ai_image_review_required"])
+        self.assertEqual(retry_response.status_code, 200)
+        self.assertEqual(
+            sightengine.call_args_list,
+            [
+                call(processed_image, content_type),
+                call(
+                    processed_image,
+                    content_type,
+                    force_refresh=True,
+                ),
+            ],
+        )
+
     async def test_civic_image_is_verified_before_yolo_detection(self):
+        expected_image, expected_type, _ = (
+            ai_routes.prepare_compressed_complaint_image(self.civic_image)
+        )
         detection = {
             "success": True,
             "is_civic": True,
@@ -68,8 +147,8 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
             [call[0] for call in workflow.mock_calls],
             ["classify", "sightengine", "detect"],
         )
-        classify.assert_called_once_with(self.civic_image, "image/jpeg")
-        sightengine.assert_called_once_with(self.civic_image, "image/jpeg")
+        classify.assert_called_once_with(expected_image, expected_type)
+        sightengine.assert_called_once_with(expected_image, expected_type)
         detect.assert_called_once()
 
     async def test_all_preview_verification_uses_the_processed_image(self):
@@ -159,50 +238,80 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
                         self.assertEqual(result["ai_generated_score"], score)
                         detection.assert_called_once()
 
-    async def test_sightengine_failures_block_before_yolo(self):
-        for side_effect in (
-            TimeoutError("private details"),
-            {
+    async def test_sightengine_unavailable_allows_yolo_with_manual_review(self):
+        sightengine = Mock(
+            return_value={
                 "success": False,
                 "classification": "unavailable",
-            },
+                "failure_category": "timeout",
+            }
+        )
+        detection = Mock(
+            return_value={
+                "success": True,
+                "is_civic": True,
+                "detected_issue": "pothole",
+                "category": "pothole",
+                "confidence": 0.91,
+            }
+        )
+        with (
+            patch.object(
+                issue_detector,
+                "classify_civic_image",
+                return_value={
+                    "success": True,
+                    "classification": "civic",
+                },
+            ),
+            patch.object(
+                ai_routes,
+                "detect_ai_generated_image",
+                new=sightengine,
+            ),
+            patch.object(ai_routes, "detect_issue", new=detection),
         ):
-            with self.subTest(failure=type(side_effect).__name__):
-                sightengine = Mock()
-                if isinstance(side_effect, Exception):
-                    sightengine.side_effect = side_effect
-                else:
-                    sightengine.return_value = side_effect
-                detection = Mock(
-                    return_value={"success": True, "is_civic": True}
-                )
-                with (
-                    patch.object(
-                        issue_detector,
-                        "classify_civic_image",
-                        return_value={
-                            "success": True,
-                            "classification": "civic",
-                        },
-                    ),
-                    patch.object(
-                        ai_routes,
-                        "detect_ai_generated_image",
-                        new=sightengine,
-                    ),
-                    patch.object(ai_routes, "detect_issue", new=detection),
-                ):
-                    with self.assertRaises(HTTPException) as raised:
-                        await ai_routes.detect_civic_issue(
-                            FakeImageUpload(self.civic_image)
-                        )
+            result = await ai_routes.detect_civic_issue(
+                FakeImageUpload(self.civic_image)
+            )
 
-                self.assertEqual(raised.exception.status_code, 503)
-                self.assertEqual(
-                    raised.exception.detail,
-                    "Image verification is temporarily unavailable. Please try again.",
+        self.assertTrue(result["success"])
+        self.assertEqual(result["ai_image_classification"], "unavailable")
+        self.assertEqual(
+            result["ai_image_verification_status"],
+            "unavailable",
+        )
+        self.assertTrue(result["ai_image_review_required"])
+        self.assertIsNone(result["ai_generated_score"])
+        sightengine.assert_called_once()
+        detection.assert_called_once()
+
+    async def test_unexpected_sightengine_exception_is_not_suppressed(self):
+        detection = Mock()
+        with (
+            patch.object(
+                issue_detector,
+                "classify_civic_image",
+                return_value={"success": True, "classification": "civic"},
+            ),
+            patch.object(
+                ai_routes,
+                "detect_ai_generated_image",
+                side_effect=RuntimeError("unexpected detector error"),
+            ),
+            patch.object(ai_routes, "detect_issue", new=detection),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                await ai_routes.detect_civic_issue(
+                    FakeImageUpload(self.civic_image)
                 )
-                detection.assert_not_called()
+
+        self.assertEqual(raised.exception.status_code, 500)
+        self.assertNotIn(
+            "unexpected detector error",
+            raised.exception.detail,
+        )
+        detection.assert_not_called()
 
     async def test_non_civic_image_is_rejected_without_yolo(self):
         detect = Mock()

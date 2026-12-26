@@ -1,3 +1,4 @@
+import io
 import logging
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
@@ -16,8 +17,6 @@ from app.services.image_processing import (
     prepare_compressed_complaint_image,
 )
 
-import io
-
 logger = logging.getLogger(__name__)
 
 NO_SUPPORTED_CIVIC_ISSUE_MESSAGE = (
@@ -34,7 +33,8 @@ router = APIRouter(
 
 @router.post("/detect")
 async def detect_civic_issue(
-    file: UploadFile = File(...)
+    file: UploadFile = File(...),
+    retry: bool = False,
 ):
 
     image_bytes = await file.read()
@@ -84,34 +84,28 @@ async def detect_civic_issue(
             ),
         }
 
-    sightengine_exception = False
     try:
-        sightengine_result = detect_ai_generated_image(
-            image_bytes,
-            content_type,
-        )
+        if retry:
+            sightengine_result = detect_ai_generated_image(
+                image_bytes,
+                content_type,
+                force_refresh=True,
+            )
+        else:
+            sightengine_result = detect_ai_generated_image(
+                image_bytes,
+                content_type,
+            )
     except Exception as exc:
-        logger.warning(
-            "Sightengine image verification failed (%s); manual review is required.",
+        logger.error(
+            "Unexpected Sightengine verification error (%s).",
             type(exc).__name__,
         )
-        sightengine_exception = True
-        sightengine_result = None
-
-    ai_image_analysis = build_ai_image_analysis(sightengine_result)
-    if (
-        ai_image_analysis["verification_status"] == "unavailable"
-        and not sightengine_exception
-    ):
-        logger.warning(
-            "Sightengine image verification is unavailable; manual review is required."
-        )
-
-    if ai_image_analysis["verification_status"] == "unavailable":
         raise HTTPException(
-            status_code=503,
-            detail="Image verification is temporarily unavailable. Please try again.",
-        )
+            status_code=500,
+            detail="Image verification failed due to an internal error.",
+        ) from None
+    ai_image_analysis = build_ai_image_analysis(sightengine_result)
     if ai_image_analysis["classification"] == "ai_generated":
         raise HTTPException(
             status_code=422,
@@ -131,6 +125,7 @@ async def detect_civic_issue(
         ai_generated_score=ai_image_analysis["ai_generated_score"],
         ai_image_classification=ai_image_analysis["classification"],
         ai_image_review_required=ai_image_analysis["review_required"],
+        ai_image_verification_status=ai_image_analysis["verification_status"],
     )
 
     return result

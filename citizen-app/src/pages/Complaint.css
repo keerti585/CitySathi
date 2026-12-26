@@ -432,6 +432,19 @@
   margin: 7px 0;
 }
 
+.ai-detection-warning {
+  margin-top: 14px;
+  padding: 12px;
+  background: #fff8e6;
+  color: #856404;
+  border: 1px solid #f0d98c;
+  border-radius: 8px;
+}
+
+.ai-detection-warning p {
+  margin: 0 0 8px;
+}
+
 .ai-detection-error {
   background: #fff0ee;
   color: #a12d25;

@@ -79,7 +79,7 @@ function Complaint() {
     });
   }
 
-  async function detectIssue(selectedPhoto) {
+  async function detectIssue(selectedPhoto, forceRefresh = false) {
     // Cancel any previous detection request.
     analysisControllerRef.current?.abort();
 
@@ -95,11 +95,15 @@ function Complaint() {
       const formData = new FormData();
       formData.append("file", selectedPhoto);
 
-      const response = await fetch(`${API_URL}/api/ai/detect`, {
-        method: "POST",
-        body: formData,
-        signal: controller.signal,
-      });
+      const retryQuery = forceRefresh ? "?retry=true" : "";
+      const response = await fetch(
+        `${API_URL}/api/ai/detect${retryQuery}`,
+        {
+          method: "POST",
+          body: formData,
+          signal: controller.signal,
+        }
+      );
 
       let result;
 
@@ -107,10 +111,9 @@ function Complaint() {
         result = await response.json();
       } catch (error) {
         if (error instanceof SyntaxError) {
-          throw new Error(
-            "The AI service returned an invalid response.",
-            { cause: error }
-          );
+          throw new Error("The AI service returned an invalid response.", {
+            cause: error,
+          });
         }
 
         throw error;
@@ -488,6 +491,24 @@ function Complaint() {
                   <p>
                     {t("complaint.verifyDetection")}
                   </p>
+
+                  {detection.ai_image_verification_status ===
+                    "unavailable" && (
+                    <div className="ai-detection-warning" role="status">
+                      <p>
+                        The AI-generated image check is unavailable. Your
+                        complaint can still be submitted and will require
+                        manual review.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => void detectIssue(photo, true)}
+                        disabled={detecting}
+                      >
+                        Retry verification
+                      </button>
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -496,9 +517,16 @@ function Complaint() {
                 <div className="ai-detection-error" role="alert">
                   <p>{translateKnownMessage(detectionError, t)}</p>
 
-                  <p>
-                    {t("complaint.aiDetectionTryAnother")}
-                  </p>
+                  <p>Retry verification or choose another image.</p>
+                  {photo && (
+                    <button
+                      type="button"
+                      onClick={() => void detectIssue(photo, true)}
+                      disabled={detecting}
+                    >
+                      Retry verification
+                    </button>
+                  )}
                 </div>
               )}
             </div>

@@ -523,33 +523,63 @@ class ComplaintImageTests(unittest.TestCase):
                 detection.assert_not_called()
                 self.collection.insert_one.assert_not_called()
 
-    def test_sightengine_failures_block_multipart_submission(self):
-        failures = (
-            {"sightengine_error": TimeoutError("private details")},
-            {
-                "sightengine_result": {
-                    "success": False,
-                    "classification": "unavailable",
-                }
-            },
-        )
-        for failure in failures:
-            with self.subTest(failure=type(failure.get("sightengine_error")).__name__):
-                detection = Mock()
-                with self.assertRaises(HTTPException) as raised:
-                    self.submit_complaint(
-                        FakeUpload(),
-                        detection_mock=detection,
-                        **failure,
-                    )
+    def test_sightengine_unavailable_allows_multipart_submission_for_review(self):
+        unavailable_result = {
+            "success": False,
+            "classification": "unavailable",
+            "failure_category": "timeout",
+        }
+        prediction = {
+            "success": True,
+            "category": "pothole",
+            "detected_issue": "Pothole",
+            "confidence": 0.91,
+        }
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ),
+        ):
+            self.submit_complaint(
+                FakeUpload(),
+                prediction=prediction,
+                sightengine_result=unavailable_result,
+            )
 
-                self.assertEqual(raised.exception.status_code, 503)
-                self.assertEqual(
-                    raised.exception.detail,
-                    "Image verification is temporarily unavailable. Please try again.",
-                )
-                detection.assert_not_called()
-                self.collection.insert_one.assert_not_called()
+        stored = self.collection.insert_one.call_args.args[0]
+        self.assertEqual(
+            stored["ai_image_analysis"],
+            build_ai_image_analysis(unavailable_result),
+        )
+        self.assertEqual(stored["category"], "pothole")
+        self.assertEqual(
+            stored["ai_image_analysis"]["classification"],
+            "unavailable",
+        )
+        self.assertTrue(stored["ai_image_analysis"]["review_required"])
+
+    def test_unexpected_sightengine_error_is_not_treated_as_unavailable(self):
+        with self.assertRaises(HTTPException) as raised:
+            self.submit_complaint(
+                FakeUpload(),
+                sightengine_error=RuntimeError("unexpected detector error"),
+            )
+
+        self.assertEqual(raised.exception.status_code, 500)
+        self.assertNotIn("unexpected detector error", raised.exception.detail)
+        self.collection.insert_one.assert_not_called()
 
     def test_complaint_service_persists_sightengine_analysis(self):
         analysis = {
@@ -1711,61 +1741,65 @@ class ComplaintImageTests(unittest.TestCase):
                 detection.assert_not_called()
                 create.assert_not_called()
 
-    def test_json_submission_blocks_when_sightengine_is_unavailable(self):
-        failures = (
-            TimeoutError("private details"),
-            {
-                "success": False,
-                "classification": "unavailable",
-            },
+    def test_json_submission_succeeds_with_manual_review_when_sightengine_is_unavailable(self):
+        body, image_bytes = self._citizen_complaint_request()
+        unavailable_result = {
+            "success": False,
+            "classification": "unavailable",
+            "failure_category": "quota",
+        }
+        detection = Mock(
+            return_value={
+                "success": True,
+                "category_label": "Pothole",
+            }
         )
-        for failure in failures:
-            with self.subTest(failure=type(failure).__name__):
-                body, image_bytes = self._citizen_complaint_request()
-                detection = Mock()
-                with (
-                    patch.object(
-                        citizen_complaint_routes.complaint_service,
-                        "decode_image_data",
-                        return_value=("image/png", image_bytes),
-                    ),
-                    patch.object(
-                        citizen_complaint_routes,
-                        "verify_civic_image",
-                        return_value="civic",
-                    ),
-                    patch.object(
-                        citizen_complaint_routes,
-                        "detect_ai_generated_image",
-                        side_effect=(
-                            failure
-                            if isinstance(failure, Exception)
-                            else None
-                        ),
-                        return_value=(
-                            None
-                            if isinstance(failure, Exception)
-                            else failure
-                        ),
-                    ),
-                    patch.object(
-                        citizen_complaint_routes,
-                        "detect_issue",
-                        new=detection,
-                    ),
-                ):
-                    with self.assertRaises(HTTPException) as raised:
-                        citizen_complaint_routes.submit_complaint(
-                            body,
-                            citizen={"id": str(self.citizen_id)},
-                        )
+        create = Mock(return_value={"complaint_id": "created"})
+        with (
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "decode_image_data",
+                return_value=("image/png", image_bytes),
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                return_value="civic",
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_ai_generated_image",
+                return_value=unavailable_result,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+                new=detection,
+            ),
+            patch.object(
+                citizen_complaint_routes.complaint_service,
+                "create_complaint",
+                new=create,
+            ),
+        ):
+            result = citizen_complaint_routes.submit_complaint(
+                body,
+                citizen={
+                    "id": str(self.citizen_id),
+                    "name": "Citizen",
+                    "email": "citizen@example.com",
+                },
+            )
 
-                self.assertEqual(raised.exception.status_code, 503)
-                self.assertEqual(
-                    raised.exception.detail,
-                    "Image verification is temporarily unavailable. Please try again.",
-                )
-                detection.assert_not_called()
+        self.assertEqual(result, {"complaint_id": "created"})
+        self.assertEqual(
+            create.call_args.kwargs["ai_image_analysis"],
+            build_ai_image_analysis(unavailable_result),
+        )
+        self.assertTrue(
+            create.call_args.kwargs["ai_image_analysis"]["review_required"]
+        )
+        detection.assert_called_once()
 
     def test_json_submission_rejects_uncertain_image_without_yolo(self):
         body, image_bytes = self._citizen_complaint_request()
