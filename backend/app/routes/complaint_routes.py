@@ -58,6 +58,10 @@ from app.ai.issue_detector import (
     detect_issue,
     verify_civic_image,
 )
+from app.ai.sightengine_image_detector import (
+    build_ai_image_analysis,
+    detect_ai_generated_image,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -597,6 +601,7 @@ async def create_complaint(
             raise HTTPException(status_code=400, detail="GPS accuracy is invalid.")
 
     normalized_location_source = location_source.strip().lower()[:40] or "manual"
+    ai_image_analysis = build_ai_image_analysis(None)
 
     try:
         uploaded_image = Image.open(io.BytesIO(image_contents))
@@ -627,6 +632,43 @@ async def create_complaint(
                 status_code=422,
                 detail="We couldn't verify a civic issue in this image. Please upload a clearer image.",
             )
+        sightengine_exception = False
+        try:
+            sightengine_result = detect_ai_generated_image(
+                image_contents,
+                image.content_type,
+            )
+        except Exception as exc:
+            logger.warning(
+                "Sightengine image verification failed (%s); manual review is required.",
+                type(exc).__name__,
+            )
+            sightengine_exception = True
+            sightengine_result = None
+
+        ai_image_analysis = build_ai_image_analysis(sightengine_result)
+        if (
+            ai_image_analysis["verification_status"] == "unavailable"
+            and not sightengine_exception
+        ):
+            logger.warning(
+                "Sightengine image verification is unavailable; manual review is required."
+            )
+
+        if ai_image_analysis["verification_status"] == "unavailable":
+            raise HTTPException(
+                status_code=503,
+                detail="Image verification is temporarily unavailable. Please try again.",
+            )
+        if ai_image_analysis["classification"] == "ai_generated":
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    "AI-generated image detected. Please upload a genuine photograph "
+                    "of the actual civic issue."
+                ),
+            )
+
         ai_prediction = detect_issue(
             uploaded_image,
             include_annotated_image=True,
@@ -750,6 +792,7 @@ async def create_complaint(
             "longitude": longitude,
             "gps_accuracy": gps_accuracy,
             "location_source": normalized_location_source,
+            "ai_image_analysis": ai_image_analysis,
             "image_id": image_id,
             "original_image_id": original_image_id,
             "complaint_code": complaint_code,

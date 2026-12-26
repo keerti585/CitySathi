@@ -94,6 +94,10 @@ class OfficerComplaintApiTests(unittest.TestCase):
             "_id": complaint_mongo_id,
             "image_id": image_id,
             "ai_annotated_image_id": ai_annotated_image_id,
+            "ai_image_analysis": {
+                "provider": "Sightengine",
+                "classification": "likely_real",
+            },
             "complaint_code": "CI000123",
             "description": "Uncollected waste",
             "category": "Garbage",
@@ -171,6 +175,11 @@ class OfficerComplaintApiTests(unittest.TestCase):
         self.assertEqual(
             listed_complaint["aiImageUrl"],
             f"/api/complaints/officer/{complaint_mongo_id}/ai-image",
+        )
+        self.assertNotIn("aiImageAnalysis", listed_complaint)
+        self.assertNotIn(
+            "ai_image_analysis",
+            complaint_collection.find.call_args.args[1],
         )
         self.assertEqual(
             listed_complaint["assignment_history"][0]["assigned_officer_mongo_id"],
@@ -594,6 +603,7 @@ class OfficerComplaintApiTests(unittest.TestCase):
             serialized["status_history"][0]["assigned_officer_mongo_id"],
             str(officer_mongo_id),
         )
+        self.assertNotIn("ai_image_analysis", serialized)
         self.assertEqual(jsonable_encoder(serialized)["status"], "Resolved")
 
     def test_officer_login_token_authorizes_image_and_status_requests(self):

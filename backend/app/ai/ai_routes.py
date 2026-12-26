@@ -1,3 +1,5 @@
+import logging
+
 from fastapi import APIRouter, UploadFile, File, HTTPException
 from PIL import Image, UnidentifiedImageError
 from .issue_detector import (
@@ -5,8 +7,14 @@ from .issue_detector import (
     detect_issue,
     verify_civic_image,
 )
+from .sightengine_image_detector import (
+    build_ai_image_analysis,
+    detect_ai_generated_image,
+)
 
 import io
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(
     prefix="/api/ai",
@@ -66,6 +74,48 @@ async def detect_civic_issue(
             ),
         }
 
+    sightengine_exception = False
+    try:
+        sightengine_result = detect_ai_generated_image(
+            image_bytes,
+            file.content_type,
+        )
+    except Exception as exc:
+        logger.warning(
+            "Sightengine image verification failed (%s); manual review is required.",
+            type(exc).__name__,
+        )
+        sightengine_exception = True
+        sightengine_result = None
+
+    ai_image_analysis = build_ai_image_analysis(sightengine_result)
+    if (
+        ai_image_analysis["verification_status"] == "unavailable"
+        and not sightengine_exception
+    ):
+        logger.warning(
+            "Sightengine image verification is unavailable; manual review is required."
+        )
+
+    if ai_image_analysis["verification_status"] == "unavailable":
+        raise HTTPException(
+            status_code=503,
+            detail="Image verification is temporarily unavailable. Please try again.",
+        )
+    if ai_image_analysis["classification"] == "ai_generated":
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "AI-generated image detected. Please upload a genuine photograph "
+                "of the actual civic issue."
+            ),
+        )
+
     result = detect_issue(image)
+    result.update(
+        ai_generated_score=ai_image_analysis["ai_generated_score"],
+        ai_image_classification=ai_image_analysis["classification"],
+        ai_image_review_required=ai_image_analysis["review_required"],
+    )
 
     return result
