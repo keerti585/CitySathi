@@ -1553,6 +1553,41 @@
     padding: 0 0 20px;
   }
 
+  .complaint-details-page,
+  .details-layout,
+  .details-main,
+  .details-sidebar,
+  .details-card,
+  .complaint-photo,
+  .civic-issue-photo-gallery,
+  .primary-civic-report {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .complaint-photo,
+  .complaint-photo > div,
+  .civic-issue-photo-gallery figure,
+  .saved-resolution-photo,
+  .resolution-preview,
+  .primary-civic-image-wrap {
+    width: 100%;
+  }
+
+  .complaint-photo img,
+  .civic-issue-photo-gallery img,
+  .primary-civic-image-wrap img,
+  .saved-resolution-photo img,
+  .resolution-preview img,
+  .civic-issue-report-image {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    height: auto;
+    max-height: 420px;
+    object-fit: contain;
+  }
+
   .details-top {
     align-items: flex-start;
     gap: 12px;

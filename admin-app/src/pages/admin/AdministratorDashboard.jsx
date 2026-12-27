@@ -444,6 +444,15 @@ function AdministratorDashboard() {
       tone: "leaf",
       note: `${percent(stats.resolved)}% of total`,
     },
+    {
+      key: "Overdue",
+      label: "Overdue",
+      value: summary?.overdue_count || 0,
+      icon: Clock,
+      tone: "gold",
+      note: "Resolution deadline exceeded",
+      action: "notifications",
+    },
   ];
 
   // ============================================
@@ -609,7 +618,9 @@ function AdministratorDashboard() {
                       : ""
                   }`}
                   onClick={() =>
-                    selectDashboardStatus(card.key)
+                    card.action === "notifications"
+                      ? navigate("/admin/notifications")
+                      : selectDashboardStatus(card.key)
                   }
                   aria-pressed={statusFilter === card.key}
                 >

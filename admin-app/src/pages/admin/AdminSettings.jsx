@@ -1,7 +1,7 @@
 ﻿import "./AdministratorDashboard.css"; /* shared shell: sidebar, header, cards, buttons, modal */
 import "./AdminSettings.css";
 import { useEffect, useState } from "react";
-import { Bell, Eye, EyeOff, ShieldCheck, User, X } from "lucide-react";
+import { Bell, Clock3, Eye, EyeOff, ShieldCheck, User, X } from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
@@ -28,6 +28,7 @@ const TABS = [
   { key: "profile", label: "Profile", icon: User },
   { key: "security", label: "Security", icon: ShieldCheck },
   { key: "notifications", label: "Notifications", icon: Bell },
+  { key: "resolution", label: "Resolution Deadlines", icon: Clock3 },
 ];
 
 const NOTIFICATION_ITEMS = [
@@ -500,6 +501,65 @@ function SecuritySection() {
 /* C. Notifications                                                    */
 /* ------------------------------------------------------------------ */
 
+function ResolutionSection({ saved, onSave }) {
+  const [draft, setDraft] = useState(saved);
+  const dirty = ["highDays", "mediumDays", "lowDays", "reminderIntervalDays"].some(
+    (key) => draft[key] !== saved[key]
+  );
+
+  async function handleSave(event) {
+    event.preventDefault();
+    await onSave("resolution", draft, "Complaint resolution deadlines saved.");
+  }
+
+  function setDays(key) {
+    return (event) => {
+      const value = Number(event.target.value);
+      setDraft((current) => ({
+        ...current,
+        [key]: Number.isInteger(value) ? value : 1,
+      }));
+    };
+  }
+
+  return (
+    <section aria-labelledby="st-resolution-title">
+      <SectionHead
+        id="st-resolution-title"
+        title="Complaint Resolution Deadlines"
+        subtitle="Set maximum resolution time and overdue reminder frequency."
+      />
+      <form onSubmit={handleSave}>
+        <div className="st-grid">
+          {[
+            ["highDays", "High priority"],
+            ["mediumDays", "Medium priority"],
+            ["lowDays", "Low priority"],
+            ["reminderIntervalDays", "Reminder interval"],
+          ].map(([key, label]) => (
+            <FormField key={key} id={`st-${key}`} label={label} required>
+              <input
+                id={`st-${key}`}
+                className="st-input"
+                type="number"
+                min="1"
+                max="365"
+                value={draft[key]}
+                onChange={setDays(key)}
+              />
+            </FormField>
+          ))}
+        </div>
+        <div className="st-actions">
+          <button type="submit" className="st-primary-btn" disabled={!dirty}>
+            Save deadline settings
+          </button>
+        </div>
+      </form>
+    </section>
+  );
+}
+
 function NotificationsSection({ saved, onSave, onRequestReset }) {
   const [draft, setDraft] = useState(saved);
   const dirty = NOTIFICATION_ITEMS.some((item) => draft[item.key] !== saved[item.key]);
@@ -757,6 +817,18 @@ function AdminSettings() {
                   saved={settings.notifications}
                   onSave={saveSectionToBackend}
                   onRequestReset={() => setConfirmReset(true)}
+                />
+              </div>
+              <div
+                role="tabpanel"
+                id="st-panel-resolution"
+                aria-labelledby="st-tab-resolution"
+                hidden={!settingsLoaded || Boolean(settingsError) || activeTab !== "resolution"}
+              >
+                <ResolutionSection
+                  key={JSON.stringify(settings.resolution)}
+                  saved={settings.resolution}
+                  onSave={saveSectionToBackend}
                 />
               </div>
             </div>

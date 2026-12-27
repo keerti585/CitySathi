@@ -32,6 +32,7 @@ export function createDefaultSettings() {
     profile: { name: DEFAULT_ADMIN_NAME, email: "", phone: "" },
     notifications: { highPriorityAlerts: true, assignmentUpdates: true, statusUpdates: true },
     dashboard: { landingPage: "/admin/dashboard", rowsPerPage: 10, density: "comfortable" },
+    resolution: { highDays: 2, mediumDays: 5, lowDays: 7, reminderIntervalDays: 2 },
   };
 }
 
@@ -82,6 +83,11 @@ export function sanitizeSettings(raw) {
   const profile = isPlainObject(source.profile) ? source.profile : {};
   const notifications = isPlainObject(source.notifications) ? source.notifications : {};
   const dashboard = isPlainObject(source.dashboard) ? source.dashboard : {};
+  const resolution = isPlainObject(source.resolution) ? source.resolution : {};
+  const resolutionNumber = (value, fallback) => {
+    const number = Number(value);
+    return Number.isInteger(number) && number >= 1 && number <= 365 ? number : fallback;
+  };
 
   const name = typeof profile.name === "string" ? collapseSpaces(profile.name) : "";
   const email = typeof profile.email === "string" ? profile.email.trim().toLowerCase() : "";
@@ -106,6 +112,12 @@ export function sanitizeSettings(raw) {
         : defaults.dashboard.landingPage,
       rowsPerPage: ROWS_PER_PAGE_OPTIONS.includes(rows) ? rows : defaults.dashboard.rowsPerPage,
       density: DENSITY_OPTIONS.includes(dashboard.density) ? dashboard.density : defaults.dashboard.density,
+    },
+    resolution: {
+      highDays: resolutionNumber(resolution.highDays, defaults.resolution.highDays),
+      mediumDays: resolutionNumber(resolution.mediumDays, defaults.resolution.mediumDays),
+      lowDays: resolutionNumber(resolution.lowDays, defaults.resolution.lowDays),
+      reminderIntervalDays: resolutionNumber(resolution.reminderIntervalDays, defaults.resolution.reminderIntervalDays),
     },
   };
 }

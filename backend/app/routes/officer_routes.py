@@ -3,6 +3,7 @@ from pydantic import BaseModel, EmailStr, Field
 from pymongo.errors import PyMongoError
 from bson import ObjectId
 from fastapi.encoders import jsonable_encoder
+from datetime import datetime, timezone
 
 from app.db.mongodb import database
 from app.services import civic_issue_service
@@ -35,6 +36,32 @@ router = APIRouter(prefix="/officers", tags=["Officers"])
 officers_collection = database["officers"]
 users_collection = database["users"]
 complaints_collection = database["complaints"]
+
+
+def _officer_deadline_status(report):
+    deadline = report.get("resolution_deadline")
+    if isinstance(deadline, str):
+        try:
+            deadline = datetime.fromisoformat(deadline.replace("Z", "+00:00"))
+        except ValueError:
+            deadline = None
+    if not isinstance(deadline, datetime):
+        return None, "Not configured", None
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+    else:
+        deadline = deadline.astimezone(timezone.utc)
+    status = str(report.get("status") or "")
+    if status.strip().lower() in {"resolved", "closed", "completed"}:
+        return deadline, "Resolved", False
+    now = datetime.now(timezone.utc)
+    remaining = deadline.date() - now.date()
+    if remaining.days < 0:
+        overdue = max((now.date() - deadline.date()).days, 1)
+        return deadline, f"Overdue by {overdue} day{'s' if overdue != 1 else ''}", True
+    if remaining.days == 0:
+        return deadline, "Due today", False
+    return deadline, f"{remaining.days} day{'s' if remaining.days != 1 else ''} remaining", False
 
 
 def _mongo_json_value(value):
@@ -74,6 +101,7 @@ def _officer_assignment_values(officer_id):
 
 def _serialize_civic_issue(issue, reports):
     canonical = civic_issue_service.canonical_civic_issue_report(reports)
+    deadline, deadline_status, is_overdue = _officer_deadline_status(canonical or {})
     location = issue.get("location") or {}
     if not isinstance(location, dict):
         location = {"address": location}
@@ -184,6 +212,11 @@ def _serialize_civic_issue(issue, reports):
         "support_count": support_count,
         "createdAt": issue.get("created_at"),
         "updatedAt": issue.get("updated_at"),
+        "resolutionDeadline": deadline.isoformat() if deadline is not None else None,
+        "resolution_deadline": deadline.isoformat() if deadline is not None else None,
+        "deadlineStatus": deadline_status,
+        "deadline_status": deadline_status,
+        "isOverdue": bool(is_overdue),
     }
 
 
@@ -519,6 +552,9 @@ def list_assigned_complaints(payload=Depends(require_officer)):
             "status_remarks": 1,
             "support_count": 1,
             "resolution_date": 1,
+            "resolution_deadline": 1,
+            "resolution_period_days": 1,
+            "escalation_history": 1,
             "_id": 1,
             "complaint_code": 1,
         }
@@ -567,6 +603,7 @@ def list_assigned_complaints(payload=Depends(require_officer)):
 
     serialized = []
     for complaint in records:
+        deadline, deadline_status, is_overdue = _officer_deadline_status(complaint)
         location = complaint.get("location") or {}
         if isinstance(location, dict):
             address = location.get("address") or ""
@@ -736,6 +773,20 @@ def list_assigned_complaints(payload=Depends(require_officer)):
                     or ""
                 ),
                 "resolutionDate": complaint.get("resolution_date"),
+                "resolutionDeadline": (
+                    complaint.get("resolution_deadline").isoformat()
+                    if isinstance(complaint.get("resolution_deadline"), datetime)
+                    else complaint.get("resolution_deadline")
+                ),
+                "resolution_deadline": (
+                    complaint.get("resolution_deadline").isoformat()
+                    if isinstance(complaint.get("resolution_deadline"), datetime)
+                    else complaint.get("resolution_deadline")
+                ),
+                "escalationHistory": complaint.get("escalation_history") or [],
+                "deadlineStatus": deadline_status,
+                "deadline_status": deadline_status,
+                "isOverdue": bool(is_overdue),
             }
         )
 

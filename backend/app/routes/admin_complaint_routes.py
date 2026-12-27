@@ -60,6 +60,15 @@ def get_dashboard_summary(admin: dict = Depends(get_current_admin)):
         _database_unavailable(exc)
 
 
+@dashboard_router.post("/escalations/run")
+def run_overdue_escalation(admin: dict = Depends(get_current_admin)):
+    from app.services.deadline_service import check_and_escalate_overdue_complaints
+    try:
+        return check_and_escalate_overdue_complaints()
+    except PyMongoError as exc:
+        _database_unavailable(exc)
+
+
 @router.get("/hotspots")
 def get_problem_hotspots(
     category: str | None = Query(default=None, max_length=80),

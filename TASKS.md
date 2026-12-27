@@ -90,6 +90,21 @@
 - Map containers and controls fit the tested viewports. Earlier responsive checks aborted OpenStreetMap tile requests; the later Officer dashboard console check loaded 12 OSM tiles, but not every map route was revalidated for tile rendering.
 - Full `npm run lint` remains blocked by the pre-existing `OfficerManagement.jsx` errors listed above.
 
+## Mobile Complaints and Administrator Login
+
+### Completed
+- Fixed the Officer My Complaints mobile card visibility by removing a later base CSS rule that hid `.complaints-mobile-cards` after the mobile media override.
+- Added mobile-only width, overflow and card-container constraints so complaint cards remain visible and the My Complaints list scrolls vertically without horizontal overflow.
+- Centered the Administrator login hero image within its mobile/tablet container while preserving aspect ratio and preventing horizontal overflow.
+- Kept the existing Officer login mobile alignment unchanged.
+- Desktop and laptop styling remains outside the mobile-only corrections.
+
+## Resolved Complaint Read-only Message
+
+### Completed
+- Removed the resolved-complaint UI sentence "This complaint is now read-only. Contact the administrator if it needs to be reopened." from the shared Officer Complaint Details component.
+- Preserved resolved status, completion remarks, work completion photo, complaint activity, read-only status protection, and existing resolution workflow behavior.
+
 ## React Console Warnings and Tracking Prevention
 
 ### Completed and verified

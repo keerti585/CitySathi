@@ -47,6 +47,7 @@ from app.services.complaint_email_notification_service import (
     notify_citizen_complaint_resolved,
 )
 from app.services.priority_service import evaluate_complaint_priority
+from app.services.deadline_service import calculate_resolution_deadline
 from app.services.image_processing import (
     InvalidComplaintImage,
     prepare_compressed_complaint_image,
@@ -762,6 +763,10 @@ async def create_complaint(
     try:
         complaint_code = generate_complaint_code()
         created_at = datetime.now(timezone.utc)
+        resolution_deadline = calculate_resolution_deadline(
+            created_at,
+            priority_data.get("priority"),
+        )
         complaint = {
             "citizen_id": current_user["_id"],
             "description": description.strip(),
@@ -804,6 +809,14 @@ async def create_complaint(
             "region_name": None,
             "created_at": created_at,
             "updated_at": created_at,
+            "resolution_deadline": resolution_deadline,
+            "resolution_period_days": int(
+                (resolution_deadline - created_at).total_seconds() // 86400
+            ),
+            "deadline_calculated_at": created_at,
+            "overdue_initial_notified_at": None,
+            "last_escalation_at": None,
+            "escalation_history": [],
         }
         if annotated_image_id is not None:
             complaint["ai_annotated_image_id"] = annotated_image_id

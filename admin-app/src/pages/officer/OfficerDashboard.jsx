@@ -1341,6 +1341,48 @@ function OfficerDashboard() {
               </tbody>
             </table>
           </div>
+          <div className="officer-mobile-complaint-cards" aria-label="Completed complaints">
+            {completedComplaints.length > 0 ? (
+              completedComplaints.map((complaint) => (
+                <article className="officer-mobile-complaint-card" key={complaint.id}>
+                  <div className="officer-mobile-card-id">
+                    <span>Complaint ID</span>
+                    <strong>{complaint.id}</strong>
+                  </div>
+                  <dl>
+                    <div>
+                      <dt>Issue Type</dt>
+                      <dd>{getComplaintType(complaint)}</dd>
+                    </div>
+                    <div>
+                      <dt>Location</dt>
+                      <dd>{complaint.location || "Location not provided"}</dd>
+                    </div>
+                    <div>
+                      <dt>Priority</dt>
+                      <dd>
+                        <span className={`priority ${normalizeText(complaint.priority)}`}>
+                          {complaint.priority}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Status</dt>
+                      <dd>
+                        <span className="status completed">{complaint.status}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Region</dt>
+                      <dd>{getComplaintRegion(complaint) || "Region unavailable"}</dd>
+                    </div>
+                  </dl>
+                </article>
+              ))
+            ) : (
+              <p className="officer-mobile-empty">No completed complaints assigned to you yet.</p>
+            )}
+          </div>
         </section>
       </>
     );
@@ -1637,6 +1679,61 @@ function OfficerDashboard() {
                 )}
               </tbody>
             </table>
+          </div>
+          <div className="officer-mobile-complaint-cards" aria-label="Today's assigned complaints">
+            {!complaintsLoading && visibleCivicIssues.length > 0 ? (
+              visibleCivicIssues.map((issue) => (
+                <article className="officer-mobile-complaint-card" key={issue.id}>
+                  <div className="officer-mobile-card-id">
+                    <span>Complaint ID</span>
+                    <strong>
+                      {issue.complaintIds?.length
+                        ? issue.complaintIds.join(", ")
+                        : issue.primaryComplaintId || issue.id}
+                    </strong>
+                  </div>
+                  <dl>
+                    <div>
+                      <dt>Issue Type</dt>
+                      <dd>{getComplaintType(issue)}</dd>
+                    </div>
+                    <div>
+                      <dt>Location</dt>
+                      <dd>{issue.location || "Location not provided"}</dd>
+                    </div>
+                    <div>
+                      <dt>Status</dt>
+                      <dd>
+                        <span className={`status ${normalizeText(issue.status).replace(/\s+/g, "-")}`}>
+                          {issue.status}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Priority</dt>
+                      <dd>
+                        <span className={`priority ${normalizeText(issue.priority)}`}>
+                          {issue.priority}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Region</dt>
+                      <dd>{getComplaintRegion(issue) || "Region unavailable"}</dd>
+                    </div>
+                  </dl>
+                  <button className="officer-mobile-view-btn" type="button" onClick={() => openCivicIssue(issue)}>
+                    View Details
+                  </button>
+                </article>
+              ))
+            ) : (
+              <p className="officer-mobile-empty">
+                {complaintsLoading
+                  ? "Loading assigned complaints..."
+                  : "No complaints found for the selected filters."}
+              </p>
+            )}
           </div>
         </div>
 

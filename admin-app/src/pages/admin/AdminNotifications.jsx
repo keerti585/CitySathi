@@ -1,7 +1,13 @@
 import "./AdministratorDashboard.css";
 import "./AdminNotifications.css";
 import { useCallback, useEffect, useState } from "react";
-import { Bell, CheckCheck, RefreshCw } from "lucide-react";
+import {
+  Bell,
+  CheckCheck,
+  Clock3,
+  RefreshCw,
+  UserRound,
+} from "lucide-react";
 import AdminSidebar from "../../components/AdminSidebar";
 import { useAdminSidebar } from "../../components/useAdminSidebar";
 import AdminHeader from "../../components/AdminHeader";
@@ -18,6 +24,46 @@ function formatTimestamp(value) {
   if (!value) return "Time unavailable";
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? "Time unavailable" : date.toLocaleString();
+}
+
+function formatDate(value) {
+  if (!value) return "Unavailable";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Unavailable"
+    : date.toLocaleDateString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+      });
+}
+
+function parseLegacyDetail(message, label) {
+  if (!message) return "";
+  const match = String(message).match(new RegExp(`^${label}:\\s*(.+)$`, "mi"));
+  return match ? match[1].trim() : "";
+}
+
+function priorityClass(priority) {
+  const normalized = String(priority || "").toLowerCase();
+  if (normalized === "high") return "an-priority-high";
+  if (normalized === "medium") return "an-priority-medium";
+  if (normalized === "low") return "an-priority-low";
+  return "an-priority-medium";
+}
+
+function overdueDuration(deadline, duration) {
+  if (Number.isInteger(duration) && duration > 0) {
+    return `${duration} Day${duration === 1 ? "" : "s"}`;
+  }
+  if (!deadline) return "Unavailable";
+  const deadlineDate = new Date(deadline);
+  if (Number.isNaN(deadlineDate.getTime())) return "Unavailable";
+  const days = Math.max(
+    1,
+    Math.floor((Date.now() - deadlineDate.getTime()) / 86400000)
+  );
+  return `${days} Day${days === 1 ? "" : "s"}`;
 }
 
 function AdminNotifications() {
@@ -57,20 +103,6 @@ function AdminNotifications() {
       .catch((requestError) => setError(requestError.message || "Unable to load urgent complaints."));
   }, [refresh]);
 
-  async function markRead(notification) {
-    try {
-      if (!notification.read_at) {
-        await markAdminNotificationRead(notification.id);
-        await refresh();
-      }
-      if (notification.complaint_id) {
-        setSelectedComplaint(await getAdminComplaint(notification.complaint_id));
-      }
-    } catch (requestError) {
-      setError(requestError.message || "Unable to update the notification.");
-    }
-  }
-
   async function markAllRead() {
     try {
       await markAllAdminNotificationsRead();
@@ -90,6 +122,20 @@ function AdminNotifications() {
       await refresh();
     } catch (requestError) {
       setError(requestError.message || "Unable to update the notification.");
+    }
+  }
+
+  async function viewComplaint(notification) {
+    try {
+      if (!notification.read_at) {
+        await markAdminNotificationRead(notification.id);
+      }
+      if (notification.complaint_id) {
+        setSelectedComplaint(await getAdminComplaint(notification.complaint_id));
+      }
+      await refresh();
+    } catch (requestError) {
+      setError(requestError.message || "Unable to open the complaint.");
     }
   }
 
@@ -142,29 +188,124 @@ function AdminNotifications() {
               </div>
             ) : (
               <ul className="an-list">
-                {items.map((item) => (
-                  <li key={item.id} className={`an-item ${item.read_at ? "an-read" : "an-unread"}`}>
-                    <button type="button" className="an-item-button" onClick={() => markRead(item)}>
-                      <span className="an-indicator" aria-hidden="true" />
-                      <span className="an-body">
-                        <strong>{item.title}</strong>
-                        <span>{item.message}</span>
-                        <time dateTime={item.created_at || undefined}>{formatTimestamp(item.created_at)}</time>
-                      </span>
-                      <span className="an-type">{item.type.replaceAll("_", " ")}</span>
-                    </button>
-                    <button
-                      type="button"
-                      className="an-read-toggle"
-                      onClick={(event) => {
-                        event.stopPropagation();
-                        toggleReadState(item);
-                      }}
+                {items.map((item) => {
+                  const isOverdue = item.type === "complaint_overdue";
+                  const issueCategory =
+                    item.issue_category ||
+                    parseLegacyDetail(item.message, "Issue Category") ||
+                    "Uncategorized";
+                  const department =
+                    item.department ||
+                    parseLegacyDetail(item.message, "Department") ||
+                    "Unassigned";
+                  const officer =
+                    item.officer_name ||
+                    parseLegacyDetail(item.message, "Assigned Officer") ||
+                    "Unassigned";
+                  const priority =
+                    item.priority ||
+                    parseLegacyDetail(item.message, "Priority") ||
+                    "Medium";
+                  const status =
+                    item.current_status ||
+                    parseLegacyDetail(item.message, "Current Status") ||
+                    "Pending";
+                  const submissionDate =
+                    item.submission_date ||
+                    parseLegacyDetail(item.message, "Submission Date");
+                  const deadline =
+                    item.resolution_deadline ||
+                    parseLegacyDetail(item.message, "Resolution Deadline");
+
+                  return (
+                    <li
+                      key={item.id}
+                      className={`an-item ${item.read_at ? "an-read" : "an-unread"} ${isOverdue ? "an-overdue" : ""}`}
                     >
-                      {item.read_at ? "Mark unread" : "Mark read"}
-                    </button>
-                  </li>
-                ))}
+                      <div className="an-card-top">
+                        <div className="an-title-wrap">
+                          <span className="an-indicator" aria-hidden="true" />
+                          <div>
+                            <div className="an-title-row">
+                              <h3>{item.title || "Complaint update"}</h3>
+                              {isOverdue && <span className="an-overdue-badge">Overdue</span>}
+                            </div>
+                            <span className="an-complaint-id">
+                              Complaint ID: <strong>{item.complaint_id || "Unavailable"}</strong>
+                            </span>
+                          </div>
+                        </div>
+                        <time dateTime={item.created_at || undefined}>
+                          {formatTimestamp(item.created_at)}
+                        </time>
+                      </div>
+
+                      {isOverdue ? (
+                        <dl className="an-details-grid">
+                          <div>
+                            <dt>Issue Category</dt>
+                            <dd>{issueCategory}</dd>
+                          </div>
+                          <div>
+                            <dt>Department</dt>
+                            <dd>{department}</dd>
+                          </div>
+                          <div>
+                            <dt><UserRound size={13} aria-hidden="true" /> Assigned Officer</dt>
+                            <dd>{officer}</dd>
+                          </div>
+                          <div>
+                            <dt>Priority</dt>
+                            <dd>
+                              <span className={`an-priority ${priorityClass(priority)}`}>
+                                {priority.toUpperCase()}
+                              </span>
+                            </dd>
+                          </div>
+                          <div>
+                            <dt><Clock3 size={13} aria-hidden="true" /> Submission Date</dt>
+                            <dd>{formatDate(submissionDate)}</dd>
+                          </div>
+                          <div>
+                            <dt><Clock3 size={13} aria-hidden="true" /> Resolution Deadline</dt>
+                            <dd>{formatDate(deadline)}</dd>
+                          </div>
+                          <div>
+                            <dt>Current Status</dt>
+                            <dd>{status}</dd>
+                          </div>
+                          <div>
+                            <dt>Overdue Duration</dt>
+                            <dd className="an-overdue-duration">
+                              {overdueDuration(deadline, item.overdue_duration)}
+                            </dd>
+                          </div>
+                        </dl>
+                      ) : (
+                        <p className="an-message">{item.message}</p>
+                      )}
+
+                      <div className="an-card-actions">
+                        {item.complaint_id && (
+                          <button
+                            type="button"
+                            className="an-view-btn"
+                            onClick={() => viewComplaint(item)}
+                          >
+                            View Complaint
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="an-read-toggle"
+                          onClick={() => toggleReadState(item)}
+                        >
+                          {item.read_at ? "Mark unread" : "Mark as read"}
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </section>

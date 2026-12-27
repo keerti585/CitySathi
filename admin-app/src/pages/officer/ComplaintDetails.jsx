@@ -1257,11 +1257,6 @@ function ComplaintDetails({
                   </div>
                 )}
 
-                <div className="resolution-readonly-note">
-                  This complaint is now read-only.
-                  Contact the administrator if it needs to be reopened.
-                </div>
-
               </div>
             ) : (
               <>

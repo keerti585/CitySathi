@@ -18,3 +18,4 @@ Pillow
 boto3
 pyproj
 google-genai
+apscheduler

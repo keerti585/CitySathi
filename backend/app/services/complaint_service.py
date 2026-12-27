@@ -126,6 +126,49 @@ def _iso_datetime(value):
     return normalized.isoformat() if normalized else None
 
 
+def _deadline_display(document):
+    deadline = _utc_datetime(document.get("resolution_deadline"))
+    if deadline is None:
+        return {
+            "resolution_deadline": None,
+            "deadline_status": "Not configured",
+            "remaining_days": None,
+            "is_overdue": False,
+        }
+    now = datetime.now(timezone.utc)
+    status = str(document.get("status") or "")
+    if status.strip().lower() in {"resolved", "closed", "completed", "cancelled", "canceled"}:
+        return {
+            "resolution_deadline": _iso_datetime(deadline),
+            "deadline_status": "Resolved",
+            "remaining_days": None,
+            "is_overdue": False,
+        }
+    remaining = deadline.date() - now.date()
+    days = remaining.days
+    if deadline <= now:
+        overdue_days = max((now.date() - deadline.date()).days, 1)
+        return {
+            "resolution_deadline": _iso_datetime(deadline),
+            "deadline_status": f"Overdue by {overdue_days} day{'s' if overdue_days != 1 else ''}",
+            "remaining_days": -overdue_days,
+            "is_overdue": True,
+        }
+    if days == 0:
+        return {
+            "resolution_deadline": _iso_datetime(deadline),
+            "deadline_status": "Due today",
+            "remaining_days": 0,
+            "is_overdue": False,
+        }
+    return {
+        "resolution_deadline": _iso_datetime(deadline),
+        "deadline_status": f"{days} day{'s' if days != 1 else ''} remaining",
+        "remaining_days": days,
+        "is_overdue": False,
+    }
+
+
 def _string(value, fallback=""):
     return value if isinstance(value, str) else fallback
 
@@ -360,6 +403,10 @@ def serialize_complaint(
             0,
         ),
         "created_at": _iso_datetime(created_at),
+        **_deadline_display(document),
+        "resolution_period_days": document.get("resolution_period_days"),
+        "escalation_history": _safe_history(document.get("escalation_history")),
+        "last_escalation_at": _iso_datetime(document.get("last_escalation_at")),
         "department_id": department_id,
         "department_name": department_name if isinstance(department_name, str) else None,
         "assigned_department_id": department_id,
@@ -1357,6 +1404,25 @@ def dashboard_summary():
         serialize_admin_complaint(document, regions=active_regions)
         for document in recent_documents
     ]
+    from app.services.deadline_service import ensure_complaint_deadline
+    now = datetime.now(timezone.utc)
+    unresolved_overdue = []
+    for document in complaints_collection.find(
+        {
+            "status": {
+                "$nin": ["Resolved", "resolved", "Closed", "closed", "Completed", "completed", "Cancelled", "cancelled", "Canceled", "canceled"]
+            }
+        },
+        {"password_hash": 0, "photo": 0},
+    ).sort("created_at", DESCENDING):
+        status = str(document.get("status") or "").strip().lower()
+        if status not in {"pending", "assigned", "in progress", "in-progress"}:
+            continue
+        deadline = ensure_complaint_deadline(document)
+        if deadline <= now:
+            unresolved_overdue.append(
+                serialize_admin_complaint(document, regions=active_regions)
+            )
     return {
         "total": total,
         "statuses": {
@@ -1373,6 +1439,8 @@ def dashboard_summary():
             "unassigned": assignments.get("unassigned", 0),
         },
         "recent": recent,
+        "overdue_count": len(unresolved_overdue),
+        "overdue_complaints": unresolved_overdue[:20],
     }
 
 

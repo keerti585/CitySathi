@@ -277,6 +277,7 @@ function MyComplaints({
                 <th>Region / Locality</th>
                 <th>Status</th>
                 <th>Priority</th>
+                        <th>Resolution Deadline</th>
                 <th>Related Reports</th>
                 <th>View Details</th>
               </tr>
@@ -286,7 +287,7 @@ function MyComplaints({
 
               {complaintsLoading ? (
                 <tr>
-                  <td colSpan="7" className="no-results">
+                  <td colSpan="8" className="no-results">
                     Loading assigned complaints...
                   </td>
                 </tr>
@@ -343,6 +344,26 @@ function MyComplaints({
                         {issue.priority || "Not specified"}
                       </span>
                     </td>
+                    <td>
+                      {issue.resolutionDeadline || issue.resolution_deadline ? (
+                        <span
+                          className={
+                            issue.isOverdue
+                              ? "deadline-overdue"
+                              : issue.deadlineStatus === "Due today"
+                                ? "deadline-warning"
+                                : "deadline-normal"
+                          }
+                        >
+                          {issue.deadlineStatus || "Deadline available"}
+                          <small>
+                            {new Date(issue.resolutionDeadline || issue.resolution_deadline).toLocaleDateString("en-IN")}
+                          </small>
+                        </span>
+                      ) : (
+                        <span className="deadline-normal">Not configured</span>
+                      )}
+                    </td>
 
                     <td className="report-count-cell">
                       {Number(issue.reportCount ?? issue.report_count ?? 1)}
@@ -366,7 +387,7 @@ function MyComplaints({
               ) : (
                 <tr>
                   <td
-                    colSpan="7"
+                    colSpan="8"
                     className="no-results"
                   >
                     <div>
@@ -384,6 +405,110 @@ function MyComplaints({
 
           </table>
 
+        </div>
+
+        <div className="complaints-mobile-cards" aria-label="Assigned complaint cards">
+          {complaintsLoading ? (
+            <p className="complaints-mobile-empty">Loading assigned complaints...</p>
+          ) : filteredCivicIssues.length > 0 ? (
+            filteredCivicIssues.map((issue) => {
+              const complaintId =
+                issue.primaryComplaintId ||
+                (Array.isArray(issue.complaintIds) ? issue.complaintIds[0] : "") ||
+                "ID unavailable";
+              const deadlineValue =
+                issue.resolutionDeadline || issue.resolution_deadline;
+              const deadlineStatus =
+                issue.isOverdue
+                  ? issue.deadlineStatus
+                  : issue.deadlineStatus === "Due today"
+                    ? "Due today"
+                    : issue.deadlineStatus || "Deadline available";
+
+              return (
+                <article className="complaint-mobile-card" key={issue.id}>
+                  <div className="complaint-mobile-card-head">
+                    <div>
+                      <span>Complaint ID</span>
+                      <strong>{complaintId}</strong>
+                    </div>
+                    <span
+                      className={`complaint-status ${String(issue.status || "")
+                        .toLowerCase()
+                        .replace(/\s+/g, "-")}`}
+                    >
+                      {issue.status || "Unknown"}
+                    </span>
+                  </div>
+
+                  <dl className="complaint-mobile-details">
+                    <div>
+                      <dt>Issue Type</dt>
+                      <dd>{issue.type || issue.category || "Not provided"}</dd>
+                    </div>
+                    <div>
+                      <dt>Region / Locality</dt>
+                      <dd>
+                        <strong>{issue.region || "Region unavailable"}</strong>
+                        <span>{issue.location || "Locality unavailable"}</span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Priority</dt>
+                      <dd>
+                        <span
+                          className={`complaint-priority ${String(issue.priority || "")
+                            .toLowerCase()}`}
+                        >
+                          {issue.priority || "Not specified"}
+                        </span>
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Resolution Deadline</dt>
+                      <dd className={
+                        issue.isOverdue
+                          ? "deadline-overdue"
+                          : issue.deadlineStatus === "Due today"
+                            ? "deadline-warning"
+                            : "deadline-normal"
+                      }>
+                        {deadlineValue ? (
+                          <>
+                            <span>{deadlineStatus}</span>
+                            <small>
+                              {new Date(deadlineValue).toLocaleDateString("en-IN", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })}
+                            </small>
+                          </>
+                        ) : "Not configured"}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Related Reports</dt>
+                      <dd>{Number(issue.reportCount ?? issue.report_count ?? 1)}</dd>
+                    </div>
+                  </dl>
+
+                  <button
+                    type="button"
+                    className="complaint-view-btn"
+                    onClick={() => onViewCivicIssue?.(issue)}
+                  >
+                    View Details
+                  </button>
+                </article>
+              );
+            })
+          ) : (
+            <div className="complaints-mobile-empty">
+              <h3>No complaints found</h3>
+              <p>Try changing your search or filters.</p>
+            </div>
+          )}
         </div>
 
         {/* FOOTER */}

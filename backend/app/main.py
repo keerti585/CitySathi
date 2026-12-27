@@ -62,6 +62,34 @@ fastapi_app = FastAPI(title="CitySathi API")
 fastapi_app.add_middleware(RequestBodyLimitMiddleware)
 
 
+@fastapi_app.on_event("startup")
+def start_overdue_escalation_scheduler():
+    from apscheduler.schedulers.background import BackgroundScheduler
+    from app.services.deadline_service import check_and_escalate_overdue_complaints
+
+    scheduler = BackgroundScheduler(timezone="UTC")
+    scheduler.add_job(
+        check_and_escalate_overdue_complaints,
+        "interval",
+        minutes=30,
+        id="complaint-overdue-escalation",
+        replace_existing=True,
+        max_instances=1,
+        coalesce=True,
+    )
+    scheduler.start()
+    # Run once during startup so existing overdue records are handled immediately.
+    check_and_escalate_overdue_complaints()
+    fastapi_app.state.overdue_scheduler = scheduler
+
+
+@fastapi_app.on_event("shutdown")
+def stop_overdue_escalation_scheduler():
+    scheduler = getattr(fastapi_app.state, "overdue_scheduler", None)
+    if scheduler is not None:
+        scheduler.shutdown(wait=False)
+
+
 # ==========================================
 # REGISTER API ROUTES
 # ==========================================

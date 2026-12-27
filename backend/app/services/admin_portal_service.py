@@ -32,6 +32,12 @@ DEFAULT_SETTINGS = {
         "rowsPerPage": 10,
         "density": "comfortable",
     },
+    "resolution": {
+        "highDays": 2,
+        "mediumDays": 5,
+        "lowDays": 7,
+        "reminderIntervalDays": 2,
+    },
 }
 LANDING_PAGES = {
     "/admin/dashboard",
@@ -116,12 +122,22 @@ class SettingsDashboard(BaseModel):
     density: Literal["comfortable", "compact"]
 
 
+class SettingsResolution(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    highDays: int = Field(default=2, ge=1, le=365)
+    mediumDays: int = Field(default=5, ge=1, le=365)
+    lowDays: int = Field(default=7, ge=1, le=365)
+    reminderIntervalDays: int = Field(default=2, ge=1, le=365)
+
+
 class AdminSettings(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     profile: SettingsProfile
     notifications: SettingsNotifications
     dashboard: SettingsDashboard
+    resolution: SettingsResolution = Field(default_factory=SettingsResolution)
 
 
 def _valid_settings_name(value):
@@ -154,6 +170,23 @@ def _safe_settings(raw, administrator):
         else {}
     )
     dashboard = raw.get("dashboard") if isinstance(raw.get("dashboard"), dict) else {}
+    resolution = raw.get("resolution") if isinstance(raw.get("resolution"), dict) else {}
+    from app.services.deadline_service import DEFAULT_RESOLUTION_SETTINGS, get_resolution_settings
+    deadline_defaults = get_resolution_settings()
+    configured_resolution = {
+        "highDays": resolution.get("highDays")
+        if isinstance(resolution.get("highDays"), int)
+        else deadline_defaults["high_days"],
+        "mediumDays": resolution.get("mediumDays")
+        if isinstance(resolution.get("mediumDays"), int)
+        else deadline_defaults["medium_days"],
+        "lowDays": resolution.get("lowDays")
+        if isinstance(resolution.get("lowDays"), int)
+        else deadline_defaults["low_days"],
+        "reminderIntervalDays": resolution.get("reminderIntervalDays")
+        if isinstance(resolution.get("reminderIntervalDays"), int)
+        else deadline_defaults["reminder_interval_days"],
+    }
 
     administrator_profile = (
         administrator.get("profile")
@@ -213,6 +246,7 @@ def _safe_settings(raw, administrator):
             if dashboard.get("density") in ("comfortable", "compact")
             else DEFAULT_SETTINGS["dashboard"]["density"],
         },
+        "resolution": configured_resolution,
     }
 
 
@@ -239,6 +273,15 @@ def get_admin_settings(admin_id):
 def update_admin_settings(admin_id, settings: AdminSettings, admin_email):
     document = settings.model_dump(mode="json")
     document["profile"]["email"] = admin_email
+    from app.services.deadline_service import update_resolution_settings
+    resolution = document.pop("resolution")
+    update_resolution_settings({
+        "high_days": resolution["highDays"],
+        "medium_days": resolution["mediumDays"],
+        "low_days": resolution["lowDays"],
+        "reminder_interval_days": resolution["reminderIntervalDays"],
+    })
+    document["resolution"] = resolution
     result = administrators_collection.update_one(
         {"_id": ObjectId(admin_id)},
         {
@@ -587,6 +630,12 @@ def create_admin_notification(
     priority=None,
     officer_name=None,
     resolution_image_url=None,
+    department=None,
+    resolution_deadline=None,
+    issue_category=None,
+    submission_date=None,
+    current_status=None,
+    overdue_duration=None,
 ):
     ensure_notification_indexes()
     if isinstance(created_at, str):
@@ -595,7 +644,7 @@ def create_admin_notification(
         except ValueError:
             created_at = None
     try:
-        notifications_collection.update_one(
+        result = notifications_collection.update_one(
             {"admin_id": admin_id, "event_key": event_key},
             {
                 "$setOnInsert": {
@@ -612,6 +661,12 @@ def create_admin_notification(
                     "priority": priority,
                     "officer_name": officer_name,
                     "resolution_image_url": resolution_image_url,
+                    "department": department,
+                    "resolution_deadline": resolution_deadline,
+                    "issue_category": issue_category,
+                    "submission_date": submission_date,
+                    "current_status": current_status,
+                    "overdue_duration": overdue_duration,
                 }
             },
             upsert=True,
@@ -619,6 +674,8 @@ def create_admin_notification(
     except DuplicateKeyError:
         # A concurrent request already created this unique event.
         logger.debug("Administrator notification event already exists: %s", event_key)
+        return False
+    return result.upserted_id is not None
 
 
 def _serialize_notification(document):
@@ -637,6 +694,20 @@ def _serialize_notification(document):
         "priority": document.get("priority"),
         "officer_name": document.get("officer_name"),
         "resolution_image_url": document.get("resolution_image_url"),
+        "department": document.get("department"),
+        "resolution_deadline": (
+            document["resolution_deadline"].isoformat()
+            if isinstance(document.get("resolution_deadline"), datetime)
+            else document.get("resolution_deadline")
+        ),
+        "issue_category": document.get("issue_category"),
+        "submission_date": (
+            document["submission_date"].isoformat()
+            if isinstance(document.get("submission_date"), datetime)
+            else document.get("submission_date")
+        ),
+        "current_status": document.get("current_status"),
+        "overdue_duration": document.get("overdue_duration"),
     }
 
 
