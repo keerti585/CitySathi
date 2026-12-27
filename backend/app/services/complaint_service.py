@@ -27,6 +27,12 @@ from app.services.complaint_event_notification_service import (
     notify_administrators_of_submission,
 )
 from app.services.priority_service import evaluate_complaint_priority
+from app.services.upload_limits import (
+    MAX_BASE64_IMAGE_BYTES,
+    MAX_IMAGE_BYTES,
+    MAX_IMAGE_DATA_URL_BYTES,
+    ImageTooLargeError,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -417,21 +423,37 @@ def decode_image_data(image_data):
         return None
     if not isinstance(image_data, str):
         raise ValueError("Complaint image must be a data URL.")
+    if len(image_data) > MAX_IMAGE_DATA_URL_BYTES + 128:
+        raise ImageTooLargeError("Image size must not exceed 5 MiB.")
+
+    image_data = image_data.strip()
+    if len(image_data) > MAX_IMAGE_DATA_URL_BYTES:
+        raise ImageTooLargeError("Image size must not exceed 5 MiB.")
+
     match = re.fullmatch(
         r"data:(image/[a-zA-Z0-9.+-]+);base64,([A-Za-z0-9+/]*={0,2})",
-        image_data.strip(),
+        image_data,
     )
     if not match:
         raise ValueError("Complaint image must be a valid base64 image data URL.")
     content_type = match.group(1).lower()
     if content_type not in ALLOWED_IMAGE_TYPES:
         raise ValueError("Only JPEG, PNG, WebP, or GIF images are supported.")
+    encoded_image = match.group(2)
+    if len(encoded_image) > MAX_BASE64_IMAGE_BYTES:
+        raise ImageTooLargeError("Image size must not exceed 5 MiB.")
+    padding_length = len(encoded_image) - len(encoded_image.rstrip("="))
+    decoded_size = (len(encoded_image) // 4) * 3 - padding_length
+    if decoded_size > MAX_IMAGE_BYTES:
+        raise ImageTooLargeError("Image size must not exceed 5 MiB.")
     try:
-        image = base64.b64decode(match.group(2), validate=True)
+        image = base64.b64decode(encoded_image, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise ValueError("Complaint image data is invalid.") from exc
     if not image:
         raise ValueError("Complaint image data is empty.")
+    if len(image) > MAX_IMAGE_BYTES:
+        raise ImageTooLargeError("Image size must not exceed 5 MiB.")
     return content_type, Binary(image)
 
 

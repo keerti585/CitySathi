@@ -16,6 +16,7 @@ from app.services.image_processing import (
     InvalidComplaintImage,
     prepare_compressed_complaint_image,
 )
+from app.services.upload_limits import MAX_IMAGE_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +32,13 @@ async def detect_civic_issue(
     retry: bool = False,
 ):
 
-    image_bytes = await file.read()
+    image_bytes = await file.read(MAX_IMAGE_BYTES + 1)
+    if len(image_bytes) > MAX_IMAGE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail="Image size must not exceed 5 MiB.",
+        )
+
     try:
         image_bytes, content_type, _ = prepare_compressed_complaint_image(
             image_bytes

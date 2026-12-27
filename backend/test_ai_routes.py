@@ -16,9 +16,11 @@ class FakeImageUpload:
     def __init__(self, image_bytes, content_type="image/jpeg"):
         self.image_bytes = image_bytes
         self.content_type = content_type
+        self.read_sizes = []
 
-    async def read(self):
-        return self.image_bytes
+    async def read(self, size=-1):
+        self.read_sizes.append(size)
+        return self.image_bytes if size < 0 else self.image_bytes[:size]
 
 
 class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
@@ -184,6 +186,64 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
         detection.assert_called_once()
         self.assertEqual(detection.call_args.args[0].size, (1920, 960))
         self.assertNotEqual(expected_bytes, original)
+
+    async def test_preview_accepts_image_at_five_mib_limit(self):
+        image_bytes = self.civic_image + b"\0" * (
+            ai_routes.MAX_IMAGE_BYTES - len(self.civic_image)
+        )
+        upload = FakeImageUpload(image_bytes)
+        verification = Mock(return_value="civic")
+        sightengine = Mock(
+            return_value={
+                "success": True,
+                "ai_generated_score": 0.15,
+                "classification": "likely_real",
+            }
+        )
+        detection = Mock(return_value={"success": True, "is_civic": True})
+
+        with (
+            patch.object(
+                ai_routes,
+                "prepare_compressed_complaint_image",
+                return_value=(self.civic_image, "image/jpeg", "image.jpg"),
+            ) as prepare,
+            patch.object(ai_routes, "verify_civic_image", new=verification),
+            patch.object(ai_routes, "detect_ai_generated_image", new=sightengine),
+            patch.object(ai_routes, "detect_issue", new=detection),
+        ):
+            result = await ai_routes.detect_civic_issue(upload)
+
+        self.assertTrue(result["success"])
+        self.assertEqual(upload.read_sizes, [ai_routes.MAX_IMAGE_BYTES + 1])
+        prepare.assert_called_once_with(image_bytes)
+        verification.assert_called_once()
+        sightengine.assert_called_once()
+        detection.assert_called_once()
+
+    async def test_oversized_preview_is_rejected_before_image_processing_or_ai(self):
+        image_bytes = b"x" * (ai_routes.MAX_IMAGE_BYTES + 1)
+        upload = FakeImageUpload(image_bytes)
+        verification = Mock()
+        sightengine = Mock()
+        detection = Mock()
+
+        with (
+            patch.object(ai_routes, "prepare_compressed_complaint_image") as prepare,
+            patch.object(ai_routes, "verify_civic_image", new=verification),
+            patch.object(ai_routes, "detect_ai_generated_image", new=sightengine),
+            patch.object(ai_routes, "detect_issue", new=detection),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                await ai_routes.detect_civic_issue(upload)
+
+        self.assertEqual(raised.exception.status_code, 413)
+        self.assertIn("5 MiB", raised.exception.detail)
+        self.assertEqual(upload.read_sizes, [ai_routes.MAX_IMAGE_BYTES + 1])
+        prepare.assert_not_called()
+        verification.assert_not_called()
+        sightengine.assert_not_called()
+        detection.assert_not_called()
 
     async def test_sightengine_blocks_at_threshold_and_allows_below(self):
         for score in (0.96, 0.80, 0.79):

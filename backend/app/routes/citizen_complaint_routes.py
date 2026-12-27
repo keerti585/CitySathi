@@ -33,6 +33,7 @@ from app.services.image_processing import (
 from app.services.complaint_service import (
     ComplaintNotFoundError,
     DuplicateComplaintError,
+    ImageTooLargeError,
 )
 from app.services.gridfs_service import (
     delete_complaint_image,
@@ -283,6 +284,12 @@ def submit_complaint(
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Unable to create the complaint. Please try again.",
+        ) from exc
+
+    except ImageTooLargeError as exc:
+        raise HTTPException(
+            status_code=413,
+            detail=str(exc),
         ) from exc
 
     except ValueError as exc:

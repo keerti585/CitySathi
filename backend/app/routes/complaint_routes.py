@@ -62,6 +62,7 @@ from app.ai.sightengine_image_detector import (
     build_ai_image_analysis,
     detect_ai_generated_image,
 )
+from app.services.upload_limits import MAX_IMAGE_BYTES
 
 
 logger = logging.getLogger(__name__)
@@ -75,7 +76,7 @@ complaints_collection = database["complaints"]
 regions_collection = database["regions"]
 counters_collection = database["counters"]
 
-MAX_IMAGE_SIZE = 5 * 1024 * 1024
+MAX_IMAGE_SIZE = MAX_IMAGE_BYTES
 
 ALLOWED_IMAGE_TYPES = {
     "image/jpeg",
@@ -572,12 +573,17 @@ async def create_complaint(
         )
 
     # 2. Read and validate image content
-    uploaded_contents = await image.read()
+    uploaded_contents = await image.read(MAX_IMAGE_SIZE + 1)
 
     if not uploaded_contents:
         raise HTTPException(
             status_code=400,
             detail="Please upload an image.",
+        )
+    if len(uploaded_contents) > MAX_IMAGE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="Image size must not exceed 5 MiB.",
         )
 
     if (latitude is None) != (longitude is None):

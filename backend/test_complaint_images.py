@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import unittest
@@ -269,6 +270,7 @@ class ComplaintImageTests(unittest.TestCase):
         sightengine_result=None,
         sightengine_error=None,
         sightengine_mock=None,
+        preserve_upload=False,
     ):
         arguments = {
             "description": "  Broken streetlight  ",
@@ -370,7 +372,8 @@ class ComplaintImageTests(unittest.TestCase):
                 ),
             )
         if (
-            image.content_type in complaint_routes.ALLOWED_IMAGE_TYPES
+            not preserve_upload
+            and image.content_type in complaint_routes.ALLOWED_IMAGE_TYPES
             and len(image.contents) <= complaint_routes.MAX_IMAGE_SIZE
         ):
             buffer = BytesIO()
@@ -520,6 +523,10 @@ class ComplaintImageTests(unittest.TestCase):
             patch.object(
                 complaint_routes,
                 "create_complaint_submitted_notification",
+            ),
+            patch.object(
+                complaint_routes,
+                "notify_administrators_of_submission",
             ),
         ):
             self.submit_complaint(
@@ -1007,24 +1014,81 @@ class ComplaintImageTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 404)
 
-    def test_large_valid_upload_is_compressed_instead_of_rejected(self):
+    def test_upload_at_five_mib_limit_is_accepted(self):
+        contents = b"x" * complaint_routes.MAX_IMAGE_SIZE
         source = BytesIO()
         Image.new("RGB", (1, 1), "white").save(source, format="PNG")
-        contents = source.getvalue()
-        large_contents = contents + b"\0" * (
-            complaint_routes.MAX_IMAGE_SIZE + 1 - len(contents)
-        )
-        with patch.object(
-            complaint_routes,
-            "upload_complaint_image",
-            return_value=self.image_id,
-        ) as upload:
+        prepared_image = source.getvalue()
+        prediction = {
+            "success": True,
+            "category": "pothole",
+            "detected_issue": "Pothole",
+            "confidence": 0.91,
+        }
+        verification = Mock(return_value="civic")
+        detection = Mock(return_value=prediction)
+        sightengine = Mock(return_value=DEFAULT_SIGHTENGINE_RESULT)
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "prepare_compressed_complaint_image",
+                return_value=(prepared_image, "image/png", "complaint.png"),
+            ) as prepare,
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                return_value="CI000001",
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                return_value=self.image_id,
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+            ),
+            patch.object(
+                complaint_routes,
+                "notify_administrators_of_submission",
+            ),
+        ):
             self.submit_complaint(
-                FakeUpload(contents=large_contents),
+                FakeUpload(contents=contents),
+                prediction=prediction,
+                verification_mock=verification,
+                detection_mock=detection,
+                sightengine_mock=sightengine,
+                preserve_upload=True,
             )
 
-        upload.assert_called_once()
-        self.assertLess(len(upload.call_args.args[0]), len(large_contents))
+        prepare.assert_called_once_with(contents)
+        verification.assert_called_once_with(prepared_image, "image/png")
+        sightengine.assert_called_once_with(prepared_image, "image/png")
+        detection.assert_called_once()
+
+    def test_oversized_upload_is_rejected_before_ai_verification(self):
+        verification = Mock()
+        sightengine = Mock()
+        detection = Mock()
+
+        with self.assertRaises(HTTPException) as raised:
+            self.submit_complaint(
+                FakeUpload(
+                    contents=b"x" * (complaint_routes.MAX_IMAGE_SIZE + 1)
+                ),
+                verification_mock=verification,
+                sightengine_mock=sightengine,
+                detection_mock=detection,
+            )
+
+        self.assertEqual(raised.exception.status_code, 413)
+        self.assertIn("5 MiB", raised.exception.detail)
+        verification.assert_not_called()
+        sightengine.assert_not_called()
+        detection.assert_not_called()
 
     def test_invalid_upload_type_is_rejected_before_gridfs(self):
         with patch.object(
@@ -1532,6 +1596,93 @@ class ComplaintImageTests(unittest.TestCase):
         )
         self.assertEqual(saved_content_type, "image/png")
         self.assertEqual(bytes(saved_image), image_bytes)
+
+    def test_json_submission_rejects_oversized_image_before_ai(self):
+        encoded_image = base64.b64encode(
+            b"x" * (complaint_routes.MAX_IMAGE_SIZE + 1)
+        ).decode("ascii")
+        body = citizen_complaint_routes.CitizenComplaintCreateRequest(
+            location="Main Street",
+            image_data=f"data:image/png;base64,{encoded_image}",
+        )
+        verification = Mock()
+        sightengine = Mock()
+        detection = Mock()
+
+        with (
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                new=verification,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_ai_generated_image",
+                new=sightengine,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+                new=detection,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                citizen_complaint_routes.submit_complaint(
+                    body,
+                    citizen={
+                        "id": str(self.citizen_id),
+                        "name": "Citizen",
+                        "email": "citizen@example.com",
+                    },
+                )
+
+        self.assertEqual(raised.exception.status_code, 413)
+        self.assertIn("5 MiB", raised.exception.detail)
+        verification.assert_not_called()
+        sightengine.assert_not_called()
+        detection.assert_not_called()
+
+    def test_json_submission_rejects_malformed_base64_before_ai(self):
+        body = citizen_complaint_routes.CitizenComplaintCreateRequest(
+            location="Main Street",
+            image_data="data:image/png;base64,not-valid!",
+        )
+        verification = Mock()
+        sightengine = Mock()
+        detection = Mock()
+
+        with (
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                new=verification,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_ai_generated_image",
+                new=sightengine,
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+                new=detection,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                citizen_complaint_routes.submit_complaint(
+                    body,
+                    citizen={
+                        "id": str(self.citizen_id),
+                        "name": "Citizen",
+                        "email": "citizen@example.com",
+                    },
+                )
+
+        self.assertEqual(raised.exception.status_code, 400)
+        self.assertIn("valid base64", raised.exception.detail)
+        verification.assert_not_called()
+        sightengine.assert_not_called()
+        detection.assert_not_called()
 
     def test_json_submission_blocks_ai_generated_scores_before_yolo(self):
         for score in (0.96, 0.80):
