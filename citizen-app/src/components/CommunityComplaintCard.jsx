@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { getCommunityComplaintImage } from "../services/communityService";
+import { getVisibleDescription } from "../utils/complaintDisplay";
 
 function formatDate(value) {
   const date = value ? new Date(value) : null;
@@ -38,6 +39,7 @@ function CommunityComplaintCard({ complaint, onSupport, supporting }) {
   const imageFailed =
     !complaint.image_url ||
     (image.id === complaint.mongo_id && image.failed);
+  const description = getVisibleDescription(complaint);
 
   return (
     <article className="community-card">
@@ -68,7 +70,9 @@ function CommunityComplaintCard({ complaint, onSupport, supporting }) {
             </span>
           </div>
         </div>
-        <p className="community-description">{complaint.description || "No description provided."}</p>
+        {description && (
+          <p className="community-description">{description}</p>
+        )}
         <div className="community-meta">
           <span><strong>Locality:</strong> {complaint.locality}</span>
           {complaint.region_name && <span><strong>Region:</strong> {complaint.region_name}</span>}

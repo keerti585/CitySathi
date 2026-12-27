@@ -4,6 +4,10 @@ import { useTranslation } from "react-i18next";
 import { AlertTriangle } from "lucide-react";
 import { translateKnownMessage } from "../i18n";
 import { API_BASE_URL as API_URL } from "../config/api";
+import {
+  getPublicComplaintId,
+  getVisibleDescription,
+} from "../utils/complaintDisplay";
 import "./Dashboard.css";
 
 function normalizeStatus(status) {
@@ -38,7 +42,7 @@ function formatDate(value, locale, t) {
 }
 
 function getPublicComplaintCode(complaint, t) {
-  const code = complaint?.complaint_code;
+  const code = getPublicComplaintId(complaint);
 
   return typeof code === "string" && code.trim()
     ? code
@@ -465,20 +469,13 @@ function Dashboard() {
                   </h3>
 
                   <p>
-                    {complaint.complaint_id ||
-                      complaint.id ||
-                      t("dashboard.complaint")}
-                  </p>
-
-                  <p>
                     {t("dashboard.complaintId")}:{" "}
                     {getPublicComplaintCode(complaint, t)}
                   </p>
 
-                  <p>
-                    {complaint.description ||
-                      t("dashboard.noDescription")}
-                  </p>
+                  {getVisibleDescription(complaint) && (
+                    <p>{getVisibleDescription(complaint)}</p>
+                  )}
 
                   <p>{getLocation(complaint, t)}</p>
 

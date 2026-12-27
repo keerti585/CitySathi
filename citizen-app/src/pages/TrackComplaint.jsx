@@ -4,6 +4,10 @@ import { useTranslation } from "react-i18next";
 import Sidebar from "../components/Sidebar";
 import { translateKnownMessage } from "../i18n";
 import { API_BASE_URL as API_URL } from "../config/api";
+import {
+  getPublicComplaintId,
+  getVisibleDescription,
+} from "../utils/complaintDisplay";
 import "./TrackComplaint.css";
 
 function getLegacyComplaintImage(complaint) {
@@ -160,13 +164,7 @@ function TrackComplaint() {
   }
 
   function getComplaintId() {
-    return (
-      complaint?.complaint_code ??
-      complaint?.complaint_id ??
-      complaint?.id ??
-      complaint?._id ??
-      complaintId
-    );
+    return getPublicComplaintId(complaint) || t("common.notProvided");
   }
 
   function getIssue() {
@@ -511,10 +509,10 @@ function TrackComplaint() {
                       </div>
                     </div>
 
-                    {complaint.description && (
+                    {getVisibleDescription(complaint) && (
                       <div className="track-description">
                         <h3>{t("tracking.problemDescription")}</h3>
-                        <p>{complaint.description}</p>
+                        <p>{getVisibleDescription(complaint)}</p>
                       </div>
                     )}
                   </div>

@@ -10,6 +10,11 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { translateKnownMessage } from "../i18n";
 import { API_BASE_URL as API_URL } from "../config/api";
+import {
+  getPublicComplaintId,
+  getVisibleDescription,
+  isMongoObjectId,
+} from "../utils/complaintDisplay";
 import "./MyReports.css";
 
 const USER_UPDATED_EVENT = "citysathi:user-updated";
@@ -29,11 +34,17 @@ function getStoredCitizenName() {
 
 function getDisplayComplaintCode(complaint, t) {
   const complaintId = complaint?.complaint_id ?? complaint?.id ?? "";
+  const publicCode = getPublicComplaintId(complaint);
 
-  return (
-    complaint?.complaint_code ||
-    (complaintId ? `${t("reports.legacy")}: ${complaintId}` : "—")
-  );
+  if (complaint?.complaint_code && !isMongoObjectId(complaint.complaint_code)) {
+    return complaint.complaint_code;
+  }
+  if (publicCode) {
+    return complaintId && publicCode !== complaintId
+      ? publicCode
+      : `${t("reports.legacy")}: ${publicCode}`;
+  }
+  return "—";
 }
 
 function getAssignmentStatus(complaint, t) {
@@ -733,6 +744,18 @@ function MyReports() {
                     const isSelected =
                       selectedComplaint &&
                       getId(selectedComplaint) === getId(complaint);
+                    const locationSubtitle =
+                      typeof complaint.location === "string"
+                        ? complaint.location
+                        : complaint.location?.address;
+                    const subtitle = [
+                      locationSubtitle,
+                      complaint.address,
+                      getVisibleDescription(complaint),
+                    ].find(
+                      (value) =>
+                        typeof value === "string" && value.trim()
+                    )?.trim();
 
                     return (
                       <Fragment key={getId(complaint) || index}>
@@ -746,11 +769,11 @@ function MyReports() {
                           <td data-label={t("reports.issueCategory")}>
                             <strong>{getIssue(complaint)}</strong>
 
-                            <span className="citizen-table-subtitle">
-                              {getLocation(complaint) ||
-                                complaint.description ||
-                                t("reports.noAdditionalDetails")}
-                            </span>
+                            {subtitle && (
+                              <span className="citizen-table-subtitle">
+                                {subtitle}
+                              </span>
+                            )}
                           </td>
 
                           <td data-label={t("reports.dateSubmitted")}>
@@ -854,14 +877,12 @@ function MyReports() {
                                         t("reports.roadUnavailable")}
                                     </p>
                                   </div>
-                                  <div>
-                                    <span>{t("reports.description")}</span>
-
-                                    <p>
-                                      {selectedComplaint.description ||
-                                        t("reports.noDescription")}
-                                    </p>
-                                  </div>
+                                  {getVisibleDescription(selectedComplaint) && (
+                                    <div>
+                                      <span>{t("reports.description")}</span>
+                                      <p>{getVisibleDescription(selectedComplaint)}</p>
+                                    </div>
+                                  )}
 
                                   <div>
                                     <span>{t("reports.location")}</span>
