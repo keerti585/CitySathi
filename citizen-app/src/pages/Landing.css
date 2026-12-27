@@ -1702,3 +1702,47 @@
         top: -8px;
     }
 }
+
+@media (max-width: 767px) {
+    .landing-city-art {
+        width: 100%;
+        max-width: 100%;
+        height: auto;
+        aspect-ratio: 16 / 9;
+        margin: 0;
+        overflow: hidden;
+    }
+
+    .landing-city-art::before {
+        height: 28%;
+        background: linear-gradient(
+            to bottom,
+            rgba(250, 247, 235, 0.68) 0%,
+            rgba(250, 247, 235, 0.32) 38%,
+            rgba(250, 247, 235, 0) 100%
+        );
+    }
+
+    .landing-city-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        object-position: center;
+        filter: brightness(1.04) saturate(1.1) contrast(1.02);
+        -webkit-mask-image: none;
+        mask-image: none;
+    }
+
+    .landing-copy {
+        margin-bottom: 16px;
+    }
+
+    .landing-cta {
+        margin-top: 22px;
+    }
+
+    .landing-tagline {
+        bottom: 180px;
+        z-index: 5;
+    }
+}
