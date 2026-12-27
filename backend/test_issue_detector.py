@@ -1,4 +1,5 @@
 import unittest
+from io import BytesIO
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -76,6 +77,58 @@ class IssueDetectorTests(unittest.TestCase):
         self.assertTrue(result["success"])
         self.assertEqual(result["annotated_image"][:8], b"\x89PNG\r\n\x1a\n")
         self.assertEqual(result["detected_issue"], "Pothole")
+
+    def test_annotation_closes_temporary_image_and_buffer(self):
+        image = Image.new("RGB", (4, 3), "white")
+        yolo_result = SimpleNamespace(
+            boxes=FakeBoxes([0.91], [0]),
+            plot=Mock(return_value=np.zeros((3, 4, 3), dtype=np.uint8)),
+        )
+        temporary_images = []
+        temporary_buffers = []
+
+        class TrackedImage:
+            closed = False
+
+            def save(self, output, format):
+                self.format = format
+                output.write(b"annotated-png")
+
+            def close(self):
+                self.closed = True
+
+        class TrackedBuffer(BytesIO):
+            closed_for_test = False
+
+            def close(self):
+                self.closed_for_test = True
+                super().close()
+
+        def create_image(_array):
+            temporary = TrackedImage()
+            temporary_images.append(temporary)
+            return temporary
+
+        def create_buffer():
+            temporary = TrackedBuffer()
+            temporary_buffers.append(temporary)
+            return temporary
+
+        with (
+            patch.object(issue_detector.model, "predict", return_value=[yolo_result]),
+            patch.dict(issue_detector.model.model.names, {0: "Pothole"}, clear=True),
+            patch.object(issue_detector.Image, "fromarray", side_effect=create_image),
+            patch.object(issue_detector, "BytesIO", side_effect=create_buffer),
+        ):
+            result = issue_detector.detect_issue(
+                image,
+                include_annotated_image=True,
+            )
+
+        self.assertEqual(result["annotated_image"], b"annotated-png")
+        self.assertEqual(temporary_images[0].format, "PNG")
+        self.assertTrue(temporary_images[0].closed)
+        self.assertTrue(temporary_buffers[0].closed_for_test)
 
     def test_no_detected_issue_does_not_create_an_annotated_image(self):
         image = Image.new("RGB", (4, 3), "white")

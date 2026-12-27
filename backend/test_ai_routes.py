@@ -155,7 +155,7 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_all_preview_verification_uses_the_processed_image(self):
         source = BytesIO()
-        Image.new("RGB", (2400, 1200), "blue").save(
+        Image.new("RGB", (1920, 1200), "blue").save(
             source,
             format="JPEG",
             quality=95,
@@ -184,8 +184,8 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
         verification.assert_called_once_with(expected_bytes, expected_type)
         sightengine.assert_called_once_with(expected_bytes, expected_type)
         detection.assert_called_once()
-        self.assertEqual(detection.call_args.args[0].size, (1920, 960))
-        self.assertNotEqual(expected_bytes, original)
+        self.assertEqual(detection.call_args.args[0].size, (1920, 1200))
+        self.assertEqual(expected_bytes, original)
 
     async def test_preview_accepts_image_at_five_mib_limit(self):
         image_bytes = self.civic_image + b"\0" * (

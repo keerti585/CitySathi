@@ -4,6 +4,7 @@ import logging
 import re
 import threading
 from collections import Counter, defaultdict
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from math import floor
 
@@ -72,6 +73,14 @@ class DuplicateComplaintError(ValueError):
     pass
 
 
+@dataclass
+class ComplaintCreationRecord:
+    inserted_id: ObjectId
+    complaint_code: str
+    document: dict
+    department: dict | None
+
+
 def ensure_complaint_indexes():
     global _indexes_ready
     if _indexes_ready:
@@ -86,6 +95,14 @@ def ensure_complaint_indexes():
             name="complaints_id_unique",
             partialFilterExpression={
                 "complaint_id": {"$type": "string", "$gt": ""}
+            },
+        )
+        complaints_collection.create_index(
+            [("citizen_id", ASCENDING), ("idempotency_key", ASCENDING)],
+            unique=True,
+            name="complaints_citizen_idempotency_unique",
+            partialFilterExpression={
+                "idempotency_key": {"$type": "string"}
             },
         )
         complaints_collection.create_index(
@@ -504,7 +521,7 @@ def decode_image_data(image_data):
     return content_type, Binary(image)
 
 
-def create_complaint(
+def _insert_complaint_record(
     *,
     citizen_id,
     citizen_name,
@@ -516,9 +533,13 @@ def create_complaint(
     longitude,
     gps_accuracy,
     location_source,
-    image_data,
+    image_data=None,
+    image_bytes=None,
+    image_content_type=None,
     ai_annotated_image_id=None,
     ai_image_analysis=None,
+    idempotency_key=None,
+    discard_photo_after_insert=False,
 ):
     ensure_complaint_indexes()
     now = datetime.now(timezone.utc)
@@ -589,7 +610,20 @@ def create_complaint(
             }
         ],
     }
-    photo = decode_image_data(image_data)
+    if idempotency_key is not None:
+        document["idempotency_key"] = idempotency_key
+    if image_data is not None:
+        photo = decode_image_data(image_data)
+    elif image_bytes is not None:
+        if not isinstance(image_bytes, bytes) or not image_bytes:
+            raise ValueError("Complaint image data is empty.")
+        if len(image_bytes) > MAX_IMAGE_BYTES:
+            raise ImageTooLargeError("Image size must not exceed 5 MiB.")
+        if image_content_type not in ALLOWED_IMAGE_TYPES:
+            raise ValueError("Only JPEG, PNG, or WebP images are supported.")
+        photo = image_content_type, Binary(image_bytes)
+    else:
+        photo = None
     if photo:
         document["photo_content_type"], document["photo"] = photo
     if ai_annotated_image_id is not None:
@@ -599,10 +633,70 @@ def create_complaint(
     try:
         result = complaints_collection.insert_one(document)
     except DuplicateKeyError as exc:
-        logger.exception("Complaint identifier uniqueness constraint was violated.")
+        logger.exception("A complaint uniqueness constraint was violated.")
         raise DuplicateComplaintError("Unable to create a unique complaint ID.") from exc
+
+    if discard_photo_after_insert:
+        document.pop("photo", None)
+
+    return ComplaintCreationRecord(
+        inserted_id=result.inserted_id,
+        complaint_code=complaint_id,
+        document=document,
+        department=department,
+    )
+
+
+def create_citizen_complaint_record(
+    *,
+    citizen_id,
+    citizen_name,
+    citizen_email,
+    category,
+    location,
+    description,
+    latitude,
+    longitude,
+    gps_accuracy,
+    location_source,
+    image_bytes,
+    image_content_type,
+    idempotency_key,
+    ai_annotated_image_id=None,
+    ai_image_analysis=None,
+):
+    return _insert_complaint_record(
+        citizen_id=citizen_id,
+        citizen_name=citizen_name,
+        citizen_email=citizen_email,
+        category=category,
+        location=location,
+        description=description,
+        latitude=latitude,
+        longitude=longitude,
+        gps_accuracy=gps_accuracy,
+        location_source=location_source,
+        image_bytes=image_bytes,
+        image_content_type=image_content_type,
+        idempotency_key=idempotency_key,
+        ai_annotated_image_id=ai_annotated_image_id,
+        ai_image_analysis=ai_image_analysis,
+        discard_photo_after_insert=True,
+    )
+
+
+def complete_complaint_record(
+    record: ComplaintCreationRecord,
+    *,
+    include_image=True,
+):
+    document = record.document
+    inserted_id = record.inserted_id
+    complaint_code = record.complaint_code
+    department = record.department
+
     try:
-        assignment = assign_complaint_by_category_and_region(result.inserted_id)
+        assignment = assign_complaint_by_category_and_region(inserted_id)
         document.update(assignment)
     except PyMongoError:
         logger.exception(
@@ -617,7 +711,7 @@ def create_complaint(
         )
         try:
             complaints_collection.update_one(
-                {"_id": result.inserted_id},
+                {"_id": inserted_id},
                 {
                     "$set": {
                         "assignment_status": document["assignment_status"],
@@ -632,7 +726,7 @@ def create_complaint(
             )
     if document.get("assignment_status") == "assigned":
         try:
-            issue = civic_issue_service.ensure_civic_issue(result.inserted_id)
+            issue = civic_issue_service.ensure_civic_issue(inserted_id)
             if issue is not None:
                 document.update(
                     civic_issue_id=issue["_id"],
@@ -672,21 +766,92 @@ def create_complaint(
             document["civic_issue_grouping_pending"] = True
     try:
         notify_administrators_of_submission(
-            complaint_object_id=result.inserted_id,
-            complaint_code=complaint_id,
-            issue_type=category,
-            location=location,
+            complaint_object_id=inserted_id,
+            complaint_code=complaint_code,
+            issue_type=document.get("category"),
+            location=document.get("location"),
             priority=document.get("priority") or "Medium",
             severity=document.get("severity"),
-            citizen_name=citizen_name,
-            citizen_email=citizen_email,
-            created_at=now,
+            citizen_name=document.get("citizen_name"),
+            citizen_email=document.get("citizen_email"),
+            created_at=document.get("created_at"),
         )
     except PyMongoError:
         logger.exception(
             "Complaint was saved, but Administrator notifications could not be stored."
         )
+    return serialize_complaint(document, include_image=include_image)
+
+
+def complaint_image_response_fields(inserted_id: ObjectId) -> dict:
+    document = complaints_collection.find_one(
+        {"_id": inserted_id},
+        {"photo": 1, "photo_content_type": 1, "photo_name": 1},
+    )
+    if document is None:
+        raise PyMongoError("The persisted complaint image could not be loaded.")
+    return {
+        "image_data_uri": _photo_data_uri(document),
+        "photo_name": _string(document.get("photo_name")) or None,
+    }
+
+
+def find_citizen_complaint_by_idempotency_key(citizen_id, idempotency_key):
+    ensure_complaint_indexes()
+    document = complaints_collection.find_one(
+        {
+            "citizen_id": str(citizen_id),
+            "idempotency_key": idempotency_key,
+        },
+        {"_id": 1},
+    )
+    return document.get("_id") if document is not None else None
+
+
+def citizen_complaint_response_by_idempotency_key(citizen_id, idempotency_key):
+    document = complaints_collection.find_one(
+        {
+            "citizen_id": str(citizen_id),
+            "idempotency_key": idempotency_key,
+        }
+    )
+    if document is None:
+        return None
     return serialize_complaint(document, include_image=True)
+
+
+def create_complaint(
+    *,
+    citizen_id,
+    citizen_name,
+    citizen_email,
+    category,
+    location,
+    description,
+    latitude,
+    longitude,
+    gps_accuracy,
+    location_source,
+    image_data,
+    ai_annotated_image_id=None,
+    ai_image_analysis=None,
+):
+    record = _insert_complaint_record(
+        citizen_id=citizen_id,
+        citizen_name=citizen_name,
+        citizen_email=citizen_email,
+        category=category,
+        location=location,
+        description=description,
+        latitude=latitude,
+        longitude=longitude,
+        gps_accuracy=gps_accuracy,
+        location_source=location_source,
+        image_data=image_data,
+        ai_annotated_image_id=ai_annotated_image_id,
+        ai_image_analysis=ai_image_analysis,
+    )
+    return complete_complaint_record(record, include_image=True)
 
 
 def _valid_complaint_id(value):

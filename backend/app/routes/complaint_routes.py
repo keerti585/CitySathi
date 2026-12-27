@@ -3,7 +3,6 @@ import json
 import logging
 import math
 import re
-import io
 from datetime import datetime, timezone
 from typing import Literal
 
@@ -12,6 +11,7 @@ from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import Response
+from starlette.concurrency import run_in_threadpool
 from gridfs.errors import NoFile
 from pymongo import ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
@@ -49,21 +49,34 @@ from app.services.complaint_email_notification_service import (
 from app.services.priority_service import evaluate_complaint_priority
 from app.services.deadline_service import calculate_resolution_deadline
 from app.services.image_processing import (
+    decode_rgb_image,
     InvalidComplaintImage,
+    ImageProcessingOverloaded,
     prepare_compressed_complaint_image,
 )
-from PIL import Image, UnidentifiedImageError
 from app.ai.issue_detector import (
     AnnotatedImageGenerationError,
     CivicImageVerificationUnavailable,
+    YoloInferenceOverloaded,
     detect_issue,
     verify_civic_image,
 )
 from app.ai.sightengine_image_detector import (
     build_ai_image_analysis,
     detect_ai_generated_image,
+    SightengineVerificationOverloaded,
 )
 from app.services.upload_limits import MAX_IMAGE_BYTES
+from app.services.resolution_validation import (
+    ResolutionValidationError,
+    validate_resolution_image,
+)
+from app.services.memory_admission import (
+    MemoryAdmissionUnavailable,
+    admit_memory_operation,
+    release_memory_admission,
+    require_memory_admission,
+)
 
 
 logger = logging.getLogger(__name__)
@@ -547,6 +560,7 @@ def get_citizen_complaint(
 
 
 @router.post("/")
+@require_memory_admission
 async def create_complaint(
     description: str = Form(""),
     address: str = Form(...),
@@ -606,12 +620,14 @@ async def create_complaint(
 
     try:
         image_contents, processed_content_type, stored_filename = (
-            prepare_compressed_complaint_image(uploaded_contents)
+            await run_in_threadpool(
+                prepare_compressed_complaint_image,
+                uploaded_contents,
+            )
         )
-        uploaded_image = Image.open(io.BytesIO(image_contents))
-        uploaded_image = uploaded_image.convert("RGB")
         try:
-            classification = verify_civic_image(
+            classification = await run_in_threadpool(
+                verify_civic_image,
                 image_contents,
                 processed_content_type,
             )
@@ -632,10 +648,13 @@ async def create_complaint(
                 detail="We couldn't verify a civic issue in this image. Please upload a clearer image.",
             )
         try:
-            sightengine_result = detect_ai_generated_image(
+            sightengine_result = await run_in_threadpool(
+                detect_ai_generated_image,
                 image_contents,
                 processed_content_type,
             )
+        except SightengineVerificationOverloaded as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
         except Exception as exc:
             logger.error(
                 "Unexpected Sightengine verification error (%s).",
@@ -656,19 +675,26 @@ async def create_complaint(
                 ),
             )
 
-        ai_prediction = detect_issue(
-            uploaded_image,
-            include_annotated_image=True,
+        uploaded_image = await run_in_threadpool(
+            decode_rgb_image,
+            image_contents,
         )
+        try:
+            ai_prediction = await run_in_threadpool(
+                detect_issue,
+                uploaded_image,
+                include_annotated_image=True,
+            )
+        finally:
+            uploaded_image.close()
+    except YoloInferenceOverloaded as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except ImageProcessingOverloaded as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except HTTPException:
         raise
     except InvalidComplaintImage as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except (UnidentifiedImageError, OSError):
-        ai_prediction = {
-            "success": False,
-            "message": "The uploaded image could not be decoded for AI detection.",
-        }
     except AnnotatedImageGenerationError as exc:
         logger.exception("AI-annotated complaint image generation failed.")
         raise HTTPException(
@@ -758,6 +784,8 @@ async def create_complaint(
             status_code=502,
             detail="Image upload failed. Please try again.",
         ) from exc
+    del uploaded_contents, image_contents, annotated_image_contents
+    release_memory_admission()
 
     # 4. Allocate a public code and save the complaint in MongoDB
     try:
@@ -1219,29 +1247,43 @@ async def update_assigned_complaint_status(
                 status_code=400,
                 detail="Only JPEG, PNG and WEBP resolution photos are allowed.",
             )
-        image_contents = await resolution_photo.read(MAX_IMAGE_SIZE + 1)
-        if not image_contents:
-            raise HTTPException(
-                status_code=400,
-                detail="The resolution photo is empty.",
-            )
-        if len(image_contents) > MAX_IMAGE_SIZE:
-            raise HTTPException(
-                status_code=400,
-                detail="Resolution photo size must not exceed 5 MB.",
-            )
         try:
-            resolution_image_id = upload_complaint_image(
-                image_contents,
-                filename=resolution_photo.filename or "resolution-image",
-                content_type=resolution_photo.content_type,
-            )
-        except PyMongoError as exc:
-            logger.exception("GridFS resolution image upload failed.")
-            raise HTTPException(
-                status_code=502,
-                detail="Resolution photo upload failed. Please try again.",
-            ) from exc
+            async with admit_memory_operation():
+                image_contents = await resolution_photo.read(MAX_IMAGE_SIZE + 1)
+                if not image_contents:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="The resolution photo is empty.",
+                    )
+                if len(image_contents) > MAX_IMAGE_SIZE:
+                    raise HTTPException(
+                        status_code=400,
+                        detail="Resolution photo size must not exceed 5 MB.",
+                    )
+                validated_resolution = await run_in_threadpool(
+                    validate_resolution_image,
+                    image_contents,
+                    resolution_photo.content_type,
+                )
+                try:
+                    resolution_image_id = await run_in_threadpool(
+                        upload_complaint_image,
+                        validated_resolution.content,
+                        filename=resolution_photo.filename or "resolution-image",
+                        content_type=validated_resolution.content_type,
+                    )
+                except PyMongoError as exc:
+                    logger.exception("GridFS resolution image upload failed.")
+                    raise HTTPException(
+                        status_code=502,
+                        detail="Resolution photo upload failed. Please try again.",
+                    ) from exc
+                finally:
+                    del image_contents, validated_resolution
+        except MemoryAdmissionUnavailable as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except ResolutionValidationError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     allowed_current_statuses = {
         "Assigned": ["Pending", "pending", "New", "new"],

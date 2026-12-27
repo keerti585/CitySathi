@@ -149,6 +149,74 @@ class UploadLimitTests(unittest.IsolatedAsyncioTestCase):
 
         self.assertEqual(status, 204)
 
+    async def test_oversized_resolution_patch_body_is_rejected(self):
+        status, response_body = await invoke_asgi(
+            app,
+            path="/api/complaints/officer/CI000045/status",
+            method="PATCH",
+            body_chunks=[],
+            headers=[
+                (b"content-type", b"multipart/form-data; boundary=test"),
+                (
+                    b"content-length",
+                    str(MAX_MULTIPART_REQUEST_BYTES + 1).encode("ascii"),
+                ),
+            ],
+        )
+
+        self.assertEqual(status, 413)
+        self.assertIn(b"maximum allowed size", response_body)
+
+    async def test_resolution_patch_multipart_body_within_limit_is_passed(self):
+        async def consume_body(scope, receive, send):
+            while True:
+                message = await receive()
+                if message["type"] == "http.disconnect":
+                    return
+                if not message.get("more_body", False):
+                    break
+            await send(
+                {
+                    "type": "http.response.start",
+                    "status": 204,
+                    "headers": [],
+                }
+            )
+            await send(
+                {
+                    "type": "http.response.body",
+                    "body": b"",
+                    "more_body": False,
+                }
+            )
+
+        middleware = RequestBodyLimitMiddleware(consume_body)
+        body = b"--test-boundary\r\n"
+        status, _ = await invoke_asgi(
+            middleware,
+            path="/api/complaints/officer/CI000045/status",
+            method="PATCH",
+            body_chunks=[body],
+            headers=[
+                (b"content-type", b"multipart/form-data; boundary=test-boundary"),
+                (b"content-length", str(len(body)).encode("ascii")),
+            ],
+        )
+
+        self.assertEqual(status, 204)
+
+    async def test_unrelated_patch_routes_are_not_given_upload_body_limit(self):
+        self.assertIsNone(
+            RequestBodyLimitMiddleware._limit_for_request(
+                {
+                    "type": "http",
+                    "method": "PATCH",
+                    "path": "/api/complaints/CI000045",
+                    "headers": [],
+                }
+            )
+        )
+
     async def test_chunked_request_over_limit_is_rejected(self):
         boundary = b"chunked-ai-boundary"
         body = (

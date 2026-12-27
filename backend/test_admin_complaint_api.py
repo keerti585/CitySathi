@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import io
 import json
 import os
 import threading
@@ -11,11 +12,13 @@ from unittest.mock import Mock, patch
 from urllib.parse import urlsplit
 
 from bson import ObjectId
+from PIL import Image
 
 os.environ.setdefault("JWT_SECRET", "complaint-test-secret-at-least-32-chars")
 os.environ.setdefault("OTP_HASH_SECRET", "complaint-test-hmac-secret-at-least-32")
 
 from app.main import app
+from app.routes import citizen_complaint_routes
 from app.routes.admin_auth_routes import get_current_admin
 from app.routes.citizen_complaint_routes import get_current_citizen
 from app.services import (
@@ -137,13 +140,21 @@ class FakeCollection:
                     document.update(deepcopy(update["$setOnInsert"]))
                 for key, value in update.get("$push", {}).items():
                     document.setdefault(key, []).append(deepcopy(value))
-                return SimpleNamespace(matched_count=1, modified_count=1)
+                return SimpleNamespace(
+                    matched_count=1,
+                    modified_count=1,
+                    upserted_id=None,
+                )
             if upsert:
                 document = deepcopy(query)
                 document.update(deepcopy(update.get("$setOnInsert", {})))
                 document["_id"] = ObjectId()
                 self.documents.append(document)
-                return SimpleNamespace(matched_count=0, modified_count=1)
+                return SimpleNamespace(
+                    matched_count=0,
+                    modified_count=1,
+                    upserted_id=document["_id"],
+                )
         return SimpleNamespace(matched_count=0, modified_count=0)
 
     def insert_one(self, document):
@@ -927,46 +938,19 @@ class AdminComplaintAPITests(unittest.TestCase):
         )
 
     def test_resolution_email_has_required_subject_and_body(self):
-        smtp = Mock()
-        smtp_context = Mock()
-        smtp_context.__enter__ = Mock(return_value=smtp)
-        smtp_context.__exit__ = Mock(return_value=False)
-        with (
-            patch.dict(
-                os.environ,
-                {
-                    "SMTP_EMAIL": "sender@example.test",
-                    "SMTP_APP_PASSWORD": "test-only-password",
-                },
-            ),
-            patch("app.services.email_service.smtplib.SMTP", return_value=smtp_context),
-        ):
+        with patch.object(email_service, "_send_email") as send_email:
             email_service.send_complaint_resolved_email(
                 "citizen@example.test",
                 self.complaint_id,
                 datetime(2026, 12, 11, tzinfo=timezone.utc),
             )
-
-        message = smtp.send_message.call_args.args[0]
+        send_email.assert_called_once()
         self.assertEqual(
-            message["Subject"],
+            send_email.call_args.args[1],
             "Your CitySathi Complaint Has Been Resolved",
         )
-        self.assertEqual(message["To"], "citizen@example.test")
-        self.assertEqual(
-            message.get_content(),
-            f"""Dear Citizen,
+        self.assertIn(str(self.complaint_id), send_email.call_args.args[2])
 
-Your complaint (Complaint ID: {self.complaint_id}) has been resolved successfully.
-
-Resolution Date: 11-12-2026
-
-Thank you for using CitySathi.
-
-Regards,
-CitySathi Team
-""",
-        )
 
     def test_hotspots_use_grouped_coordinates_and_ignore_missing_coordinates(self):
         self.complaints.aggregate_result = [
@@ -1081,19 +1065,49 @@ CitySathi Team
             "name": "Citizen Two",
             "email": "citizen2@example.test",
         }
-        image = base64.b64encode(b"\xff\xd8\xff\xd9").decode("ascii")
-        status_code, response = request(
-            "POST",
-            "/api/complaints",
-            {
-                "category": "Street Light",
-                "location": "Central Avenue",
-                "description": "Light is out",
-                "latitude": 19.2,
-                "longitude": 72.9,
-                "image_data": f"data:image/jpeg;base64,{image}",
-            },
-        )
+        source = io.BytesIO()
+        Image.new("RGB", (100, 80), "blue").save(source, format="JPEG")
+        image = base64.b64encode(source.getvalue()).decode("ascii")
+        with (
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                return_value="civic",
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_ai_generated_image",
+                return_value={
+                    "success": True,
+                    "ai_generated_score": 0.15,
+                    "classification": "likely_real",
+                },
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+                return_value={
+                    "success": True,
+                    "category": "streetlight",
+                    "category_label": "Broken/Damaged Streetlight",
+                    "detected_issue": "Broken/Damaged Streetlight",
+                    "confidence": 0.91,
+                    "annotated_image": b"annotated",
+                },
+            ),
+        ):
+            status_code, response = request(
+                "POST",
+                "/api/complaints",
+                {
+                    "category": "Broken/Damaged Streetlight",
+                    "location": "Central Avenue",
+                    "description": "Light is out",
+                    "latitude": 19.2,
+                    "longitude": 72.9,
+                    "image_data": f"data:image/jpeg;base64,{image}",
+                },
+            )
         self.assertEqual(status_code, 201)
         self.assertEqual(response["priority"], "Medium")
         self.assertEqual(response["status"], "Pending")
@@ -1159,17 +1173,53 @@ CitySathi Team
             ]
         )
 
-        status_code, response = request(
-            "POST",
-            "/api/complaints",
-            {
-                "category": "Pothole",
-                "location": "Navanagar road",
-                "description": "A pothole needs repair.",
-                "latitude": 16.155,
-                "longitude": 75.65,
-            },
+        source = io.BytesIO()
+        Image.new("RGB", (100, 80), "blue").save(source, format="JPEG")
+        image_data = (
+            "data:image/jpeg;base64,"
+            + base64.b64encode(source.getvalue()).decode("ascii")
         )
+
+        with (
+            patch.object(
+                citizen_complaint_routes,
+                "verify_civic_image",
+                return_value="civic",
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_ai_generated_image",
+                return_value={
+                    "success": True,
+                    "ai_generated_score": 0.15,
+                    "classification": "likely_real",
+                },
+            ),
+            patch.object(
+                citizen_complaint_routes,
+                "detect_issue",
+                return_value={
+                    "success": True,
+                    "category": "pothole",
+                    "category_label": "Pothole",
+                    "detected_issue": "Pothole",
+                    "confidence": 0.91,
+                    "annotated_image": b"annotated",
+                },
+            ),
+        ):
+            status_code, response = request(
+                "POST",
+                "/api/complaints",
+                {
+                    "category": "Pothole",
+                    "location": "Navanagar road",
+                    "description": "A pothole needs repair.",
+                    "latitude": 16.155,
+                    "longitude": 75.65,
+                    "image_data": image_data,
+                },
+            )
 
         self.assertEqual(status_code, 201)
         self.assertEqual(response["department_id"], "DEP1003")

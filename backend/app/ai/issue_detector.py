@@ -1,7 +1,9 @@
 from io import BytesIO
 from pathlib import Path
+import threading
 
 from PIL import Image
+import torch
 from ultralytics import YOLO
 
 from app.ai.gemini_image_classifier import classify_civic_image
@@ -16,6 +18,9 @@ MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
 DETECTION_MODEL_PATH = MODEL_DIR / "citysathi_yolo11n_v2.pt"
 
 model = YOLO(str(DETECTION_MODEL_PATH))
+torch.set_num_threads(max(1, min(2, torch.get_num_threads())))
+_yolo_inference_slots = threading.BoundedSemaphore(1)
+YOLO_INFERENCE_TIMEOUT_SECONDS = 15
 
 
 class CivicImageVerificationUnavailable(RuntimeError):
@@ -23,6 +28,10 @@ class CivicImageVerificationUnavailable(RuntimeError):
 
 
 class AnnotatedImageGenerationError(RuntimeError):
+    pass
+
+
+class YoloInferenceOverloaded(RuntimeError):
     pass
 
 
@@ -47,11 +56,21 @@ def detect_issue(
     *,
     include_annotated_image: bool = False,
 ):
-    results = model.predict(
-        source=image,
-        conf=0.25,
-        verbose=False
-    )
+    if not _yolo_inference_slots.acquire(
+        timeout=YOLO_INFERENCE_TIMEOUT_SECONDS
+    ):
+        raise YoloInferenceOverloaded(
+            "AI detection is temporarily overloaded. Please try again."
+        )
+    try:
+        with torch.inference_mode():
+            results = model.predict(
+                source=image,
+                conf=0.25,
+                verbose=False
+            )
+    finally:
+        _yolo_inference_slots.release()
 
     detections = results[0].boxes
 
@@ -93,10 +112,13 @@ def detect_issue(
     if include_annotated_image:
         try:
             annotated = results[0].plot(labels=True, conf=True)
-            annotated_image = Image.fromarray(annotated[:, :, ::-1].copy())
-            output = BytesIO()
-            annotated_image.save(output, format="PNG")
-            result["annotated_image"] = output.getvalue()
+            with BytesIO() as output:
+                annotated_image = Image.fromarray(annotated[:, :, ::-1].copy())
+                try:
+                    annotated_image.save(output, format="PNG")
+                    result["annotated_image"] = output.getvalue()
+                finally:
+                    annotated_image.close()
         except Exception as exc:
             raise AnnotatedImageGenerationError(
                 "Unable to generate the AI-annotated complaint image."

@@ -101,13 +101,21 @@ class FakeCollection:
                 document.update(deepcopy(update.get("$set", {})))
                 if "$setOnInsert" in update:
                     document.update(deepcopy(update["$setOnInsert"]))
-                return SimpleNamespace(matched_count=1, modified_count=1)
+                return SimpleNamespace(
+                    matched_count=1,
+                    modified_count=1,
+                    upserted_id=None,
+                )
         if upsert:
             document = deepcopy(query)
             document.update(deepcopy(update.get("$setOnInsert", {})))
             document["_id"] = ObjectId()
             self.documents.append(document)
-            return SimpleNamespace(matched_count=0, modified_count=1)
+            return SimpleNamespace(
+                matched_count=0,
+                modified_count=1,
+                upserted_id=document["_id"],
+            )
         return SimpleNamespace(matched_count=0, modified_count=0)
 
     def update_many(self, query, update):

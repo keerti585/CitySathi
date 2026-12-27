@@ -18,10 +18,14 @@ export async function submitCitizenComplaint({
   locationSource,
   description,
   photo,
+  idempotencyKey,
 }) {
   const token = localStorage.getItem("access_token");
   if (!token) {
     throw new Error("Please sign in again before submitting a complaint.");
+  }
+  if (typeof idempotencyKey !== "string" || !idempotencyKey) {
+    throw new Error("A stable idempotency key is required to submit a complaint.");
   }
 
   const imageData = photo ? await readFileAsDataUrl(photo) : null;
@@ -42,6 +46,7 @@ export async function submitCitizenComplaint({
         location_source: locationSource,
         description,
         image_data: imageData,
+        idempotency_key: idempotencyKey,
       }),
     }
   );

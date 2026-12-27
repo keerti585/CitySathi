@@ -35,10 +35,20 @@ class RequestBodyLimitMiddleware:
 
     @staticmethod
     def _limit_for_request(scope: dict[str, Any]) -> int | None:
-        if scope.get("type") != "http" or scope.get("method") != "POST":
+        if scope.get("type") != "http":
             return None
 
         path = scope.get("path")
+        method = scope.get("method")
+        if (
+            method == "PATCH"
+            and path.startswith("/api/complaints/officer/")
+            and path.endswith("/status")
+        ):
+            return MAX_MULTIPART_REQUEST_BYTES
+        if method != "POST":
+            return None
+
         headers = {
             key.lower(): value.lower()
             for key, value in scope.get("headers", [])

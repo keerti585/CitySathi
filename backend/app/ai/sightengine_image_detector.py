@@ -18,6 +18,9 @@ AI_GENERATED_THRESHOLD = 0.80
 RESULT_CACHE_TTL_SECONDS = 300
 FAILURE_CACHE_TTL_SECONDS = 30
 RESULT_CACHE_MAX_ENTRIES = 128
+SIGHTENGINE_CONCURRENT_LIMIT = 2
+SIGHTENGINE_WAIT_TIMEOUT_SECONDS = 10
+_sightengine_slots = threading.BoundedSemaphore(SIGHTENGINE_CONCURRENT_LIMIT)
 
 load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
@@ -26,6 +29,10 @@ _result_cache: OrderedDict[
     tuple[bytes, bytes], tuple[float, dict[str, Any]]
 ] = OrderedDict()
 _result_cache_lock = threading.Lock()
+
+
+class SightengineVerificationOverloaded(RuntimeError):
+    pass
 
 
 def _unavailable_result(
@@ -163,35 +170,46 @@ def detect_ai_generated_image(
         if cached_result is not None:
             return cached_result
 
+    if not _sightengine_slots.acquire(
+        timeout=SIGHTENGINE_WAIT_TIMEOUT_SECONDS
+    ):
+        raise SightengineVerificationOverloaded(
+            "Sightengine verification is temporarily overloaded. "
+            "Please try again."
+        )
+
     try:
-        response = requests.post(
-            SIGHTENGINE_API_URL,
-            data={
-                "models": "genai",
-                "api_user": api_user,
-                "api_secret": api_secret,
-            },
-            files={"media": ("image", image_bytes, mime_type)},
-            timeout=REQUEST_TIMEOUT,
-        )
-    except requests.Timeout:
-        return _unavailable_result(
-            "timeout",
-            "Sightengine request timed out.",
-            cache_key=cache_key,
-        )
-    except requests.ConnectionError:
-        return _unavailable_result(
-            "network",
-            "Sightengine network request failed.",
-            cache_key=cache_key,
-        )
-    except requests.RequestException:
-        return _unavailable_result(
-            "network",
-            "Sightengine request failed.",
-            cache_key=cache_key,
-        )
+        try:
+            response = requests.post(
+                SIGHTENGINE_API_URL,
+                data={
+                    "models": "genai",
+                    "api_user": api_user,
+                    "api_secret": api_secret,
+                },
+                files={"media": ("image", image_bytes, mime_type)},
+                timeout=REQUEST_TIMEOUT,
+            )
+        except requests.Timeout:
+            return _unavailable_result(
+                "timeout",
+                "Sightengine request timed out.",
+                cache_key=cache_key,
+            )
+        except requests.ConnectionError:
+            return _unavailable_result(
+                "network",
+                "Sightengine network request failed.",
+                cache_key=cache_key,
+            )
+        except requests.RequestException:
+            return _unavailable_result(
+                "network",
+                "Sightengine request failed.",
+                cache_key=cache_key,
+            )
+    finally:
+        _sightengine_slots.release()
 
     status_code = getattr(response, "status_code", None)
     if not isinstance(status_code, int):
