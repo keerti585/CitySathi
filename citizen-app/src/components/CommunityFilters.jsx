@@ -33,9 +33,6 @@ function CommunityFilters({
           <option value="Garbage">Garbage</option>
           <option value="Pothole">Pothole</option>
           <option value="Street Light">Streetlight</option>
-          <option value="Water Leakage">Water Leakage</option>
-          <option value="Drainage">Drainage</option>
-          <option value="Pollution">Pollution</option>
         </select>
       </label>
       <label>

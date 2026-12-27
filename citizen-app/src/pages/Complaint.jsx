@@ -16,11 +16,17 @@ const IMAGE_TYPE_BY_EXTENSION = {
   png: "image/png",
   webp: "image/webp",
 };
+const SUPPORTED_AI_CATEGORIES = new Set([
+  "pothole",
+  "garbage",
+  "streetlight",
+]);
 
 function isValidAIDetection(result) {
   return (
     typeof result?.detected_issue === "string" &&
     typeof result?.category === "string" &&
+    SUPPORTED_AI_CATEGORIES.has(result.category.trim().toLowerCase()) &&
     Number.isFinite(Number(result?.confidence)) &&
     Number(result.confidence) >= 0 &&
     Number(result.confidence) <= 1

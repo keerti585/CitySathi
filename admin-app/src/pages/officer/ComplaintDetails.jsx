@@ -7,7 +7,6 @@ import {
   Marker,
   Popup,
   LayersControl,
-  useMap,
 } from "react-leaflet";
 
 import L from "leaflet";
@@ -30,20 +29,6 @@ const complaintIcon = new L.DivIcon({
   iconAnchor: [17, 35],
 });
 
-function MapResizeHandler({ center }) {
-  const map = useMap();
-
-  useEffect(() => {
-    const frame = window.requestAnimationFrame(() => {
-      map.invalidateSize({ pan: false });
-      map.setView(center, 17, { animate: false });
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, [map, center]);
-
-  return null;
-}
 
 /* ==========================================
    STATUS NORMALIZATION
@@ -296,13 +281,7 @@ function CivicIssueDetails({ civicIssue, complaint }) {
           )}
         </div>
         <div className="primary-civic-content">
-          <span className="details-label">Primary complaint</span>
-          <h3>{primaryReport?.id || complaint?.id || "N/A"}</h3>
-          <div className="primary-civic-facts">
-            <span><strong>Issue type</strong>{primaryReport?.type || civicIssue.type || "Not provided"}</span>
-            <span><strong>Reported on</strong>{formatDateTime(primaryReport?.date || primaryReport?.reportedDate)}</span>
-            <span><strong>Location</strong>{primaryReport?.location || "Location not provided"}</span>
-          </div>
+          <span className="details-label">Original Complaint Description</span>
           <p>{primaryReport?.description || "No complaint description provided."}</p>
         </div>
       </article>
@@ -315,7 +294,7 @@ function CivicIssueDetails({ civicIssue, complaint }) {
           </div>
         </div>
         <div className="duplicate-reports-notice">
-          Reports have been grouped to keep updates and resolution in one place.
+          Reports have been grouped to keep updates and work completion in one place.
         </div>
         {duplicateReports.length > 0 ? (
           <div className="civic-issue-reports">
@@ -436,24 +415,6 @@ function ComplaintDetails({
   const [aiComplaintImage, setAiComplaintImage] = useState("");
   const [aiComplaintImageError, setAiComplaintImageError] = useState("");
   const [storedResolutionPhoto, setStoredResolutionPhoto] = useState("");
-  const [isMapExpanded, setIsMapExpanded] = useState(false);
-
-  useEffect(() => {
-    if (!isMapExpanded) return undefined;
-
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    const closeOnEscape = (event) => {
-      if (event.key === "Escape") setIsMapExpanded(false);
-    };
-    window.addEventListener("keydown", closeOnEscape);
-
-    return () => {
-      document.body.style.overflow = previousOverflow;
-      window.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [isMapExpanded]);
 
   useEffect(() => {
     const latestStatus = normalizeStatus(complaint?.status);
@@ -547,7 +508,7 @@ function ComplaintDetails({
           setComplaintImageError(
             imageError instanceof Error
               ? imageError.message
-              : "Unable to load the saved resolution photo."
+              : "Unable to load the saved work completion photo."
           );
         }
       });
@@ -575,8 +536,13 @@ function ComplaintDetails({
     ...complaint,
 
     id:
-      complaint?.id ||
       complaint?.complaintId ||
+      complaint?.complaint_id ||
+      complaint?.originalComplaintId ||
+      complaint?.original_complaint_id ||
+      civicIssue?.primaryComplaintId ||
+      civicIssue?.complaintIds?.[0] ||
+      complaint?.id ||
       "N/A",
 
     type:
@@ -752,7 +718,7 @@ function ComplaintDetails({
 
     if (nextStatus === "Resolved" && !resolutionPhoto) {
       setResolutionPhotoError(
-        "Upload a resolution photograph before resolving the complaint."
+        "Upload a work completion photo before resolving the complaint."
       );
       return;
     }
@@ -799,14 +765,6 @@ function ComplaintDetails({
     } finally {
       setSaving(false);
     }
-  };
-
-  /* ==========================================
-     OPEN MAP
-  ========================================== */
-
-  const handleOpenMap = () => {
-    if (coordinates) setIsMapExpanded(true);
   };
 
   /* ==========================================
@@ -947,13 +905,6 @@ function ComplaintDetails({
           {/* COMPLAINT OVERVIEW */}
 
           <div className="details-card complaint-overview">
-            {civicIssue && (
-              <div className="merged-complaint-banner">
-                <strong>Merged complaint</strong>
-                <span>{civicIssue.reportCount} citizen reports are combined under this master complaint.</span>
-              </div>
-            )}
-
             <div className="complaint-title-row">
               <div>
                 <span className="details-label">
@@ -961,11 +912,6 @@ function ComplaintDetails({
                 </span>
 
                 <h2>{complaintData.id}</h2>
-                {civicIssue?.complaintIds?.length > 1 && (
-                  <p className="details-associated-complaint-ids">
-                    Associated Complaint IDs: {civicIssue.complaintIds.join(", ")}
-                  </p>
-                )}
               </div>
 
               <span
@@ -991,11 +937,6 @@ function ComplaintDetails({
               </div>
 
               <div className="info-item">
-                <span>Department</span>
-                <strong>{complaintData.department}</strong>
-              </div>
-
-              <div className="info-item">
                 <span>Reported Date</span>
                 <strong>{complaintData.date}</strong>
               </div>
@@ -1008,54 +949,10 @@ function ComplaintDetails({
           </div>
 
           {civicIssue && (
-            <section className="details-card civic-issue-details-card">
+            <section className="details-card complaint-images-card civic-issue-details-card">
               <div className="section-heading">
                 <div>
-                  <h2>Primary Complaint</h2>
-                  <p>
-                    Primary report and citizen reports linked to this issue.
-                  </p>
-                  <p>
-                    Citizens Supporting: {civicIssue.supportCount ?? civicIssue.support_count ?? 0}
-                  </p>
-                  <dl className="civic-issue-assignment-details">
-                    <div>
-                      <dt>Department</dt>
-                      <dd>{civicIssue.department || "Not assigned"}</dd>
-                    </div>
-                    <div>
-                      <dt>Assigned officer</dt>
-                      <dd>
-                        {civicIssue.assignedOfficerName || "Not assigned"}
-                        {civicIssue.assignedOfficerId
-                          ? ` (${civicIssue.assignedOfficerId})`
-                          : ""}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Region / locality</dt>
-                      <dd>
-                        {[civicIssue.region, civicIssue.location]
-                          .filter(Boolean)
-                          .join(" · ") || "Not recorded"}
-                      </dd>
-                    </div>
-                    <div>
-                      <dt>Assigned on</dt>
-                      <dd>{formatDate(civicIssue.assignedAt)}</dd>
-                    </div>
-                    <div>
-                      <dt>Current status</dt>
-                      <dd>{civicIssue.status || "Unknown"}</dd>
-                    </div>
-                  </dl>
-                  <div className="civic-issue-resolution-remarks">
-                    <strong>Resolution remarks</strong>
-                    <p>
-                      {civicIssue.resolutionRemarks ||
-                        "No resolution remarks recorded."}
-                    </p>
-                  </div>
+                  <h2>Complaint Photographs</h2>
                 </div>
               </div>
               <CivicIssueDetails civicIssue={civicIssue} complaint={complaint} />
@@ -1067,11 +964,7 @@ function ComplaintDetails({
 
             <div className="section-heading">
               <div>
-                <h2>Primary Complaint</h2>
-
-                <p>
-                  Main report and details submitted by the citizen.
-                </p>
+                <h2>Complaint Photographs</h2>
               </div>
             </div>
 
@@ -1166,15 +1059,9 @@ function ComplaintDetails({
                 </div>
               )}
             </div>
-            <div className="primary-single-facts">
-              <span><strong>Main Report ID</strong>{complaintData.id}</span>
-              <span><strong>Issue Type</strong>{complaintData.type}</span>
-              <span><strong>Location</strong>{complaintData.location}</span>
-              <span><strong>Reported On</strong>{complaintData.date}</span>
-              <div>
-                <strong>Description</strong>
-                <p>{complaintData.description}</p>
-              </div>
+            <div className="primary-single-description">
+              <strong>Original Complaint Description</strong>
+              <p>{complaintData.description}</p>
             </div>
             </div>
           </div>
@@ -1216,14 +1103,6 @@ function ComplaintDetails({
                     .join(", ")}
                 </p>
               </div>
-
-              <button
-                className="open-map-btn"
-                type="button"
-                onClick={handleOpenMap}
-              >
-                View Larger Map →
-              </button>
 
             </div>
 
@@ -1321,11 +1200,6 @@ function ComplaintDetails({
             <div className="section-heading">
               <div>
                 <h2>Manage Complaint</h2>
-
-                <p>
-                  Update the complaint as you handle
-                  the assigned work.
-                </p>
               </div>
             </div>
 
@@ -1360,13 +1234,9 @@ function ComplaintDetails({
                   </strong>
                 </div>
 
-                <p className="resolution-complete-intro">
-                  The officer has completed the assigned work.
-                </p>
-
                 {savedResolutionRemarks && (
                   <div className="saved-resolution-remarks">
-                    <strong>Resolution Remarks</strong>
+                    <strong>Completion Remarks</strong>
 
                     <p>
                       {savedResolutionRemarks}
@@ -1377,12 +1247,7 @@ function ComplaintDetails({
                 {savedResolutionPhoto && (
                   <div className="saved-resolution-photo">
 
-                    <h3>Resolution Proof Photograph</h3>
-
-                    <p>
-                      Photograph uploaded by the officer
-                      showing the completed work.
-                    </p>
+                    <h3>Work Completion Photo</h3>
 
                     <img
                       src={savedResolutionPhoto}
@@ -1408,7 +1273,7 @@ function ComplaintDetails({
                     htmlFor="resolution-remarks"
                     className="resolution-label"
                   >
-                    Progress / Resolution Remarks (Optional)
+                    Work Progress / Completion Remarks (Optional)
                   </label>
 
                   <p className="resolution-help">
@@ -1419,7 +1284,7 @@ function ComplaintDetails({
                     id="resolution-remarks"
                     value={remarks}
                     onChange={(e) => setRemarks(e.target.value)}
-                    placeholder="Enter work progress or resolution details..."
+                    placeholder="Enter work progress or completion details..."
                     rows={4}
                     disabled={saving}
                     className="resolution-textarea"
@@ -1465,7 +1330,7 @@ function ComplaintDetails({
                       htmlFor="resolution-photo"
                       className="resolution-label"
                     >
-                        Upload Resolution Photograph (Required)
+                        Upload Work Completion Photo (Required)
                     </label>
 
                     <p className="resolution-help">
@@ -1503,7 +1368,7 @@ function ComplaintDetails({
                       <div className="resolution-preview">
                         <img
                           src={resolutionPreview}
-                          alt="Resolution proof"
+                          alt="Work completion photo"
                         />
                       </div>
                     )}
@@ -1521,7 +1386,6 @@ function ComplaintDetails({
             <div className="section-heading">
               <div>
                 <h2>Complaint Activity</h2>
-                <p>Status milestones and recorded dates and times.</p>
               </div>
             </div>
 
@@ -1556,76 +1420,6 @@ function ComplaintDetails({
 
       </div>
 
-      {isMapExpanded && coordinates && (
-        <div
-          className="complaint-map-modal-backdrop"
-          role="presentation"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setIsMapExpanded(false);
-          }}
-        >
-          <section
-            className="complaint-map-modal"
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="expanded-complaint-map-title"
-          >
-            <div className="complaint-map-modal-header">
-              <div>
-                <h2 id="expanded-complaint-map-title">Complaint Location</h2>
-                <p>{complaintData.location}</p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsMapExpanded(false)}
-                aria-label="Close expanded map"
-              >
-                ×
-              </button>
-            </div>
-
-            <div className="expanded-complaint-map">
-              <MapContainer
-                center={coordinates}
-                zoom={17}
-                minZoom={14}
-                maxZoom={19}
-                scrollWheelZoom={true}
-                className="expanded-complaint-details-map"
-              >
-                <MapResizeHandler center={coordinates} />
-                <LayersControl position="topright">
-                  <LayersControl.BaseLayer checked name="Street Map">
-                    <TileLayer
-                      url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                      attribution="&copy; OpenStreetMap contributors"
-                      subdomains={["a", "b", "c"]}
-                      maxZoom={19}
-                    />
-                  </LayersControl.BaseLayer>
-                  <LayersControl.BaseLayer name="Satellite">
-                    <TileLayer
-                      url="https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}"
-                      attribution="Tiles &copy; Esri, Maxar, Earthstar Geographics"
-                      maxZoom={19}
-                      maxNativeZoom={16}
-                    />
-                  </LayersControl.BaseLayer>
-                </LayersControl>
-                <Marker position={coordinates} icon={complaintIcon}>
-                  <Popup>
-                    <strong>{complaintData.id}</strong>
-                    <br />
-                    Issue: {complaintData.type}
-                    <br />
-                    Location: {complaintData.location}
-                  </Popup>
-                </Marker>
-              </MapContainer>
-            </div>
-          </section>
-        </div>
-      )}
     </div>
   );
 }

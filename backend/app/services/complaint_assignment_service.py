@@ -19,7 +19,6 @@ CATEGORY_LABELS = {
     "pothole": "Pothole",
     "streetlight": "Broken/Damaged Streetlight",
     "garbage": "Garbage",
-    "water_issue": "Water Leakage",
 }
 
 CATEGORY_ALIASES = {
@@ -50,28 +49,19 @@ CATEGORY_ALIASES = {
         "trash",
         "rubbish",
     },
-    "water_issue": {
-        "water issue",
-        "water leakage",
-        "water leak",
-        "water leaks",
-        "waterlogging",
-        "water logged",
-        "waterlogged",
-    },
 }
 
 DEPARTMENT_NAME_ALIASES = {
     "pothole": {"public works department pwd", "public works department", "pwd"},
     "garbage": {"sanitation", "sanitation department", "waste management department"},
-    "water_issue": {"water supply department", "water supply"},
+
     "streetlight": {"electricity", "electricity department", "electrical department"},
 }
 
 DEPARTMENT_LABELS = {
     "pothole": "Public Works Department (PWD)",
     "garbage": "Sanitation",
-    "water_issue": "Water Supply Department",
+
     "streetlight": "Electricity",
 }
 

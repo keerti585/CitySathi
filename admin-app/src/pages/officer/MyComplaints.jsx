@@ -1,6 +1,5 @@
 
-import { useEffect, useState } from "react";
-import { getComplaintImage } from "../../services/complaintService";
+import { useState } from "react";
 import "./MyComplaints.css";
 
 const normalizeText = (value) =>
@@ -9,54 +8,6 @@ const normalizeText = (value) =>
     .toLowerCase()
     .replace(/[_-]/g, " ")
     .replace(/\s+/g, " ");
-
-function CivicIssueImage({ issue }) {
-  const [loadedImage, setLoadedImage] = useState({ key: "", url: "" });
-  const [failedImageKey, setFailedImageKey] = useState("");
-  const imageKey = `${issue.canonicalComplaintId || ""}|${issue.imageUrl || ""}`;
-
-  useEffect(() => {
-    let active = true;
-    let objectUrl = "";
-    if (!issue.canonicalComplaintId || !issue.imageUrl) {
-      return () => {
-        active = false;
-      };
-    }
-
-    getComplaintImage(
-      "officer",
-      issue.canonicalComplaintId,
-      issue.imageUrl
-    )
-      .then((image) => {
-        if (!active) return;
-        objectUrl = URL.createObjectURL(image);
-      setLoadedImage({ key: imageKey, url: objectUrl });
-      })
-    .catch(() => {
-      if (active) setFailedImageKey(imageKey);
-    });
-
-    return () => {
-      active = false;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [imageKey, issue.canonicalComplaintId, issue.imageUrl]);
-
-  const imageUrl = loadedImage.key === imageKey ? loadedImage.url : "";
-  return imageUrl ? (
-    <img
-      className="civic-issue-thumbnail"
-      src={imageUrl}
-      alt={`Original image for ${issue.id}`}
-    />
-  ) : (
-    <span className="civic-issue-thumbnail-fallback">
-      {failedImageKey === imageKey ? "Unavailable" : "No image"}
-    </span>
-  );
-}
 
 // ====================================================
 // MY COMPLAINTS
@@ -321,17 +272,13 @@ function MyComplaints({
 
             <thead>
               <tr>
-                <th>Issue / Complaint ID</th>
-                <th>Image</th>
+                <th>Complaint ID</th>
                 <th>Issue Type</th>
-                <th>Description</th>
                 <th>Region / Locality</th>
                 <th>Status</th>
                 <th>Priority</th>
                 <th>Related Reports</th>
-                <th>Citizens Supporting</th>
-                <th>Assigned On</th>
-                <th>Actions</th>
+                <th>View Details</th>
               </tr>
             </thead>
 
@@ -339,7 +286,7 @@ function MyComplaints({
 
               {complaintsLoading ? (
                 <tr>
-                  <td colSpan="11" className="no-results">
+                  <td colSpan="7" className="no-results">
                     Loading assigned complaints...
                   </td>
                 </tr>
@@ -349,24 +296,22 @@ function MyComplaints({
                   <tr key={issue.id}>
 
                     <td className="complaint-id">
-                      {issue.id || issue.issueCode}
-                      {issue.primaryComplaintId
-                        ? ` / ${issue.primaryComplaintId}`
-                        : ""}
-                    </td>
-
-                    <td>
-                      <CivicIssueImage issue={issue} />
+                      <button
+                        type="button"
+                        className="complaint-id-link"
+                        onClick={() =>
+                          onViewCivicIssue?.(issue)
+                        }
+                      >
+                        {issue.primaryComplaintId ||
+                          (Array.isArray(issue.complaintIds)
+                            ? issue.complaintIds[0]
+                            : "") ||
+                          "ID unavailable"}
+                      </button>
                     </td>
 
                     <td>{issue.type || issue.category || "Not provided"}</td>
-
-                    <td
-                      className="issue-description-cell"
-                      title={issue.description || ""}
-                    >
-                      {issue.description || "No description provided"}
-                    </td>
 
                     <td
                       className="location-cell"
@@ -403,16 +348,6 @@ function MyComplaints({
                       {Number(issue.reportCount ?? issue.report_count ?? 1)}
                     </td>
 
-                    <td className="report-count-cell support-count-cell">
-                      {Number(issue.supportCount ?? issue.support_count ?? 0)}
-                    </td>
-
-                    <td>
-                      {issue.assignedAt
-                        ? new Date(issue.assignedAt).toLocaleDateString("en-IN")
-                        : "—"}
-                    </td>
-
                     <td>
                       <button
                         type="button"
@@ -421,7 +356,7 @@ function MyComplaints({
                           onViewCivicIssue?.(issue)
                         }
                       >
-                        👁 View Details
+                        View Details
                       </button>
                     </td>
 
@@ -431,7 +366,7 @@ function MyComplaints({
               ) : (
                 <tr>
                   <td
-                    colSpan="11"
+                    colSpan="7"
                     className="no-results"
                   >
                     <div>

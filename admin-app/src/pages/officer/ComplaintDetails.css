@@ -770,15 +770,6 @@
   font-size: 12px;
 }
 
-.open-map-btn {
-  border: none;
-  background: transparent;
-  color: #16845b;
-  font-size: 12px;
-  font-weight: 700;
-  cursor: pointer;
-}
-
 /* =========================
    SIDEBAR OFFICER
 ========================= */
@@ -1140,6 +1131,27 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 16px 18px;
   margin-top: 16px;
+}
+
+.primary-single-description {
+  margin-top: 16px;
+  color: #52665b;
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.primary-single-description strong {
+  display: block;
+  margin-bottom: 5px;
+  color: #294438;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.25px;
+}
+
+.primary-single-description p {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .info-item {

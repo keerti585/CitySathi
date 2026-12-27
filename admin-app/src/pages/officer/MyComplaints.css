@@ -326,13 +326,13 @@
 
 .complaints-table-container {
   width: 100%;
-  overflow-x: auto;
+  overflow-x: visible;
 }
 
 .complaints-table {
   width: 100%;
   border-collapse: collapse;
-  min-width: 1500px;
+  table-layout: fixed;
 }
 
 .complaints-table th {
@@ -343,6 +343,8 @@
   text-align: left;
   padding: 13px 16px;
   text-transform: uppercase;
+  text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .complaints-table td {
@@ -350,6 +352,8 @@
   border-top: 1px solid #edf1ee;
   font-size: 13px;
   color: #425149;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .complaints-table tbody tr:hover {
@@ -362,6 +366,16 @@
   white-space: normal;
   overflow-wrap: anywhere;
   word-break: normal;
+}
+
+.complaint-id-link {
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 0;
+  cursor: pointer;
+  text-align: left;
 }
 
 .location-cell {
@@ -460,6 +474,9 @@
 /* VIEW BUTTON */
 
 .complaint-view-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 1px solid #bfd7c8;
   background: #eef8f1;
   color: #28734b;
@@ -526,7 +543,7 @@
   }
 
   .complaints-filters {
-    flex-direction: column;
+    grid-template-columns: 1fr;
   }
 
   .complaints-search,

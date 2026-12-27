@@ -18,6 +18,36 @@ class FakeBoxes:
 
 
 class IssueDetectorTests(unittest.TestCase):
+    def test_supported_pothole_garbage_and_streetlight_detections_are_allowed(self):
+        image = Image.new("RGB", (4, 3), "white")
+        supported = (
+            ("Pothole", "pothole"),
+            ("Garbage", "garbage"),
+            ("Broken/Damaged Streetlight", "streetlight"),
+        )
+        for detected_issue, expected_category in supported:
+            with self.subTest(detected_issue=detected_issue):
+                yolo_result = SimpleNamespace(
+                    boxes=FakeBoxes([0.91], [0]),
+                    plot=Mock(),
+                )
+                with (
+                    patch.object(
+                        issue_detector.model,
+                        "predict",
+                        return_value=[yolo_result],
+                    ),
+                    patch.dict(
+                        issue_detector.model.model.names,
+                        {0: detected_issue},
+                        clear=True,
+                    ),
+                ):
+                    result = issue_detector.detect_issue(image)
+
+                self.assertTrue(result["success"])
+                self.assertEqual(result["category"], expected_category)
+
     def test_annotation_uses_the_existing_yolo_result(self):
         image = Image.new("RGB", (4, 3), "white")
         boxes = FakeBoxes([0.91], [0])

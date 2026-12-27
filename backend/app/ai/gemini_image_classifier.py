@@ -36,7 +36,6 @@ def classify_civic_image(image_bytes: bytes, mime_type: str):
     Examples of civic issues:
     - Potholes and damaged roads
     - Overflowing garbage bins and illegal dumping
-    - Water leakage and waterlogging
     - Broken or damaged streetlights
 
     NON-CIVIC examples:
