@@ -1,4 +1,5 @@
 import asyncio
+import io
 import os
 import unittest
 from copy import deepcopy
@@ -12,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.encoders import jsonable_encoder
 from fastapi.testclient import TestClient
 import jwt
+from PIL import Image
 from pymongo.errors import PyMongoError
 
 from app.dependencies import auth_dependencies
@@ -20,6 +22,12 @@ from app.routes import officer_routes
 from app.routes.officer_routes import require_officer, router
 from app.services.complaint_assignment_service import ASSIGNED
 from app.services import officer_service, security
+
+
+def real_png_bytes() -> bytes:
+    source = io.BytesIO()
+    Image.new("RGB", (100, 80), "green").save(source, format="PNG")
+    return source.getvalue()
 
 
 class FakeCursor(list):
@@ -458,7 +466,7 @@ class OfficerComplaintApiTests(unittest.TestCase):
         resolution_photo = SimpleNamespace(
             content_type="image/png",
             filename="resolution.png",
-            read=AsyncMock(return_value=b"resolution image"),
+            read=AsyncMock(return_value=real_png_bytes()),
         )
         notification = Mock(
             side_effect=lambda **_kwargs: timeline.append("notification")
@@ -765,7 +773,7 @@ class OfficerComplaintApiTests(unittest.TestCase):
                 files={
                     "resolution_photo": (
                         "resolution.png",
-                        b"resolution photo",
+                        real_png_bytes(),
                         "image/png",
                     )
                 },
@@ -840,7 +848,7 @@ class OfficerComplaintApiTests(unittest.TestCase):
         resolution_photo = SimpleNamespace(
             content_type="image/png",
             filename="resolution.png",
-            read=AsyncMock(return_value=b"resolution image"),
+            read=AsyncMock(return_value=real_png_bytes()),
         )
 
         with (

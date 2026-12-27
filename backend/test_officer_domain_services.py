@@ -227,6 +227,17 @@ class ComplaintDomainTests(unittest.TestCase):
                 with self.assertRaises(ResolutionValidationError):
                     validate_resolution_image(content, content_type)
 
+    def test_resolution_image_keeps_legacy_dimensions_without_complaint_caps(self):
+        from io import BytesIO
+
+        output = BytesIO()
+        Image.new("RGB", (4000, 3000), color="blue").save(output, format="PNG")
+        image_bytes = output.getvalue()
+        self.assertLessEqual(len(image_bytes), MAX_RESOLUTION_IMAGE_BYTES)
+
+        validated = validate_resolution_image(image_bytes, "image/png")
+        self.assertEqual(validated.content, image_bytes)
+
     def test_status_update_is_assignment_scoped_and_resolution_requires_proof(self):
         repository = MemoryComplaintRepository()
         service = OfficerComplaintService(repository, MemoryImageStorage())

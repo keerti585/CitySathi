@@ -55,11 +55,13 @@ from app.ai.ai_routes import router as ai_router
 # Image storage exception
 from app.services.image_storage import ImageStorageUnavailable
 from app.services.upload_limits import RequestBodyLimitMiddleware
+from app.services.memory_diagnostics import log_process_memory
 
 
 # Create the application
 fastapi_app = FastAPI(title="CitySathi API")
 fastapi_app.add_middleware(RequestBodyLimitMiddleware)
+log_process_memory("startup_complete")
 
 
 # ==========================================

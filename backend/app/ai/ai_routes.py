@@ -1,22 +1,29 @@
-import io
 import logging
 
 from fastapi import APIRouter, UploadFile, File, HTTPException
-from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 from .issue_detector import (
     CivicImageVerificationUnavailable,
+    YoloInferenceOverloaded,
     detect_issue,
     verify_civic_image,
 )
 from .sightengine_image_detector import (
     build_ai_image_analysis,
     detect_ai_generated_image,
+    SightengineVerificationOverloaded,
 )
 from app.services.image_processing import (
+    decode_rgb_image,
+    ImageProcessingOverloaded,
     InvalidComplaintImage,
     prepare_compressed_complaint_image,
 )
 from app.services.upload_limits import MAX_IMAGE_BYTES
+from app.services.memory_admission import (
+    release_memory_admission,
+    require_memory_admission,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +40,7 @@ router = APIRouter(
 
 
 @router.post("/detect")
+@require_memory_admission
 async def detect_civic_issue(
     file: UploadFile = File(...),
     retry: bool = False,
@@ -46,23 +54,21 @@ async def detect_civic_issue(
         )
 
     try:
-        image_bytes, content_type, _ = prepare_compressed_complaint_image(
-            image_bytes
+        image_bytes, content_type, _ = await run_in_threadpool(
+            prepare_compressed_complaint_image,
+            image_bytes,
         )
+    except ImageProcessingOverloaded as exc:
+        raise HTTPException(
+            status_code=503,
+            detail=str(exc),
+        ) from exc
     except InvalidComplaintImage as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
-        image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
-
-    except (UnidentifiedImageError, OSError):
-        raise HTTPException(
-            status_code=400,
-            detail="Invalid image file"
-        )
-
-    try:
-        classification = verify_civic_image(
+        classification = await run_in_threadpool(
+            verify_civic_image,
             image_bytes,
             content_type,
         )
@@ -93,16 +99,20 @@ async def detect_civic_issue(
 
     try:
         if retry:
-            sightengine_result = detect_ai_generated_image(
+            sightengine_result = await run_in_threadpool(
+                detect_ai_generated_image,
                 image_bytes,
                 content_type,
                 force_refresh=True,
             )
         else:
-            sightengine_result = detect_ai_generated_image(
+            sightengine_result = await run_in_threadpool(
+                detect_ai_generated_image,
                 image_bytes,
                 content_type,
             )
+    except SightengineVerificationOverloaded as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
     except Exception as exc:
         logger.error(
             "Unexpected Sightengine verification error (%s).",
@@ -122,7 +132,21 @@ async def detect_civic_issue(
             ),
         )
 
-    result = detect_issue(image)
+    try:
+        image = await run_in_threadpool(decode_rgb_image, image_bytes)
+    except ImageProcessingOverloaded as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    except InvalidComplaintImage as exc:
+        raise HTTPException(status_code=400, detail="Invalid image file") from exc
+
+    try:
+        result = await run_in_threadpool(detect_issue, image)
+    except YoloInferenceOverloaded as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    finally:
+        image.close()
+    del image_bytes
+    release_memory_admission()
     if not isinstance(result, dict) or result.get("success") is not True:
         raise HTTPException(
             status_code=422,

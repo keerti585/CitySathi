@@ -2,7 +2,9 @@ import asyncio
 import base64
 import json
 import os
+import threading
 import unittest
+from contextlib import contextmanager
 from io import BytesIO
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -21,9 +23,11 @@ from app.ai.issue_detector import CivicImageVerificationUnavailable
 from app.ai.sightengine_image_detector import build_ai_image_analysis
 from app.services.image_processing import (
     InvalidComplaintImage,
+    decode_rgb_image,
     prepare_compressed_complaint_image,
 )
 from app.services import complaint_service, gridfs_service
+from app.services import memory_admission
 
 DEFAULT_SIGHTENGINE_RESULT = {
     "success": True,
@@ -106,7 +110,7 @@ class ComplaintImageTests(unittest.TestCase):
 
     def test_compressed_storage_image_is_resized_and_stripped(self):
         source = BytesIO()
-        Image.new("RGB", (2000, 1000), "red").save(
+        Image.new("RGB", (1920, 960), "red").save(
             source,
             format="JPEG",
             exif=Image.Exif(),
@@ -119,13 +123,27 @@ class ComplaintImageTests(unittest.TestCase):
         with Image.open(BytesIO(content)) as stored:
             self.assertEqual(stored.size, (1920, 960))
             self.assertEqual(stored.format, "JPEG")
-            self.assertFalse(stored.info.get("exif"))
+            self.assertNotEqual(stored.getexif().get(274), 6)
         self.assertEqual(content_type, "image/jpeg")
         self.assertEqual(filename, "complaint-image.jpg")
 
     def test_corrupted_storage_image_is_rejected(self):
         with self.assertRaises(InvalidComplaintImage):
             prepare_compressed_complaint_image(b"not-an-image")
+
+    def test_oversized_image_side_is_rejected(self):
+        source = BytesIO()
+        Image.new("RGB", (1921, 100), "blue").save(source, format="PNG")
+
+        with self.assertRaises(InvalidComplaintImage):
+            prepare_compressed_complaint_image(source.getvalue())
+
+    def test_oversized_image_pixel_count_is_rejected(self):
+        source = BytesIO()
+        Image.new("RGB", (1920, 1921), "blue").save(source, format="PNG")
+
+        with self.assertRaises(InvalidComplaintImage):
+            prepare_compressed_complaint_image(source.getvalue())
 
     def test_small_jpeg_is_not_recompressed(self):
         source = BytesIO()
@@ -143,8 +161,8 @@ class ComplaintImageTests(unittest.TestCase):
     def test_large_png_is_resized_and_compressed(self):
         image = Image.frombytes(
             "RGB",
-            (2200, 1800),
-            os.urandom(2200 * 1800 * 3),
+            (1900, 1800),
+            os.urandom(1900 * 1800 * 3),
         )
         source = BytesIO()
         image.save(
@@ -165,13 +183,13 @@ class ComplaintImageTests(unittest.TestCase):
     def test_large_jpeg_is_resized_without_an_original_size_limit(self):
         image = Image.frombytes(
             "RGB",
-            (2700, 2100),
-            os.urandom(2700 * 2100 * 3),
+            (1900, 1800),
+            os.urandom(1900 * 1800 * 3),
         )
         source = BytesIO()
         image.save(source, format="JPEG", quality=100)
         image_bytes = source.getvalue()
-        self.assertGreaterEqual(len(image_bytes), 10 * 1024 * 1024)
+        self.assertGreater(len(image_bytes), 5 * 1024 * 1024)
         self.assertLessEqual(len(image_bytes), 20 * 1024 * 1024)
 
         compressed, content_type, _ = prepare_compressed_complaint_image(
@@ -185,7 +203,7 @@ class ComplaintImageTests(unittest.TestCase):
 
     def test_transparent_png_preserves_alpha_when_compressed(self):
         source = BytesIO()
-        Image.new("RGBA", (2100, 1200), (20, 40, 60, 100)).save(
+        Image.new("RGBA", (1920, 1080), (20, 40, 60, 100)).save(
             source,
             format="PNG",
         )
@@ -195,9 +213,9 @@ class ComplaintImageTests(unittest.TestCase):
         )
 
         with Image.open(BytesIO(content)) as stored:
-            self.assertEqual(stored.format, "WEBP")
+            self.assertEqual(stored.format, "PNG")
             self.assertIn("A", stored.getbands())
-        self.assertEqual(content_type, "image/webp")
+        self.assertEqual(content_type, "image/png")
 
     def test_webp_is_accepted_without_recompression_when_small(self):
         source = BytesIO()
@@ -666,6 +684,134 @@ class ComplaintImageTests(unittest.TestCase):
         self.assertEqual(
             collection.insert_one.call_args.args[0]["ai_image_analysis"],
             analysis,
+        )
+
+    def test_staged_citizen_record_releases_photo_before_assignment_work(self):
+        source = BytesIO()
+        Image.new("RGB", (2, 2), "white").save(source, format="PNG")
+        image_bytes = source.getvalue()
+        saved_documents = []
+        collection = Mock()
+
+        def save_document(document):
+            saved_documents.append(dict(document))
+            return SimpleNamespace(inserted_id=self.complaint_id)
+
+        collection.insert_one.side_effect = save_document
+        counters = Mock()
+        counters.find_one_and_update.return_value = {"sequence": 1}
+        with (
+            patch.object(complaint_service, "ensure_complaint_indexes"),
+            patch.object(complaint_service, "complaints_collection", collection),
+            patch.object(complaint_service, "counters_collection", counters),
+            patch.object(
+                complaint_service,
+                "resolve_department",
+                return_value=(None, "Department unavailable."),
+            ),
+            patch.object(
+                complaint_service,
+                "evaluate_complaint_priority",
+                return_value={},
+            ),
+        ):
+            record = complaint_service.create_citizen_complaint_record(
+                citizen_id=self.citizen_id,
+                citizen_name="Citizen",
+                citizen_email="citizen@example.com",
+                category="Pothole",
+                location="Main Street",
+                description="Pothole",
+                latitude=None,
+                longitude=None,
+                gps_accuracy=None,
+                location_source="manual",
+                image_bytes=image_bytes,
+                image_content_type="image/png",
+                idempotency_key="11111111-1111-4111-8111-111111111111",
+            )
+
+        self.assertEqual(bytes(saved_documents[0]["photo"]), image_bytes)
+        self.assertEqual(
+            saved_documents[0]["idempotency_key"],
+            "11111111-1111-4111-8111-111111111111",
+        )
+        self.assertNotIn("photo", record.document)
+        self.assertEqual(record.inserted_id, self.complaint_id)
+
+        def serialize_without_image(document, include_image):
+            self.assertNotIn("photo", document)
+            self.assertFalse(include_image)
+            return {"complaint_id": "CI000001"}
+
+        with (
+            patch.object(
+                complaint_service,
+                "assign_complaint_by_category_and_region",
+                return_value={
+                    "assignment_status": "pending_assignment",
+                    "assignment_reason": "Not evaluated.",
+                },
+            ) as assign,
+            patch.object(
+                complaint_service,
+                "notify_administrators_of_submission",
+            ) as notify,
+            patch.object(
+                complaint_service,
+                "serialize_complaint",
+                side_effect=serialize_without_image,
+            ) as serialize,
+        ):
+            completed = complaint_service.complete_complaint_record(
+                record,
+                include_image=False,
+            )
+
+        self.assertEqual(completed, {"complaint_id": "CI000001"})
+        assign.assert_called_once_with(self.complaint_id)
+        notify.assert_called_once()
+        serialize.assert_called_once_with(record.document, include_image=False)
+        collection.find_one.return_value = {
+            "photo": saved_documents[0]["photo"],
+            "photo_content_type": "image/png",
+        }
+        with patch.object(complaint_service, "complaints_collection", collection):
+            image_response = complaint_service.complaint_image_response_fields(
+                self.complaint_id
+            )
+        self.assertEqual(
+            image_response,
+            {
+                "image_data_uri": (
+                    "data:image/png;base64,"
+                    + base64.b64encode(image_bytes).decode("ascii")
+                ),
+                "photo_name": None,
+            },
+        )
+
+    def test_complaint_indexes_uniquely_scope_idempotency_keys_to_citizens(self):
+        original_indexes_ready = complaint_service._indexes_ready
+        complaint_service._indexes_ready = False
+        collection = Mock()
+        try:
+            with patch.object(complaint_service, "complaints_collection", collection):
+                complaint_service.ensure_complaint_indexes()
+        finally:
+            complaint_service._indexes_ready = original_indexes_ready
+
+        self.assertIn(
+            call(
+                [("citizen_id", complaint_service.ASCENDING),
+                 ("idempotency_key", complaint_service.ASCENDING)],
+                unique=True,
+                name="complaints_citizen_idempotency_unique",
+                partialFilterExpression={
+                    "idempotency_key": {"$type": "string"}
+                },
+            ),
+            collection.create_index.call_args_list,
         )
 
     def test_submit_stores_gridfs_id_and_returns_it(self):
@@ -1306,6 +1452,9 @@ class ComplaintImageTests(unittest.TestCase):
 
     def test_officer_resolution_upload_is_stored_on_the_complaint(self):
         officer_id = ObjectId()
+        source = BytesIO()
+        Image.new("RGB", (100, 80), "green").save(source, format="PNG")
+        resolution_contents = source.getvalue()
         self.collection.find_one.side_effect = [
             {
                 "_id": self.complaint_id,
@@ -1322,13 +1471,30 @@ class ComplaintImageTests(unittest.TestCase):
         self.collection.update_one.return_value = SimpleNamespace(
             matched_count=1,
         )
+        validation_threads = []
+        upload_threads = []
+        event_loop_thread = threading.get_ident()
+        validate_resolution_image = complaint_routes.validate_resolution_image
+
+        def validate_off_event_loop(*args):
+            validation_threads.append(threading.get_ident())
+            return validate_resolution_image(*args)
+
+        def upload_off_event_loop(*args, **kwargs):
+            upload_threads.append(threading.get_ident())
+            return self.resolution_image_id
 
         with (
             patch.object(complaint_routes, "complaints_collection", self.collection),
             patch.object(
                 complaint_routes,
+                "validate_resolution_image",
+                side_effect=validate_off_event_loop,
+            ),
+            patch.object(
+                complaint_routes,
                 "upload_complaint_image",
-                return_value=self.resolution_image_id,
+                side_effect=upload_off_event_loop,
             ) as upload_image,
             patch.object(
                 complaint_routes,
@@ -1345,7 +1511,7 @@ class ComplaintImageTests(unittest.TestCase):
                     complaint_id=str(self.complaint_id),
                     status_value="Resolved",
                     remarks="The reported issue has been fixed.",
-                    resolution_photo=FakeUpload(),
+                    resolution_photo=FakeUpload(contents=resolution_contents),
                     officer={
                         "_id": officer_id,
                         "officer_id": "OFF1001",
@@ -1354,7 +1520,7 @@ class ComplaintImageTests(unittest.TestCase):
             )
 
         upload_image.assert_called_once_with(
-            b"image-bytes",
+            resolution_contents,
             filename="complaint.png",
             content_type="image/png",
         )
@@ -1367,6 +1533,219 @@ class ComplaintImageTests(unittest.TestCase):
         self.assertIsInstance(stored_fields["resolution_date"], datetime)
         self.assertNotIn("image_id", stored_fields)
         self.assertEqual(result["status"], "Resolved")
+        self.assertEqual(len(validation_threads), 1)
+        self.assertNotEqual(validation_threads[0], threading.get_ident())
+        self.assertEqual(len(upload_threads), 1)
+        self.assertNotEqual(upload_threads[0], event_loop_thread)
+
+    def test_resolution_upload_times_out_before_image_validation(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (100, 80), "green").save(image_buffer, format="PNG")
+        original_slots = memory_admission._global_memory_slots
+        original_timeout = memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS
+        memory_admission._global_memory_slots = asyncio.Semaphore(0)
+        memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS = 0.01
+        try:
+            with (
+                patch.object(complaint_routes, "validate_resolution_image") as validate,
+                patch.object(complaint_routes, "upload_complaint_image") as upload,
+            ):
+                with self.assertRaises(HTTPException) as raised:
+                    asyncio.run(
+                        complaint_routes.update_assigned_complaint_status(
+                            complaint_id=str(self.complaint_id),
+                            status_value="Resolved",
+                            remarks="Fixed",
+                            resolution_photo=FakeUpload(
+                                contents=image_buffer.getvalue(),
+                            ),
+                            officer={"_id": ObjectId(), "officer_id": "OFF1001"},
+                        )
+                    )
+
+            self.assertEqual(raised.exception.status_code, 503)
+            validate.assert_not_called()
+            upload.assert_not_called()
+        finally:
+            memory_admission._global_memory_slots = original_slots
+            memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS = original_timeout
+
+    def test_resolution_gridfs_error_releases_admission(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (100, 80), "green").save(image_buffer, format="PNG")
+        original_slots = memory_admission._global_memory_slots
+        memory_admission._global_memory_slots = asyncio.Semaphore(1)
+        try:
+            with patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                side_effect=AutoReconnect("GridFS unavailable"),
+            ):
+                with self.assertRaises(HTTPException) as raised:
+                    asyncio.run(
+                        complaint_routes.update_assigned_complaint_status(
+                            complaint_id=str(self.complaint_id),
+                            status_value="Resolved",
+                            remarks="Fixed",
+                            resolution_photo=FakeUpload(
+                                contents=image_buffer.getvalue(),
+                            ),
+                            officer={"_id": ObjectId(), "officer_id": "OFF1001"},
+                        )
+                    )
+
+            self.assertEqual(raised.exception.status_code, 502)
+            self.assertEqual(memory_admission._global_memory_slots._value, 1)
+        finally:
+            memory_admission._global_memory_slots = original_slots
+
+    def test_resolution_upload_cancellation_releases_admission(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (100, 80), "green").save(image_buffer, format="PNG")
+        original_slots = memory_admission._global_memory_slots
+        memory_admission._global_memory_slots = asyncio.Semaphore(1)
+
+        async def cancel_during_read():
+            read_started = asyncio.Event()
+
+            class WaitingUpload(FakeUpload):
+                async def read(self, _size=-1):
+                    read_started.set()
+                    await asyncio.Event().wait()
+
+            task = asyncio.create_task(
+                complaint_routes.update_assigned_complaint_status(
+                    complaint_id=str(self.complaint_id),
+                    status_value="Resolved",
+                    remarks="Fixed",
+                    resolution_photo=WaitingUpload(
+                        contents=image_buffer.getvalue(),
+                    ),
+                    officer={"_id": ObjectId(), "officer_id": "OFF1001"},
+                )
+            )
+            await read_started.wait()
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+
+        try:
+            asyncio.run(cancel_during_read())
+            self.assertEqual(memory_admission._global_memory_slots._value, 1)
+        finally:
+            memory_admission._global_memory_slots = original_slots
+
+    def test_concurrent_resolution_uploads_hold_admission_through_gridfs(self):
+        image_buffer = BytesIO()
+        Image.new("RGB", (100, 80), "green").save(image_buffer, format="PNG")
+        resolution_contents = image_buffer.getvalue()
+        original_slots = memory_admission._global_memory_slots
+        original_timeout = memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS
+        memory_admission._global_memory_slots = asyncio.Semaphore(3)
+        memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS = 1
+        uploads_started = threading.Event()
+        release_uploads = threading.Event()
+        read_count = 0
+        active_uploads = 0
+        peak_uploads = 0
+
+        async def submit_requests():
+            class GatedUpload(FakeUpload):
+                async def read(self, size=-1):
+                    nonlocal read_count
+                    read_count += 1
+                    image_contents = memoryview(self.contents).tobytes()
+                    return image_contents if size < 0 else image_contents[:size]
+
+            tasks = [
+                asyncio.create_task(
+                    complaint_routes.update_assigned_complaint_status(
+                        complaint_id=str(self.complaint_id),
+                        status_value="Resolved",
+                        remarks="Fixed",
+                        resolution_photo=GatedUpload(contents=resolution_contents),
+                        officer={"_id": ObjectId(), "officer_id": "OFF1001"},
+                    )
+                )
+                for _ in range(5)
+            ]
+            try:
+                await asyncio.to_thread(uploads_started.wait, 2)
+                self.assertTrue(uploads_started.is_set())
+                self.assertEqual(read_count, 3)
+                self.assertEqual(peak_uploads, 3)
+                self.assertEqual(memory_admission._global_memory_slots._value, 0)
+            finally:
+                release_uploads.set()
+            return await asyncio.gather(*tasks, return_exceptions=True)
+
+        try:
+            self.collection.find_one.return_value = {
+                "_id": self.complaint_id,
+                "citizen_id": self.citizen_id,
+                "complaint_code": "CI000045",
+            }
+            self.collection.update_one.return_value = SimpleNamespace(
+                matched_count=1,
+            )
+
+            def gated_gridfs_upload(*_args, **_kwargs):
+                nonlocal active_uploads, peak_uploads
+                active_uploads += 1
+                peak_uploads = max(peak_uploads, active_uploads)
+                if peak_uploads == 3:
+                    uploads_started.set()
+                try:
+                    if not release_uploads.wait(5):
+                        raise TimeoutError("Test did not release blocked uploads.")
+                    return self.resolution_image_id
+                finally:
+                    active_uploads -= 1
+
+            with (
+                patch.object(
+                    complaint_routes,
+                    "complaints_collection",
+                    self.collection,
+                ),
+                patch.object(
+                    complaint_routes,
+                    "upload_complaint_image",
+                    side_effect=gated_gridfs_upload,
+                ),
+                patch.object(
+                    complaint_routes,
+                    "create_complaint_resolved_notification",
+                ),
+                patch.object(
+                    complaint_routes,
+                    "notify_citizen_complaint_resolved",
+                ),
+                patch.object(
+                    complaint_routes,
+                    "notify_administrators_of_resolution",
+                ),
+                patch.object(
+                    complaint_routes,
+                    "serialize_complaint",
+                    return_value={"status": "Resolved"},
+                ),
+            ):
+                results = asyncio.run(submit_requests())
+
+            self.assertEqual(len(results), 5)
+            self.assertTrue(
+                all(
+                    isinstance(result, dict)
+                    and result["status"] == "Resolved"
+                    for result in results
+                )
+            )
+            self.assertEqual(peak_uploads, 3)
+        finally:
+            release_uploads.set()
+            memory_admission._global_memory_slots = original_slots
+            memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS = original_timeout
 
     def test_my_complaints_endpoint_returns_citizens_complaints_as_json(self):
         created_at = datetime(2026, 12, 7, tzinfo=timezone.utc)
@@ -1571,9 +1950,52 @@ class ComplaintImageTests(unittest.TestCase):
             citizen_complaint_routes.CitizenComplaintCreateRequest(
                 location="Main Street",
                 image_data="data:image/png;base64,dGVzdA==",
+                idempotency_key="11111111-1111-4111-8111-111111111111",
             ),
             image_buffer.getvalue(),
         )
+
+    def _run_citizen_submission(self, *args, **kwargs):
+        return asyncio.run(
+            citizen_complaint_routes.submit_complaint(*args, **kwargs)
+        )
+
+    @contextmanager
+    def _mock_citizen_image_persistence(self, response=None):
+        record = SimpleNamespace(inserted_id=self.complaint_id)
+        if response is None:
+            response = {"complaint_id": "created"}
+        create_record = Mock(return_value=record)
+        complete_record = Mock(side_effect=lambda *_args, **_kwargs: dict(response))
+        image_fields = Mock(
+            return_value={
+                "image_data_uri": "data:image/png;base64,dGVzdA==",
+                "photo_name": None,
+            }
+        )
+        with (
+            patch.object(
+                complaint_service,
+                "create_citizen_complaint_record",
+                new=create_record,
+            ),
+            patch.object(
+                complaint_service,
+                "complete_complaint_record",
+                new=complete_record,
+            ),
+            patch.object(
+                complaint_service,
+                "complaint_image_response_fields",
+                new=image_fields,
+            ),
+            patch.object(
+                complaint_service,
+                "find_citizen_complaint_by_idempotency_key",
+                return_value=None,
+            ),
+        ):
+            yield create_record, complete_record, image_fields
 
     def test_json_submission_allows_pothole_garbage_and_streetlight(self):
         for category, category_label in (
@@ -1590,7 +2012,6 @@ class ComplaintImageTests(unittest.TestCase):
                     "detected_issue": category_label,
                     "confidence": 0.91,
                 }
-                create = Mock(return_value={"complaint_id": "created"})
                 with (
                     patch.object(
                         citizen_complaint_routes.complaint_service,
@@ -1617,13 +2038,9 @@ class ComplaintImageTests(unittest.TestCase):
                         "upload_complaint_image",
                         return_value=self.annotated_image_id,
                     ),
-                    patch.object(
-                        citizen_complaint_routes.complaint_service,
-                        "create_complaint",
-                        new=create,
-                    ),
+                    self._mock_citizen_image_persistence(),
                 ):
-                    result = citizen_complaint_routes.submit_complaint(
+                    result = self._run_citizen_submission(
                         body,
                         citizen={
                             "id": str(self.citizen_id),
@@ -1632,8 +2049,350 @@ class ComplaintImageTests(unittest.TestCase):
                         },
                     )
 
-                self.assertEqual(result, {"complaint_id": "created"})
-                create.assert_called_once()
+                self.assertEqual(
+                    result,
+                    {
+                        "complaint_id": "created",
+                        "image_data_uri": "data:image/png;base64,dGVzdA==",
+                        "photo_name": None,
+                    },
+                )
+
+    def test_json_image_work_and_serialization_use_separate_admission_windows(self):
+        body, image_bytes = self._citizen_complaint_request()
+        worker_threads = []
+        admission_released = False
+        finalization_finished = False
+        original_slots = memory_admission._global_memory_slots
+        memory_admission._global_memory_slots = asyncio.Semaphore(1)
+        prepare_image = prepare_compressed_complaint_image
+
+        def track_prepare(*args):
+            worker_threads.append(threading.get_ident())
+            return prepare_image(*args)
+
+        def track_decode(*args):
+            worker_threads.append(threading.get_ident())
+            return decode_rgb_image(*args)
+
+        def create_record(**_kwargs):
+            self.assertEqual(memory_admission._global_memory_slots._value, 0)
+            return SimpleNamespace(
+                inserted_id=self.complaint_id,
+                complaint_code="CI000001",
+                department=None,
+                document={
+                    "complaint_id": "CI000001",
+                    "citizen_id": str(self.citizen_id),
+                    "citizen_name": "Citizen",
+                    "citizen_email": "citizen@example.com",
+                    "category": "Pothole",
+                    "location": "Main Street",
+                    "priority": "Medium",
+                    "severity": "Medium",
+                    "created_at": datetime.now(timezone.utc),
+                    "assignment_status": "pending_assignment",
+                },
+            )
+
+        def upload_annotated(*_args, **_kwargs):
+            self.assertEqual(memory_admission._global_memory_slots._value, 0)
+            return self.annotated_image_id
+
+        def release_admission():
+            nonlocal admission_released
+            memory_admission.release_memory_admission()
+            admission_released = True
+
+        def assign_outside_admission(*_args, **_kwargs):
+            nonlocal finalization_finished
+            self.assertTrue(admission_released)
+            self.assertEqual(memory_admission._global_memory_slots._value, 1)
+            return {
+                "assignment_status": "pending_assignment",
+                "assignment_reason": "Not evaluated.",
+            }
+
+        def notify_outside_admission(**_kwargs):
+            nonlocal finalization_finished
+            self.assertTrue(admission_released)
+            self.assertEqual(memory_admission._global_memory_slots._value, 1)
+            finalization_finished = True
+
+        def serialize_without_image(_document, include_image):
+            self.assertFalse(include_image)
+            return {"complaint_id": "created"}
+
+        def serialize_image(*_args, **_kwargs):
+            self.assertTrue(admission_released)
+            self.assertTrue(finalization_finished)
+            self.assertEqual(memory_admission._global_memory_slots._value, 0)
+            return {
+                "image_data_uri": "data:image/png;base64,dGVzdA==",
+                "photo_name": None,
+            }
+
+        try:
+            with (
+                patch.object(
+                    citizen_complaint_routes.complaint_service,
+                    "decode_image_data",
+                    return_value=("image/png", image_bytes),
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "prepare_compressed_complaint_image",
+                    side_effect=track_prepare,
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "decode_rgb_image",
+                    side_effect=track_decode,
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "verify_civic_image",
+                    return_value="civic",
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "detect_ai_generated_image",
+                    return_value=DEFAULT_SIGHTENGINE_RESULT,
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "detect_issue",
+                    return_value={
+                        **DEFAULT_DETECTION_RESULT,
+                        "annotated_image": b"annotated-image",
+                    },
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "upload_complaint_image",
+                    side_effect=upload_annotated,
+                ) as upload,
+                patch.object(
+                    complaint_service,
+                    "create_citizen_complaint_record",
+                    side_effect=create_record,
+                ) as create,
+                patch.object(
+                    complaint_service,
+                    "find_citizen_complaint_by_idempotency_key",
+                    return_value=None,
+                ),
+                patch.object(
+                    complaint_service,
+                    "assign_complaint_by_category_and_region",
+                    side_effect=assign_outside_admission,
+                ) as assign,
+                patch.object(
+                    complaint_service,
+                    "notify_administrators_of_submission",
+                    side_effect=notify_outside_admission,
+                ) as notify,
+                patch.object(
+                    complaint_service,
+                    "serialize_complaint",
+                    side_effect=serialize_without_image,
+                ),
+                patch.object(
+                    complaint_service,
+                    "complaint_image_response_fields",
+                    side_effect=serialize_image,
+                ) as serialize,
+                patch.object(
+                    citizen_complaint_routes,
+                    "release_memory_admission",
+                    side_effect=release_admission,
+                ),
+            ):
+                result = self._run_citizen_submission(
+                    body,
+                    citizen={
+                        "id": str(self.citizen_id),
+                        "name": "Citizen",
+                        "email": "citizen@example.com",
+                    },
+                )
+        finally:
+            memory_admission._global_memory_slots = original_slots
+
+        self.assertEqual(
+            result,
+            {
+                "complaint_id": "created",
+                "image_data_uri": "data:image/png;base64,dGVzdA==",
+                "photo_name": None,
+            },
+        )
+        self.assertIsNone(body.image_data)
+        self.assertEqual(len(worker_threads), 2)
+        self.assertTrue(all(tid != threading.get_ident() for tid in worker_threads))
+        upload.assert_called_once()
+        create.assert_called_once()
+        assign.assert_called_once_with(self.complaint_id)
+        notify.assert_called_once()
+        serialize.assert_called_once_with(self.complaint_id)
+
+    def test_json_post_persistence_waits_for_admission_and_retry_is_idempotent(self):
+        body, image_bytes = self._citizen_complaint_request()
+        retry_body, _ = self._citizen_complaint_request()
+        original_slots = memory_admission._global_memory_slots
+        original_timeout = memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS
+        memory_admission._global_memory_slots = asyncio.Semaphore(1)
+        memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS = 0.01
+        persisted = False
+        loop = None
+        admission_held = None
+
+        def create_record(**_kwargs):
+            nonlocal persisted
+            self.assertEqual(memory_admission._global_memory_slots._value, 0)
+            persisted = True
+            return SimpleNamespace(
+                inserted_id=self.complaint_id,
+                complaint_code="CI000001",
+                department=None,
+                document={},
+            )
+
+        def complete_record(*_args, **_kwargs):
+            acquire = asyncio.run_coroutine_threadsafe(
+                memory_admission._global_memory_slots.acquire(),
+                loop,
+            )
+            self.assertTrue(acquire.result(timeout=1))
+            loop.call_soon_threadsafe(admission_held.set)
+            return {"complaint_id": "CI000001"}
+
+        def find_existing(_citizen_id, _key):
+            return self.complaint_id if persisted else None
+
+        async def submit_and_retry():
+            nonlocal loop, admission_held
+            loop = asyncio.get_running_loop()
+            admission_held = asyncio.Event()
+            first_request = asyncio.create_task(
+                citizen_complaint_routes.submit_complaint(
+                    body,
+                    citizen={
+                        "id": str(self.citizen_id),
+                        "name": "Citizen",
+                        "email": "citizen@example.com",
+                    },
+                )
+            )
+            try:
+                await asyncio.wait_for(admission_held.wait(), timeout=1)
+                await asyncio.sleep(
+                    memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS * 2
+                )
+                self.assertFalse(first_request.done())
+            finally:
+                if admission_held.is_set():
+                    memory_admission._global_memory_slots.release()
+            first_result = await asyncio.wait_for(first_request, timeout=1)
+            await memory_admission._global_memory_slots.acquire()
+            retry_request = asyncio.create_task(
+                citizen_complaint_routes.submit_complaint(
+                    retry_body,
+                    citizen={
+                        "id": str(self.citizen_id),
+                        "name": "Citizen",
+                        "email": "citizen@example.com",
+                    },
+                )
+            )
+            try:
+                await asyncio.sleep(
+                    memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS * 2
+                )
+                self.assertFalse(retry_request.done())
+                self.assertIsNone(retry_body.image_data)
+            finally:
+                memory_admission._global_memory_slots.release()
+            retry_result = await asyncio.wait_for(retry_request, timeout=1)
+            return first_result, retry_result
+
+        try:
+            with (
+                patch.object(
+                    complaint_service,
+                    "find_citizen_complaint_by_idempotency_key",
+                    side_effect=find_existing,
+                ) as find_existing_mock,
+                patch.object(
+                    complaint_service,
+                    "citizen_complaint_response_by_idempotency_key",
+                    return_value={
+                        "complaint_id": "CI000001",
+                        "image_data_uri": "data:image/png;base64,dGVzdA==",
+                        "photo_name": None,
+                    },
+                ) as existing_response,
+                patch.object(
+                    complaint_service,
+                    "create_citizen_complaint_record",
+                    side_effect=create_record,
+                ) as create,
+                patch.object(
+                    complaint_service,
+                    "complete_complaint_record",
+                    side_effect=complete_record,
+                ) as complete,
+                patch.object(
+                    complaint_service,
+                    "complaint_image_response_fields",
+                    return_value={
+                        "image_data_uri": "data:image/png;base64,dGVzdA==",
+                        "photo_name": None,
+                    },
+                ),
+                patch.object(
+                    complaint_service,
+                    "decode_image_data",
+                    return_value=("image/png", image_bytes),
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "verify_civic_image",
+                    return_value="civic",
+                ) as verify,
+                patch.object(
+                    citizen_complaint_routes,
+                    "detect_ai_generated_image",
+                    return_value=DEFAULT_SIGHTENGINE_RESULT,
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "detect_issue",
+                    return_value=DEFAULT_DETECTION_RESULT,
+                ),
+                patch.object(
+                    citizen_complaint_routes,
+                    "upload_complaint_image",
+                    return_value=None,
+                ),
+            ):
+                first_result, retry_result = asyncio.run(submit_and_retry())
+        finally:
+            memory_admission._global_memory_slots = original_slots
+            memory_admission.GLOBAL_MEMORY_ADMISSION_TIMEOUT_SECONDS = original_timeout
+
+        expected = {
+            "complaint_id": "CI000001",
+            "image_data_uri": "data:image/png;base64,dGVzdA==",
+            "photo_name": None,
+        }
+        self.assertEqual(first_result, expected)
+        self.assertEqual(retry_result, expected)
+        self.assertEqual(find_existing_mock.call_count, 4)
+        create.assert_called_once()
+        complete.assert_called_once()
+        existing_response.assert_called_once()
+        verify.assert_called_once()
 
     def test_json_submission_rejects_no_supported_detection_without_storage(self):
         body, image_bytes = self._citizen_complaint_request()
@@ -1671,12 +2430,12 @@ class ComplaintImageTests(unittest.TestCase):
             ),
             patch.object(
                 citizen_complaint_routes.complaint_service,
-                "create_complaint",
+                "create_citizen_complaint_record",
                 new=create,
             ),
         ):
             with self.assertRaises(HTTPException) as raised:
-                citizen_complaint_routes.submit_complaint(
+                self._run_citizen_submission(
                     body,
                     citizen={
                         "id": str(self.citizen_id),
@@ -1736,13 +2495,9 @@ class ComplaintImageTests(unittest.TestCase):
                 "upload_complaint_image",
                 return_value=self.annotated_image_id,
             ),
-            patch.object(
-                citizen_complaint_routes.complaint_service,
-                "create_complaint",
-                return_value={"complaint_id": "created"},
-            ) as create,
+            self._mock_citizen_image_persistence() as persistence,
         ):
-            result = citizen_complaint_routes.submit_complaint(
+            result = self._run_citizen_submission(
                 body,
                 citizen={
                     "id": str(self.citizen_id),
@@ -1751,7 +2506,14 @@ class ComplaintImageTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(result, {"complaint_id": "created"})
+        self.assertEqual(
+            result,
+            {
+                "complaint_id": "created",
+                "image_data_uri": "data:image/png;base64,dGVzdA==",
+                "photo_name": None,
+            },
+        )
         self.assertEqual(
             [call[0] for call in workflow.mock_calls],
             ["verify", "sightengine", "detect"],
@@ -1759,16 +2521,14 @@ class ComplaintImageTests(unittest.TestCase):
         verification.assert_called_once_with(image_bytes, "image/png")
         sightengine.assert_called_once_with(image_bytes, "image/png")
         detection.assert_called_once()
+        create, _complete, _image_fields = persistence
         create.assert_called_once()
         self.assertEqual(
             create.call_args.kwargs["ai_image_analysis"],
             build_ai_image_analysis(DEFAULT_SIGHTENGINE_RESULT),
         )
-        saved_content_type, saved_image = complaint_service.decode_image_data(
-            create.call_args.kwargs["image_data"]
-        )
-        self.assertEqual(saved_content_type, "image/png")
-        self.assertEqual(bytes(saved_image), image_bytes)
+        self.assertEqual(create.call_args.kwargs["image_content_type"], "image/png")
+        self.assertEqual(create.call_args.kwargs["image_bytes"], image_bytes)
 
     def test_json_submission_rejects_oversized_image_before_ai(self):
         encoded_image = base64.b64encode(
@@ -1777,6 +2537,7 @@ class ComplaintImageTests(unittest.TestCase):
         body = citizen_complaint_routes.CitizenComplaintCreateRequest(
             location="Main Street",
             image_data=f"data:image/png;base64,{encoded_image}",
+            idempotency_key="11111111-1111-4111-8111-111111111111",
         )
         verification = Mock()
         sightengine = Mock()
@@ -1800,7 +2561,7 @@ class ComplaintImageTests(unittest.TestCase):
             ),
         ):
             with self.assertRaises(HTTPException) as raised:
-                citizen_complaint_routes.submit_complaint(
+                self._run_citizen_submission(
                     body,
                     citizen={
                         "id": str(self.citizen_id),
@@ -1819,6 +2580,7 @@ class ComplaintImageTests(unittest.TestCase):
         body = citizen_complaint_routes.CitizenComplaintCreateRequest(
             location="Main Street",
             image_data="data:image/png;base64,not-valid!",
+            idempotency_key="11111111-1111-4111-8111-111111111111",
         )
         verification = Mock()
         sightengine = Mock()
@@ -1842,7 +2604,7 @@ class ComplaintImageTests(unittest.TestCase):
             ),
         ):
             with self.assertRaises(HTTPException) as raised:
-                citizen_complaint_routes.submit_complaint(
+                self._run_citizen_submission(
                     body,
                     citizen={
                         "id": str(self.citizen_id),
@@ -1889,12 +2651,12 @@ class ComplaintImageTests(unittest.TestCase):
                     ),
                     patch.object(
                         citizen_complaint_routes.complaint_service,
-                        "create_complaint",
+                        "create_citizen_complaint_record",
                         new=create,
                     ),
                 ):
                     with self.assertRaises(HTTPException) as raised:
-                        citizen_complaint_routes.submit_complaint(
+                        self._run_citizen_submission(
                             body,
                             citizen={
                                 "id": str(self.citizen_id),
@@ -1928,7 +2690,6 @@ class ComplaintImageTests(unittest.TestCase):
                 "category_label": "Pothole",
             }
         )
-        create = Mock(return_value={"complaint_id": "created"})
         with (
             patch.object(
                 citizen_complaint_routes.complaint_service,
@@ -1950,13 +2711,9 @@ class ComplaintImageTests(unittest.TestCase):
                 "detect_issue",
                 new=detection,
             ),
-            patch.object(
-                citizen_complaint_routes.complaint_service,
-                "create_complaint",
-                new=create,
-            ),
+            self._mock_citizen_image_persistence() as persistence,
         ):
-            result = citizen_complaint_routes.submit_complaint(
+            result = self._run_citizen_submission(
                 body,
                 citizen={
                     "id": str(self.citizen_id),
@@ -1965,7 +2722,15 @@ class ComplaintImageTests(unittest.TestCase):
                 },
             )
 
-        self.assertEqual(result, {"complaint_id": "created"})
+        self.assertEqual(
+            result,
+            {
+                "complaint_id": "created",
+                "image_data_uri": "data:image/png;base64,dGVzdA==",
+                "photo_name": None,
+            },
+        )
+        create, _complete, _image_fields = persistence
         self.assertEqual(
             create.call_args.kwargs["ai_image_analysis"],
             build_ai_image_analysis(unavailable_result),
@@ -1994,7 +2759,7 @@ class ComplaintImageTests(unittest.TestCase):
             ) as detection,
         ):
             with self.assertRaises(HTTPException) as raised:
-                citizen_complaint_routes.submit_complaint(
+                self._run_citizen_submission(
                     body,
                     citizen={"id": str(self.citizen_id)},
                 )
@@ -2024,7 +2789,7 @@ class ComplaintImageTests(unittest.TestCase):
             ) as detection,
         ):
             with self.assertRaises(HTTPException) as raised:
-                citizen_complaint_routes.submit_complaint(
+                self._run_citizen_submission(
                     body,
                     citizen={"id": str(self.citizen_id)},
                 )

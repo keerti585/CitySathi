@@ -59,11 +59,12 @@ def validate_resolution_image(content: bytes, content_type: str) -> ValidatedIma
         )
 
     try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(BytesIO(content)) as image:
-                actual_format = image.format
-                image.verify()
+        with BytesIO(content) as image_buffer:
+            with warnings.catch_warnings():
+                warnings.simplefilter("error", Image.DecompressionBombWarning)
+                with Image.open(image_buffer) as image:
+                    actual_format = image.format
+                    image.verify()
 
     except (
         Image.DecompressionBombError,

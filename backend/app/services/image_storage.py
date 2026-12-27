@@ -7,10 +7,7 @@ from uuid import uuid4
 
 from botocore.exceptions import BotoCoreError, ClientError
 
-from app.services.resolution_validation import (
-    ValidatedImage,
-    validate_resolution_image,
-)
+from app.services.resolution_validation import ValidatedImage
 from app.services.officer_security_services import is_production_environment
 
 logger = logging.getLogger(__name__)
@@ -49,8 +46,6 @@ class FileSystemImageStorage:
         self.root = Path(root).resolve()
 
     def save_image(self, image: ValidatedImage) -> str:
-        image = validate_resolution_image(image.content, image.content_type)
-
         reference = f"{uuid4().hex}{image.extension}"
         path = self.root / reference
         try:
@@ -160,7 +155,6 @@ class S3ImageStorage:
             ) from exc
 
     def save_image(self, image: ValidatedImage) -> str:
-        image = validate_resolution_image(image.content, image.content_type)
         reference = f"resolutions/{uuid4().hex}{image.extension}"
         try:
             self.client.put_object(
