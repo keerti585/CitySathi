@@ -30,6 +30,14 @@ DEFAULT_SIGHTENGINE_RESULT = {
     "ai_generated_score": 0.24,
     "classification": "likely_real",
 }
+DEFAULT_DETECTION_RESULT = {
+    "success": True,
+    "is_civic": True,
+    "category": "pothole",
+    "category_label": "Pothole",
+    "detected_issue": "Pothole",
+    "confidence": 0.91,
+}
 
 
 async def asgi_get(path):
@@ -314,18 +322,23 @@ class ComplaintImageTests(unittest.TestCase):
                 return_value=assignment_result,
             )
         )
-        detection_patch = (
-            patch.object(complaint_routes, "detect_issue", new=detection_mock)
-            if detection_mock is not None
-            else
-            patch.object(
+        if detection_mock is not None:
+            detection_patch = patch.object(
                 complaint_routes,
                 "detect_issue",
-                return_value=authoritative_prediction or prediction,
+                new=detection_mock,
             )
-            if prediction
-            else patch.object(complaint_routes, "detect_issue")
-        )
+        else:
+            detection_result = authoritative_prediction
+            if detection_result is None:
+                detection_result = prediction
+            if detection_result is None:
+                detection_result = DEFAULT_DETECTION_RESULT
+            detection_patch = patch.object(
+                complaint_routes,
+                "detect_issue",
+                return_value=dict(detection_result),
+            )
         if verification_mock is not None:
             verification_patch = patch.object(
                 complaint_routes,
@@ -692,8 +705,18 @@ class ComplaintImageTests(unittest.TestCase):
             stored["ai_image_analysis"],
             build_ai_image_analysis(DEFAULT_SIGHTENGINE_RESULT),
         )
-        self.assertIsNone(stored["category"])
-        self.assertNotIn("ai_analysis", stored)
+        self.assertEqual(stored["category"], DEFAULT_DETECTION_RESULT["category"])
+        self.assertEqual(
+            stored["detected_issue"],
+            DEFAULT_DETECTION_RESULT["detected_issue"],
+        )
+        self.assertEqual(stored["confidence"], DEFAULT_DETECTION_RESULT["confidence"])
+        self.assertEqual(stored["ai_analysis"], DEFAULT_DETECTION_RESULT)
+        self.assertEqual(result["category"], DEFAULT_DETECTION_RESULT["category"])
+        self.assertEqual(
+            result["detected_issue"],
+            DEFAULT_DETECTION_RESULT["detected_issue"],
+        )
         self.assertNotIn("image_url", stored)
         self.assertNotIn("image_public_id", stored)
         self.assertEqual(result["image_id"], str(self.image_id))
