@@ -1,10 +1,9 @@
 from io import BytesIO
 from pathlib import Path
 import threading
+from typing import Any
 
 from PIL import Image
-import torch
-from ultralytics import YOLO
 
 from app.ai.gemini_image_classifier import classify_civic_image
 from app.services.complaint_assignment_service import (
@@ -17,10 +16,22 @@ MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
 
 DETECTION_MODEL_PATH = MODEL_DIR / "citysathi_yolo11n_v2.pt"
 
-model = YOLO(str(DETECTION_MODEL_PATH))
-torch.set_num_threads(max(1, min(2, torch.get_num_threads())))
+_yolo_model: Any | None = None
+_yolo_model_lock = threading.Lock()
 _yolo_inference_slots = threading.BoundedSemaphore(1)
 YOLO_INFERENCE_TIMEOUT_SECONDS = 15
+
+
+def _get_yolo_model() -> Any:
+    global _yolo_model
+    with _yolo_model_lock:
+        if _yolo_model is None:
+            import torch
+            from ultralytics import YOLO
+
+            torch.set_num_threads(max(1, min(2, torch.get_num_threads())))
+            _yolo_model = YOLO(str(DETECTION_MODEL_PATH))
+        return _yolo_model
 
 
 class CivicImageVerificationUnavailable(RuntimeError):
@@ -63,6 +74,9 @@ def detect_issue(
             "AI detection is temporarily overloaded. Please try again."
         )
     try:
+        model = _get_yolo_model()
+        import torch
+
         with torch.inference_mode():
             results = model.predict(
                 source=image,
