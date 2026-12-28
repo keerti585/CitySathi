@@ -33,6 +33,34 @@ function isValidAIDetection(result) {
   );
 }
 
+function getAIDetectionErrorMessage(error, responseStatus, responseDetail, t) {
+  if (error?.name === "AbortError") {
+    return "Image verification timed out. Please try again.";
+  }
+  if (responseStatus === 400) {
+    return responseDetail || "Unsupported or invalid image format.";
+  }
+  if (responseStatus === 429) {
+    return "AI verification quota or rate limit reached. Please try again later.";
+  }
+  if (responseStatus === 504) {
+    return "AI verification timed out. Please try again.";
+  }
+  if (responseStatus === 503) {
+    if (typeof responseDetail === "string" && /api key|authentication/i.test(responseDetail)) {
+      return "AI verification authentication failed. Please contact support.";
+    }
+    if (typeof responseDetail === "string" && /model/i.test(responseDetail)) {
+      return "AI verification is temporarily unavailable because the AI model is unavailable.";
+    }
+    return responseDetail || t("complaint.aiServiceUnavailable");
+  }
+  if (error instanceof TypeError) {
+    return "Unable to reach the AI verification service. Check your connection and try again.";
+  }
+  return responseDetail || t("complaint.aiServiceUnavailable");
+}
+
 function Complaint() {
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -88,6 +116,11 @@ function Complaint() {
 
     setDetecting(true);
     setDetectionError("");
+    let timedOut = false;
+    const timeoutId = window.setTimeout(() => {
+      timedOut = true;
+      controller.abort();
+    }, 35000);
 
     updateDraft({ aiDetection: null });
 
@@ -120,7 +153,9 @@ function Complaint() {
       }
 
       if (!response.ok) {
-        throw new Error(result?.detail || "AI detection failed.");
+        const serviceError = new Error(result?.detail || "AI detection failed.");
+        serviceError.status = response.status;
+        throw serviceError;
       }
 
       if (!result?.success) {
@@ -139,16 +174,22 @@ function Complaint() {
         updateDraft({ aiDetection: result });
       }
     } catch (error) {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted && !timedOut) return;
 
       console.error("AI detection error:", error);
 
       setDetectionError(
-        error instanceof Error
-          ? error.message
-          : t("complaint.aiServiceUnavailable")
+        timedOut
+          ? "Image verification timed out. Please try again."
+          : getAIDetectionErrorMessage(
+              error,
+              error?.status,
+              error?.message,
+              t
+            )
       );
     } finally {
+      window.clearTimeout(timeoutId);
       if (analysisControllerRef.current === controller) {
         analysisControllerRef.current = null;
         setDetecting(false);

@@ -1,6 +1,11 @@
 # CitySathi Implementation Tasks
 
 ## Completed
+- Removed the duplicate Officer My Complaints listing: [MyComplaints.jsx](/D:/mini_project/CitySathi/admin-app/src/pages/officer/MyComplaints.jsx) contained separate table and mobile-card mappings over the same `filteredCivicIssues` array. Removed the extra mobile-card renderer and its responsive-only markup/CSS, retaining the existing complaints table as the sole desktop, tablet, and mobile listing with horizontal overflow on narrow screens; View Details remains connected to the existing detail action.
+- Fixed duplicate complaint rendering in Citizen → My Complaints: removed the extra inline complaint-details row and expanded-record renderer, kept the existing complaints table as the only list, removed duplicate API fetch scheduling, deduplicated records by stable complaint identity, and routed View Details into the existing complaint-tracking page so status, priority, location, deadline and photos remain available there.
+- Permanently fixed Gemini image verification startup and error handling: loaded `backend/.env` by an absolute backend-relative path, switched to the provider-confirmed available `gemini-3.5-flash-lite` model, added API-key/authentication, quota/rate-limit, timeout, model, and provider exception handling, and logged original backend exceptions without exposing provider details to users.
+- Updated `/api/ai/detect` retry handling to bypass Gemini and Sightengine caches only for explicit retry requests, while normal requests remain cached and repeated API calls are avoided.
+- Updated the Citizen Complaint page to distinguish unsupported images, service timeouts, unavailable providers, quota/rate limits, authentication failures, network failures, and provider model failures; verification remains mandatory and failed AI checks never auto-approve an image.
 - Fixed Administrator notification coverage for new submissions, duplicate merges, officer status changes, and resolutions using the existing `admin_notifications` collection.
 - Extended Administrator notifications with complaint location, severity, priority, officer, and resolution-photo metadata; notification event keys remain unique and retry-safe.
 - Added Administrator mark-read and mark-unread API support and UI controls while preserving existing 30-second notification polling and complaint-detail navigation.

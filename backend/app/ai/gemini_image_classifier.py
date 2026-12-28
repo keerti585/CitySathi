@@ -1,17 +1,19 @@
 import os
 import json
 import hashlib
+import logging
 import threading
 import time
 from collections import OrderedDict
+from pathlib import Path
 
 from dotenv import load_dotenv
 from google import genai
 from google.genai import types
 
 
-# Load environment variables
-load_dotenv()
+# Load the backend environment regardless of the process working directory.
+load_dotenv(Path(__file__).resolve().parents[2] / ".env")
 
 API_KEY = os.getenv("GEMINI_API_KEY")
 
@@ -26,10 +28,24 @@ GEMINI_CONCURRENT_LIMIT = 2
 GEMINI_WAIT_TIMEOUT_SECONDS = 10
 GEMINI_REQUEST_TIMEOUT_MS = 30_000
 _gemini_slots = threading.BoundedSemaphore(GEMINI_CONCURRENT_LIMIT)
+logger = logging.getLogger(__name__)
 
 
 class GeminiVerificationOverloaded(RuntimeError):
     pass
+
+
+class GeminiVerificationError(RuntimeError):
+    def __init__(
+        self,
+        category: str,
+        message: str,
+        *,
+        status_code: int | None = None,
+    ):
+        super().__init__(message)
+        self.category = category
+        self.status_code = status_code
 
 
 def _create_client(api_key: str | None):
@@ -99,20 +115,54 @@ def _cache_result(key: tuple[bytes, bytes], result: dict) -> None:
         while len(_result_cache) > RESULT_CACHE_MAX_ENTRIES:
             _result_cache.popitem(last=False)
 
-def classify_civic_image(image_bytes: bytes, mime_type: str):
+def _provider_error_category(exc: Exception) -> tuple[str, int | None]:
+    status_code = getattr(exc, "status_code", None)
+    if status_code is None:
+        status_code = getattr(exc, "code", None)
+    if isinstance(status_code, str):
+        try:
+            status_code = int(status_code)
+        except (TypeError, ValueError):
+            status_code = None
+
+    message = str(exc).lower()
+    if status_code in (401, 403) or any(
+        marker in message
+        for marker in ("api key", "unauthorized", "permission denied", "invalid api")
+    ):
+        return "authentication", status_code
+    if status_code in (429, 402) or any(
+        marker in message
+        for marker in ("quota", "rate limit", "resource exhausted", "too many requests")
+    ):
+        return "quota", status_code
+    if status_code == 408 or isinstance(exc, TimeoutError) or "timed out" in message:
+        return "timeout", status_code
+    if status_code == 404 or "not found" in message or "model" in message and "not supported" in message:
+        return "model_unavailable", status_code
+    return "provider_error", status_code
+
+
+def classify_civic_image(
+    image_bytes: bytes,
+    mime_type: str,
+    *,
+    force_refresh: bool = False,
+):
     """
     Classifies an uploaded image as civic, non_civic or uncertain.
     """
     if client is None:
-        return {
-            "success": False,
-            "message": "Gemini image classification is unavailable.",
-        }
+        raise GeminiVerificationError(
+            "missing_credentials",
+            "Gemini API key is not configured.",
+        )
 
     cache_key = _cache_key(image_bytes, mime_type)
-    cached_result = _get_cached_result(cache_key)
-    if cached_result is not None:
-        return cached_result
+    if not force_refresh:
+        cached_result = _get_cached_result(cache_key)
+        if cached_result is not None:
+            return cached_result
 
     if not _gemini_slots.acquire(timeout=GEMINI_WAIT_TIMEOUT_SECONDS):
         raise GeminiVerificationOverloaded(
@@ -182,11 +232,10 @@ def classify_civic_image(image_bytes: bytes, mime_type: str):
             classification = result.get("classification")
 
             if classification not in ["civic", "non_civic", "uncertain"]:
-                result = {
-                    "success": False,
-                    "message": "Invalid classification returned by Gemini"
-                }
-                return result
+                raise GeminiVerificationError(
+                    "invalid_response",
+                    "Gemini returned an invalid classification.",
+                )
 
             result = {
                 "success": True,
@@ -197,10 +246,34 @@ def classify_civic_image(image_bytes: bytes, mime_type: str):
             _cache_result(cache_key, result)
             return result
 
-        except Exception:
-            return {
-                "success": False,
-                "message": "Gemini image classification failed.",
-            }
+        except GeminiVerificationError:
+            raise
+        except Exception as exc:
+            category, status_code = _provider_error_category(exc)
+            logger.error(
+                "Gemini image verification failed: category=%s model=%s status=%s error=%s",
+                category,
+                MODEL_NAME,
+                status_code,
+                type(exc).__name__,
+                exc_info=True,
+            )
+            if category == "timeout":
+                message = "Gemini verification timed out."
+            elif category == "quota":
+                message = "Gemini quota or rate limit was reached."
+            elif category == "authentication":
+                message = "Gemini rejected the configured API key."
+            elif category == "model_unavailable":
+                message = f"Gemini model {MODEL_NAME} is unavailable."
+            elif category == "invalid_response":
+                message = "Gemini returned an invalid response."
+            else:
+                message = "Gemini image verification service is unavailable."
+            raise GeminiVerificationError(
+                category,
+                message,
+                status_code=status_code,
+            ) from exc
     finally:
         _gemini_slots.release()

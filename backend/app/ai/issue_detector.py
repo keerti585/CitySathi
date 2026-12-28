@@ -1,11 +1,15 @@
 from io import BytesIO
+import logging
 from pathlib import Path
 import threading
 from typing import Any
 
 from PIL import Image
 
-from app.ai.gemini_image_classifier import classify_civic_image
+from app.ai.gemini_image_classifier import (
+    GeminiVerificationError,
+    classify_civic_image,
+)
 from app.services.complaint_assignment_service import (
     category_label,
     normalize_category,
@@ -35,7 +39,19 @@ def _get_yolo_model() -> Any:
 
 
 class CivicImageVerificationUnavailable(RuntimeError):
-    pass
+    def __init__(
+        self,
+        message: str = "Gemini image verification is unavailable.",
+        *,
+        category: str = "provider_error",
+        status_code: int | None = None,
+    ):
+        super().__init__(message)
+        self.category = category
+        self.status_code = status_code
+
+
+logger = logging.getLogger(__name__)
 
 
 class AnnotatedImageGenerationError(RuntimeError):
@@ -46,11 +62,36 @@ class YoloInferenceOverloaded(RuntimeError):
     pass
 
 
-def verify_civic_image(image_bytes: bytes, mime_type: str) -> str:
+def verify_civic_image(
+    image_bytes: bytes,
+    mime_type: str,
+    *,
+    force_refresh: bool = False,
+) -> str:
     try:
-        result = classify_civic_image(image_bytes, mime_type)
+        if force_refresh:
+            result = classify_civic_image(
+                image_bytes,
+                mime_type,
+                force_refresh=True,
+            )
+        else:
+            result = classify_civic_image(image_bytes, mime_type)
+    except GeminiVerificationError as exc:
+        raise CivicImageVerificationUnavailable(
+            str(exc),
+            category=exc.category,
+            status_code=exc.status_code,
+        ) from exc
     except Exception as exc:
-        raise CivicImageVerificationUnavailable from exc
+        logger.error(
+            "Unexpected Gemini civic-image verification exception: %s",
+            type(exc).__name__,
+            exc_info=True,
+        )
+        raise CivicImageVerificationUnavailable(
+            "Gemini image verification is unavailable.",
+        ) from exc
 
     if not isinstance(result, dict) or result.get("success") is not True:
         raise CivicImageVerificationUnavailable
