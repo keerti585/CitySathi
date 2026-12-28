@@ -31,6 +31,7 @@ from app.services.complaint_assignment_service import (
 class FakeCollection:
     def __init__(self, documents):
         self.documents = deepcopy(documents)
+        self.find_calls = []
 
     def find_one(self, query, projection=None):
         return next(
@@ -44,6 +45,7 @@ class FakeCollection:
 
     def find(self, query=None, projection=None):
         query = query or {}
+        self.find_calls.append((deepcopy(query), deepcopy(projection)))
         return [
             deepcopy(document)
             for document in self.documents
@@ -854,7 +856,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
         self.assertEqual(stored["assigned_officer_name"], "Officer One")
         self.assertEqual(len(stored["status_history"]), 2)
 
-    def test_multiple_eligible_officers_use_lowest_load_then_officer_id(self):
+    def test_multiple_eligible_officers_use_high_priority_workload(self):
         complaint_id = ObjectId()
         boundary = {
             "type": "Polygon",
@@ -885,11 +887,18 @@ class ComplaintAssignmentTests(unittest.TestCase):
                         "status": "Pending",
                         "assignment_status": PENDING_ASSIGNMENT,
                         "assigned_officer_mongo_id": None,
+                        "priority": "High",
                         "status_history": [{"status": "Pending"}],
                     },
                     {
                         "_id": existing_complaint_id,
                         "assigned_officer_mongo_id": officers[0]["_id"],
+                        "status": "In Progress",
+                        "priority": "High",
+                    },
+                    {
+                        "_id": ObjectId(),
+                        "assigned_officer_mongo_id": officers[1]["_id"],
                         "status": "In Progress",
                         "priority": "Medium",
                     },
@@ -924,6 +933,24 @@ class ComplaintAssignmentTests(unittest.TestCase):
         with patch.multiple(complaint_assignment_service, **collections):
             assignment = assign_complaint(complaint_id)
 
+        self.assertEqual(
+            collections["complaints_collection"].find_calls,
+            [
+                (
+                    {
+                        "assigned_officer_mongo_id": {
+                            "$in": [officers[0]["_id"], officers[1]["_id"]]
+                        }
+                    },
+                    {
+                        "_id": 0,
+                        "status": 1,
+                        "assigned_officer_mongo_id": 1,
+                        "priority": 1,
+                    },
+                )
+            ],
+        )
         stored = collections["complaints_collection"].find_one(
             {"_id": complaint_id}
         )
