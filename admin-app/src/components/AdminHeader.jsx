@@ -3,7 +3,6 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { Bell, ChevronDown, Menu } from "lucide-react";
 
-import { useActivity } from "../data/complaintStore";
 import {
   ADMIN_ROLE,
   endAdminSession,
@@ -15,7 +14,6 @@ import { clearAuthoritySession } from "../services/auth";
 import {
   getAdminNotifications,
   markAdminNotificationRead,
-  markAllAdminNotificationsRead,
 } from "../services/adminNotificationService";
 import { getAdminComplaint } from "../services/adminComplaintService";
 import { getAdminSettings } from "../services/adminSettingsService";
@@ -32,7 +30,6 @@ function AdminHeader({
   const navigate = useNavigate();
 
   const settings = useSettings();
-  const activity = useActivity();
 
   const [notifOpen, setNotifOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
@@ -49,7 +46,7 @@ function AdminHeader({
 
   const refreshNotifications = useCallback(async () => {
     try {
-      const result = await getAdminNotifications(20);
+      const result = await getAdminNotifications(100);
 
       setNotifications(result.items || []);
       setUnreadCount(result.unread_count || 0);
@@ -94,7 +91,7 @@ function AdminHeader({
         }
       });
 
-    getAdminNotifications(20)
+    getAdminNotifications(100)
       .then((result) => {
         if (active) {
           setNotifications(result.items || []);
@@ -157,31 +154,20 @@ function AdminHeader({
   }, []);
 
   // Notification visibility follows the preferences saved in Settings.
-  const {
-    highPriorityAlerts,
-    assignmentUpdates,
-    statusUpdates,
-  } = settings.notifications;
+  const { highPriorityAlerts } = settings.notifications;
 
-  const alerts = highPriorityAlerts ? urgentAlerts || [] : [];
+  const alerts = highPriorityAlerts
+    ? (urgentAlerts || []).filter(
+        (complaint) =>
+          !notifications.some(
+            (item) =>
+              item.type === "complaint_high_priority" &&
+              item.complaint_id === complaint.id
+          )
+      )
+    : [];
 
-  // Backend notifications.
-  const visibleNotifications = notifications.filter((item) =>
-    item.type === "assignment_changed"
-      ? assignmentUpdates
-      : item.type === "status_changed"
-        ? statusUpdates
-        : true
-  );
-
-  // Existing session-based activity updates.
-  const updates = (activity || [])
-    .filter((item) =>
-      item.kind === "assignment"
-        ? assignmentUpdates
-        : statusUpdates
-    )
-    .slice(0, 5);
+  const visibleNotifications = notifications;
 
   // Administrator name from settings or authenticated profile.
   const settingsName = (settings.profile.name || "").trim();
@@ -228,7 +214,11 @@ function AdminHeader({
   // Mark all backend notifications as read.
   async function markAllRead() {
     try {
-      await markAllAdminNotificationsRead();
+      await Promise.all(
+        notifications
+          .filter((item) => !item.read_at)
+          .map((item) => markAdminNotificationRead(item.id))
+      );
       await refreshNotifications();
     } catch (requestError) {
       setNotificationError(
@@ -305,7 +295,7 @@ function AdminHeader({
           >
             <Bell size={18} />
 
-            {unreadCount + alerts.length + updates.length > 0 && (
+            {unreadCount + alerts.length > 0 && (
               <span className="ad-bell-dot" />
             )}
           </button>
@@ -342,7 +332,9 @@ function AdminHeader({
               )}
 
               {/* Backend notifications */}
-              {visibleNotifications.length === 0 &&
+              {highPriorityAlerts &&
+                visibleNotifications.length === 0 &&
+                alerts.length === 0 &&
                 !notificationError && (
                   <div className="ad-dropdown-footer">
                     No notifications yet.
@@ -416,39 +408,11 @@ function AdminHeader({
                 </>
               )}
 
-              {/* Session-based assignment and status updates */}
-              {(assignmentUpdates || statusUpdates) && (
-                <>
-                  <div className="ad-dropdown-title">
-                    Recent updates (this session)
-                  </div>
-
-                  {updates.length === 0 ? (
-                    <div className="ad-dropdown-footer">
-                      No assignment or status changes yet.
-                    </div>
-                  ) : (
-                    updates.map((item) => (
-                      <div
-                        key={item.id}
-                        className="ad-dropdown-item"
-                        role="menuitem"
-                        tabIndex={-1}
-                      >
-                        <span>{item.text}</span>
-                      </div>
-                    ))
-                  )}
-                </>
-              )}
-
-              {!highPriorityAlerts &&
-                !assignmentUpdates &&
-                !statusUpdates && (
+              {!highPriorityAlerts && visibleNotifications.length === 0 && (
                   <div className="ad-dropdown-footer">
-                    All notifications are turned off. Change this in Settings.
+                    High-priority alerts are turned off in Settings.
                   </div>
-                )}
+              )}
 
               <button
                 type="button"

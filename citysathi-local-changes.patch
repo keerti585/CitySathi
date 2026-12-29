@@ -1,0 +1,1346 @@
+diff --git a/backend/.env.example b/backend/.env.example
+index a51f00b..c9171c1 100644
+--- a/backend/.env.example
++++ b/backend/.env.example
+@@ -20,6 +20,8 @@ AWS_SESSION_TOKEN=
+ ADMIN_ID=admin
+ ADMIN_PASSWORD_HASH=generate-with-pwdlib-argon2
+ GOOGLE_CLIENT_ID=
++SIGHTENGINE_API_USER=
++SIGHTENGINE_API_SECRET=
+ SMTP_EMAIL=
+ SMTP_APP_PASSWORD=
+ CORS_ALLOWED_ORIGINS=https://your-citizen-app.example.com,https://your-admin-app.example.com
+diff --git a/backend/README.md b/backend/README.md
+index e380cf2..ee797f8 100644
+--- a/backend/README.md
++++ b/backend/README.md
+@@ -22,6 +22,7 @@ Copy `.env.example` to `.env`. Set:
+ - `OFFICER_ACTIVATION_SECRET` to a different random secret of at least 32 characters.
+ - `ADMIN_ID` and `ADMIN_PASSWORD_HASH` for the administrator sign-in.
+ - `OFFICER_ACTIVATION_CODE_EXPIRY_HOURS` to an integer from 1 through 8760 (default: 168).
++- `SIGHTENGINE_API_USER` and `SIGHTENGINE_API_SECRET` for AI-generated-image detection. If unavailable, complaints are accepted for manual image review; keep both values in environment configuration and never commit credentials.
+ 
+ Generate the administrator Argon2 password hash without putting the plaintext password in shell history:
+ 
+diff --git a/backend/app/ai/ai_routes.py b/backend/app/ai/ai_routes.py
+index 2d7a523..427358d 100644
+--- a/backend/app/ai/ai_routes.py
++++ b/backend/app/ai/ai_routes.py
+@@ -1,3 +1,4 @@
++import io
+ import logging
+ 
+ from fastapi import APIRouter, UploadFile, File, HTTPException
+@@ -12,8 +13,6 @@ from .sightengine_image_detector import (
+     detect_ai_generated_image,
+ )
+ 
+-import io
+-
+ logger = logging.getLogger(__name__)
+ 
+ router = APIRouter(
+@@ -24,7 +23,8 @@ router = APIRouter(
+ 
+ @router.post("/detect")
+ async def detect_civic_issue(
+-    file: UploadFile = File(...)
++    file: UploadFile = File(...),
++    retry: bool = False,
+ ):
+ 
+     if not file.content_type or not file.content_type.startswith("image/"):
+@@ -74,34 +74,28 @@ async def detect_civic_issue(
+             ),
+         }
+ 
+-    sightengine_exception = False
+     try:
+-        sightengine_result = detect_ai_generated_image(
+-            image_bytes,
+-            file.content_type,
+-        )
++        if retry:
++            sightengine_result = detect_ai_generated_image(
++                image_bytes,
++                file.content_type,
++                force_refresh=True,
++            )
++        else:
++            sightengine_result = detect_ai_generated_image(
++                image_bytes,
++                file.content_type,
++            )
+     except Exception as exc:
+-        logger.warning(
+-            "Sightengine image verification failed (%s); manual review is required.",
++        logger.error(
++            "Unexpected Sightengine verification error (%s).",
+             type(exc).__name__,
+         )
+-        sightengine_exception = True
+-        sightengine_result = None
+-
+-    ai_image_analysis = build_ai_image_analysis(sightengine_result)
+-    if (
+-        ai_image_analysis["verification_status"] == "unavailable"
+-        and not sightengine_exception
+-    ):
+-        logger.warning(
+-            "Sightengine image verification is unavailable; manual review is required."
+-        )
+-
+-    if ai_image_analysis["verification_status"] == "unavailable":
+         raise HTTPException(
+-            status_code=503,
+-            detail="Image verification is temporarily unavailable. Please try again.",
+-        )
++            status_code=500,
++            detail="Image verification failed due to an internal error.",
++        ) from None
++    ai_image_analysis = build_ai_image_analysis(sightengine_result)
+     if ai_image_analysis["classification"] == "ai_generated":
+         raise HTTPException(
+             status_code=422,
+@@ -116,6 +110,7 @@ async def detect_civic_issue(
+         ai_generated_score=ai_image_analysis["ai_generated_score"],
+         ai_image_classification=ai_image_analysis["classification"],
+         ai_image_review_required=ai_image_analysis["review_required"],
++        ai_image_verification_status=ai_image_analysis["verification_status"],
+     )
+ 
+     return result
+\ No newline at end of file
+diff --git a/backend/app/ai/sightengine_image_detector.py b/backend/app/ai/sightengine_image_detector.py
+index fd6525d..43ebe15 100644
+--- a/backend/app/ai/sightengine_image_detector.py
++++ b/backend/app/ai/sightengine_image_detector.py
+@@ -1,5 +1,10 @@
++import hashlib
++import logging
+ import math
+ import os
++import threading
++import time
++from collections import OrderedDict
+ from pathlib import Path
+ from typing import Any
+ 
+@@ -10,21 +15,153 @@ from dotenv import load_dotenv
+ SIGHTENGINE_API_URL = "https://api.sightengine.com/1.0/check.json"
+ REQUEST_TIMEOUT = (5, 20)
+ AI_GENERATED_THRESHOLD = 0.80
++RESULT_CACHE_TTL_SECONDS = 300
++FAILURE_CACHE_TTL_SECONDS = 30
++RESULT_CACHE_MAX_ENTRIES = 128
+ 
+ load_dotenv(Path(__file__).resolve().parents[2] / ".env")
+ 
++logger = logging.getLogger(__name__)
++_result_cache: OrderedDict[
++    tuple[bytes, bytes], tuple[float, dict[str, Any]]
++] = OrderedDict()
++_result_cache_lock = threading.Lock()
+ 
+-def detect_ai_generated_image(image_bytes: bytes, mime_type: str) -> dict[str, Any]:
+-    """Return the Sightengine AI-generated score without rejecting the image."""
++
++def _unavailable_result(
++    category: str,
++    reason: str,
++    *,
++    status_code: int | None = None,
++    cache_key: tuple[bytes, bytes] | None = None,
++) -> dict[str, Any]:
++    if category == "missing_credentials":
++        logger.warning(
++            "Sightengine verification unavailable: configure "
++            "SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET."
++        )
++    elif category == "authentication":
++        logger.warning(
++            "Sightengine rejected credentials; verify "
++            "SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET%s",
++            f" (status={status_code})" if status_code is not None else "",
++        )
++    else:
++        logger.warning(
++            "Sightengine verification unavailable: category=%s%s",
++            category,
++            f", status={status_code}" if status_code is not None else "",
++        )
++    result = {
++        "success": False,
++        "ai_generated_score": None,
++        "classification": "unavailable",
++        "failure_category": category,
++        "reason": reason,
++    }
++    if cache_key is not None:
++        _cache_result(cache_key, result, FAILURE_CACHE_TTL_SECONDS)
++    return result
++
++
++def _error_category(payload: dict[str, Any]) -> str:
++    error = payload.get("error")
++    if isinstance(error, dict):
++        error_text = " ".join(
++            str(error.get(key, ""))
++            for key in ("type", "code", "message")
++        ).lower()
++    else:
++        error_text = str(error or "").lower()
++
++    if any(
++        marker in error_text
++        for marker in (
++            "auth",
++            "credential",
++            "api_user",
++            "api_secret",
++            "unauthorized",
++            "user",
++            "secret",
++            "api key",
++            "invalid key",
++        )
++    ):
++        return "authentication"
++    if any(
++        marker in error_text
++        for marker in ("quota", "usage", "rate", "limit", "credit", "balance")
++    ):
++        return "quota"
++    return "provider_error"
++
++
++def _cache_key(
++    image_bytes: bytes,
++    mime_type: str,
++    api_user: str,
++    api_secret: str,
++) -> tuple[bytes, bytes]:
++    image_digest = hashlib.sha256()
++    image_digest.update(mime_type.encode("utf-8"))
++    image_digest.update(b"\0")
++    image_digest.update(image_bytes)
++    credential_digest = hashlib.sha256(
++        api_user.encode("utf-8") + b"\0" + api_secret.encode("utf-8")
++    ).digest()
++    return image_digest.digest(), credential_digest
++
++
++def _cached_result(key: tuple[bytes, bytes]) -> dict[str, Any] | None:
++    now = time.monotonic()
++    with _result_cache_lock:
++        cached = _result_cache.get(key)
++        if cached is None:
++            return None
++        expires_at, result = cached
++        if expires_at <= now:
++            del _result_cache[key]
++            return None
++        _result_cache.move_to_end(key)
++        return result.copy()
++
++
++def _cache_result(
++    key: tuple[bytes, bytes],
++    result: dict[str, Any],
++    ttl_seconds: int = RESULT_CACHE_TTL_SECONDS,
++) -> None:
++    with _result_cache_lock:
++        _result_cache[key] = (
++            time.monotonic() + ttl_seconds,
++            result.copy(),
++        )
++        _result_cache.move_to_end(key)
++        while len(_result_cache) > RESULT_CACHE_MAX_ENTRIES:
++            _result_cache.popitem(last=False)
++
++
++def detect_ai_generated_image(
++    image_bytes: bytes,
++    mime_type: str,
++    *,
++    force_refresh: bool = False,
++) -> dict[str, Any]:
++    """Return Sightengine's score, or an explicit unavailable result."""
+     api_user = os.getenv("SIGHTENGINE_API_USER", "").strip()
+     api_secret = os.getenv("SIGHTENGINE_API_SECRET", "").strip()
+     if not api_user or not api_secret:
+-        return {
+-            "success": False,
+-            "ai_generated_score": None,
+-            "classification": "unavailable",
+-            "reason": "Sightengine credentials are not configured.",
+-        }
++        return _unavailable_result(
++            "missing_credentials",
++            "Set SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET.",
++        )
++
++    cache_key = _cache_key(image_bytes, mime_type, api_user, api_secret)
++    if not force_refresh:
++        cached_result = _cached_result(cache_key)
++        if cached_result is not None:
++            return cached_result
+ 
+     try:
+         response = requests.post(
+@@ -37,31 +174,89 @@ def detect_ai_generated_image(image_bytes: bytes, mime_type: str) -> dict[str, A
+             files={"media": ("image", image_bytes, mime_type)},
+             timeout=REQUEST_TIMEOUT,
+         )
+-        response.raise_for_status()
+-        payload = response.json()
+-    except ValueError:
+-        return {
+-            "success": False,
+-            "ai_generated_score": None,
+-            "classification": "unavailable",
+-            "reason": "Sightengine returned invalid JSON.",
+-        }
+     except requests.Timeout:
+-        return {
+-            "success": False,
+-            "ai_generated_score": None,
+-            "classification": "unavailable",
+-            "reason": "Sightengine request timed out.",
+-        }
++        return _unavailable_result(
++            "timeout",
++            "Sightengine request timed out.",
++            cache_key=cache_key,
++        )
++    except requests.ConnectionError:
++        return _unavailable_result(
++            "network",
++            "Sightengine network request failed.",
++            cache_key=cache_key,
++        )
+     except requests.RequestException:
+-        return {
+-            "success": False,
+-            "ai_generated_score": None,
+-            "classification": "unavailable",
+-            "reason": "Sightengine request failed.",
+-        }
++        return _unavailable_result(
++            "network",
++            "Sightengine request failed.",
++            cache_key=cache_key,
++        )
++
++    status_code = getattr(response, "status_code", None)
++    if not isinstance(status_code, int):
++        return _unavailable_result(
++            "invalid_response",
++            "Sightengine returned an invalid HTTP response.",
++            cache_key=cache_key,
++        )
++    if status_code >= 400:
++        if status_code in (401, 403):
++            category, reason = (
++                "authentication",
++                "Sightengine rejected credentials; verify "
++                "SIGHTENGINE_API_USER and SIGHTENGINE_API_SECRET.",
++            )
++        elif status_code in (402, 429):
++            category, reason = (
++                "quota",
++                "Sightengine account quota or rate limit was reached.",
++            )
++        elif status_code == 408:
++            category, reason = "timeout", "Sightengine request timed out."
++        else:
++            category, reason = (
++                "provider_error",
++                "Sightengine returned an unsuccessful HTTP response.",
++            )
++        return _unavailable_result(
++            category,
++            reason,
++            status_code=status_code,
++            cache_key=cache_key,
++        )
+ 
+-    image_type = payload.get("type") if isinstance(payload, dict) else None
++    try:
++        payload = response.json()
++    except ValueError:
++        return _unavailable_result(
++            "invalid_response",
++            "Sightengine returned invalid JSON.",
++            status_code=status_code,
++            cache_key=cache_key,
++        )
++
++    if not isinstance(payload, dict):
++        return _unavailable_result(
++            "invalid_response",
++            "Sightengine returned an unexpected response.",
++            status_code=status_code,
++            cache_key=cache_key,
++        )
++    if payload.get("status") != "success":
++        category = (
++            _error_category(payload)
++            if payload.get("status") == "failure"
++            else "invalid_response"
++        )
++        return _unavailable_result(
++            category,
++            "Sightengine could not verify the image.",
++            status_code=status_code,
++            cache_key=cache_key,
++        )
++
++    image_type = payload.get("type")
+     score = image_type.get("ai_generated") if isinstance(image_type, dict) else None
+     try:
+         normalized_score = float(score)
+@@ -73,19 +268,19 @@ def detect_ai_generated_image(image_bytes: bytes, mime_type: str) -> dict[str, A
+         or not math.isfinite(normalized_score)
+         or not 0 <= normalized_score <= 1
+     ):
+-        return {
+-            "success": False,
+-            "ai_generated_score": None,
+-            "classification": "unavailable",
+-            "reason": "Sightengine returned an invalid AI-generated score.",
+-        }
++        return _unavailable_result(
++            "invalid_response",
++            "Sightengine returned an invalid AI-generated score.",
++            status_code=status_code,
++            cache_key=cache_key,
++        )
+ 
+     classification = (
+         "ai_generated"
+         if normalized_score >= AI_GENERATED_THRESHOLD
+         else "likely_real"
+     )
+-    return {
++    result = {
+         "success": True,
+         "ai_generated_score": normalized_score,
+         "classification": classification,
+@@ -95,6 +290,8 @@ def detect_ai_generated_image(image_bytes: bytes, mime_type: str) -> dict[str, A
+             f"the {AI_GENERATED_THRESHOLD:.2f} threshold; classified as {classification}."
+         ),
+     }
++    _cache_result(cache_key, result)
++    return result
+ 
+ 
+ def build_ai_image_analysis(result: Any) -> dict[str, Any]:
+diff --git a/backend/app/routes/citizen_complaint_routes.py b/backend/app/routes/citizen_complaint_routes.py
+index 2b828f7..4b6efbd 100644
+--- a/backend/app/routes/citizen_complaint_routes.py
++++ b/backend/app/routes/citizen_complaint_routes.py
+@@ -172,34 +172,21 @@ def submit_complaint(
+                 detail="We couldn't verify a civic issue in this image. Please upload a clearer image.",
+             )
+ 
+-        sightengine_exception = False
+         try:
+             sightengine_result = detect_ai_generated_image(
+                 bytes(image_binary),
+                 content_type,
+             )
+         except Exception as exc:
+-            logger.warning(
+-                "Sightengine image verification failed (%s); manual review is required.",
++            logger.error(
++                "Unexpected Sightengine verification error (%s).",
+                 type(exc).__name__,
+             )
+-            sightengine_exception = True
+-            sightengine_result = None
+-
+-        ai_image_analysis = build_ai_image_analysis(sightengine_result)
+-        if (
+-            ai_image_analysis["verification_status"] == "unavailable"
+-            and not sightengine_exception
+-        ):
+-            logger.warning(
+-                "Sightengine image verification is unavailable; manual review is required."
+-            )
+-
+-        if ai_image_analysis["verification_status"] == "unavailable":
+             raise HTTPException(
+-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+-                detail="Image verification is temporarily unavailable. Please try again.",
+-            )
++                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
++                detail="Image verification failed due to an internal error.",
++            ) from None
++        ai_image_analysis = build_ai_image_analysis(sightengine_result)
+         if ai_image_analysis["classification"] == "ai_generated":
+             raise HTTPException(
+                 status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+diff --git a/backend/app/routes/complaint_routes.py b/backend/app/routes/complaint_routes.py
+index 182a386..45f9255 100644
+--- a/backend/app/routes/complaint_routes.py
++++ b/backend/app/routes/complaint_routes.py
+@@ -9,7 +9,7 @@ from typing import Literal
+ 
+ from bson import ObjectId
+ from bson.errors import InvalidId
+-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
++from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+ from fastapi.encoders import jsonable_encoder
+ from fastapi.responses import Response
+ from gridfs.errors import NoFile
+@@ -632,34 +632,22 @@ async def create_complaint(
+                 status_code=422,
+                 detail="We couldn't verify a civic issue in this image. Please upload a clearer image.",
+             )
+-        sightengine_exception = False
+         try:
+             sightengine_result = detect_ai_generated_image(
+                 image_contents,
+                 image.content_type,
+             )
+         except Exception as exc:
+-            logger.warning(
+-                "Sightengine image verification failed (%s); manual review is required.",
++            logger.error(
++                "Unexpected Sightengine verification error (%s).",
+                 type(exc).__name__,
+             )
+-            sightengine_exception = True
+-            sightengine_result = None
++            raise HTTPException(
++                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
++                detail="Image verification failed due to an internal error.",
++            ) from None
+ 
+         ai_image_analysis = build_ai_image_analysis(sightengine_result)
+-        if (
+-            ai_image_analysis["verification_status"] == "unavailable"
+-            and not sightengine_exception
+-        ):
+-            logger.warning(
+-                "Sightengine image verification is unavailable; manual review is required."
+-            )
+-
+-        if ai_image_analysis["verification_status"] == "unavailable":
+-            raise HTTPException(
+-                status_code=503,
+-                detail="Image verification is temporarily unavailable. Please try again.",
+-            )
+         if ai_image_analysis["classification"] == "ai_generated":
+             raise HTTPException(
+                 status_code=422,
+diff --git a/backend/test_ai_routes.py b/backend/test_ai_routes.py
+index 9585ad7..1b182d6 100644
+--- a/backend/test_ai_routes.py
++++ b/backend/test_ai_routes.py
+@@ -1,9 +1,11 @@
+ import asyncio
+ import unittest
+-from pathlib import Path
+-from unittest.mock import Mock, patch
++from io import BytesIO
++from unittest.mock import Mock, call, patch
+ 
+-from fastapi import HTTPException
++from fastapi import FastAPI, HTTPException
++from fastapi.testclient import TestClient
++from PIL import Image
+ 
+ from app.ai import ai_routes, issue_detector
+ from app.ai.issue_detector import CivicImageVerificationUnavailable
+@@ -21,9 +23,82 @@ class FakeImageUpload:
+ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
+     @classmethod
+     def setUpClass(cls):
+-        test_images = Path(__file__).parent / "test_images"
+-        cls.civic_image = (test_images / "streetlight.jpg").read_bytes()
+-        cls.non_civic_image = (test_images / "Image3.jpeg").read_bytes()
++        image_buffer = BytesIO()
++        Image.new("RGB", (2, 2), "white").save(image_buffer, format="JPEG")
++        cls.civic_image = image_buffer.getvalue()
++        cls.non_civic_image = cls.civic_image
++
++    def test_detect_endpoint_returns_manual_review_result(self):
++        app = FastAPI()
++        app.include_router(ai_routes.router)
++        detection = {
++            "success": True,
++            "is_civic": True,
++            "detected_issue": "pothole",
++            "category": "pothole",
++            "confidence": 0.91,
++        }
++        sightengine = Mock(
++            return_value={
++                "success": False,
++                "classification": "unavailable",
++                "failure_category": "timeout",
++            }
++        )
++        with (
++            patch.object(
++                issue_detector,
++                "classify_civic_image",
++                return_value={"success": True, "classification": "civic"},
++            ),
++            patch.object(
++                ai_routes,
++                "detect_ai_generated_image",
++                new=sightengine,
++            ),
++            patch.object(ai_routes, "detect_issue", return_value=detection),
++            TestClient(app) as client,
++        ):
++            response = client.post(
++                "/api/ai/detect",
++                files={
++                    "file": (
++                        "issue.jpg",
++                        self.civic_image,
++                        "image/jpeg",
++                    ),
++                },
++            )
++            retry_response = client.post(
++                "/api/ai/detect?retry=true",
++                files={
++                    "file": (
++                        "issue.jpg",
++                        self.civic_image,
++                        "image/jpeg",
++                    ),
++                },
++            )
++
++        self.assertEqual(response.status_code, 200)
++        self.assertTrue(response.json()["success"])
++        self.assertEqual(
++            response.json()["ai_image_classification"],
++            "unavailable",
++        )
++        self.assertTrue(response.json()["ai_image_review_required"])
++        self.assertEqual(retry_response.status_code, 200)
++        self.assertEqual(
++            sightengine.call_args_list,
++            [
++                call(self.civic_image, "image/jpeg"),
++                call(
++                    self.civic_image,
++                    "image/jpeg",
++                    force_refresh=True,
++                ),
++            ],
++        )
+ 
+     async def test_civic_image_is_verified_before_yolo_detection(self):
+         detection = {
+@@ -123,50 +198,80 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
+                         self.assertEqual(result["ai_generated_score"], score)
+                         detection.assert_called_once()
+ 
+-    async def test_sightengine_failures_block_before_yolo(self):
+-        for side_effect in (
+-            TimeoutError("private details"),
+-            {
++    async def test_sightengine_unavailable_allows_yolo_with_manual_review(self):
++        sightengine = Mock(
++            return_value={
+                 "success": False,
+                 "classification": "unavailable",
+-            },
++                "failure_category": "timeout",
++            }
++        )
++        detection = Mock(
++            return_value={
++                "success": True,
++                "is_civic": True,
++                "detected_issue": "pothole",
++                "category": "pothole",
++                "confidence": 0.91,
++            }
++        )
++        with (
++            patch.object(
++                issue_detector,
++                "classify_civic_image",
++                return_value={
++                    "success": True,
++                    "classification": "civic",
++                },
++            ),
++            patch.object(
++                ai_routes,
++                "detect_ai_generated_image",
++                new=sightengine,
++            ),
++            patch.object(ai_routes, "detect_issue", new=detection),
+         ):
+-            with self.subTest(failure=type(side_effect).__name__):
+-                sightengine = Mock()
+-                if isinstance(side_effect, Exception):
+-                    sightengine.side_effect = side_effect
+-                else:
+-                    sightengine.return_value = side_effect
+-                detection = Mock(
+-                    return_value={"success": True, "is_civic": True}
+-                )
+-                with (
+-                    patch.object(
+-                        issue_detector,
+-                        "classify_civic_image",
+-                        return_value={
+-                            "success": True,
+-                            "classification": "civic",
+-                        },
+-                    ),
+-                    patch.object(
+-                        ai_routes,
+-                        "detect_ai_generated_image",
+-                        new=sightengine,
+-                    ),
+-                    patch.object(ai_routes, "detect_issue", new=detection),
+-                ):
+-                    with self.assertRaises(HTTPException) as raised:
+-                        await ai_routes.detect_civic_issue(
+-                            FakeImageUpload(self.civic_image)
+-                        )
++            result = await ai_routes.detect_civic_issue(
++                FakeImageUpload(self.civic_image)
++            )
++
++        self.assertTrue(result["success"])
++        self.assertEqual(result["ai_image_classification"], "unavailable")
++        self.assertEqual(
++            result["ai_image_verification_status"],
++            "unavailable",
++        )
++        self.assertTrue(result["ai_image_review_required"])
++        self.assertIsNone(result["ai_generated_score"])
++        sightengine.assert_called_once()
++        detection.assert_called_once()
+ 
+-                self.assertEqual(raised.exception.status_code, 503)
+-                self.assertEqual(
+-                    raised.exception.detail,
+-                    "Image verification is temporarily unavailable. Please try again.",
++    async def test_unexpected_sightengine_exception_is_not_suppressed(self):
++        detection = Mock()
++        with (
++            patch.object(
++                issue_detector,
++                "classify_civic_image",
++                return_value={"success": True, "classification": "civic"},
++            ),
++            patch.object(
++                ai_routes,
++                "detect_ai_generated_image",
++                side_effect=RuntimeError("unexpected detector error"),
++            ),
++            patch.object(ai_routes, "detect_issue", new=detection),
++        ):
++            with self.assertRaises(HTTPException) as raised:
++                await ai_routes.detect_civic_issue(
++                    FakeImageUpload(self.civic_image)
+                 )
+-                detection.assert_not_called()
++
++        self.assertEqual(raised.exception.status_code, 500)
++        self.assertNotIn(
++            "unexpected detector error",
++            raised.exception.detail,
++        )
++        detection.assert_not_called()
+ 
+     async def test_non_civic_image_is_rejected_without_yolo(self):
+         detect = Mock()
+diff --git a/backend/test_complaint_images.py b/backend/test_complaint_images.py
+index 4cb9cfc..cac8fff 100644
+--- a/backend/test_complaint_images.py
++++ b/backend/test_complaint_images.py
+@@ -388,33 +388,63 @@ class ComplaintImageTests(unittest.TestCase):
+                 detection.assert_not_called()
+                 self.collection.insert_one.assert_not_called()
+ 
+-    def test_sightengine_failures_block_multipart_submission(self):
+-        failures = (
+-            {"sightengine_error": TimeoutError("private details")},
+-            {
+-                "sightengine_result": {
+-                    "success": False,
+-                    "classification": "unavailable",
+-                }
+-            },
++    def test_sightengine_unavailable_allows_multipart_submission_for_review(self):
++        unavailable_result = {
++            "success": False,
++            "classification": "unavailable",
++            "failure_category": "timeout",
++        }
++        prediction = {
++            "success": True,
++            "category": "pothole",
++            "detected_issue": "Pothole",
++            "confidence": 0.91,
++        }
++        with (
++            patch.object(complaint_routes, "complaints_collection", self.collection),
++            patch.object(
++                complaint_routes,
++                "generate_complaint_code",
++                return_value="CI000001",
++            ),
++            patch.object(
++                complaint_routes,
++                "upload_complaint_image",
++                return_value=self.image_id,
++            ),
++            patch.object(
++                complaint_routes,
++                "create_complaint_submitted_notification",
++            ),
++        ):
++            self.submit_complaint(
++                FakeUpload(),
++                prediction=prediction,
++                sightengine_result=unavailable_result,
++            )
++
++        stored = self.collection.insert_one.call_args.args[0]
++        self.assertEqual(
++            stored["ai_image_analysis"],
++            build_ai_image_analysis(unavailable_result),
+         )
+-        for failure in failures:
+-            with self.subTest(failure=type(failure.get("sightengine_error")).__name__):
+-                detection = Mock()
+-                with self.assertRaises(HTTPException) as raised:
+-                    self.submit_complaint(
+-                        FakeUpload(),
+-                        detection_mock=detection,
+-                        **failure,
+-                    )
++        self.assertEqual(stored["category"], "pothole")
++        self.assertEqual(
++            stored["ai_image_analysis"]["classification"],
++            "unavailable",
++        )
++        self.assertTrue(stored["ai_image_analysis"]["review_required"])
+ 
+-                self.assertEqual(raised.exception.status_code, 503)
+-                self.assertEqual(
+-                    raised.exception.detail,
+-                    "Image verification is temporarily unavailable. Please try again.",
+-                )
+-                detection.assert_not_called()
+-                self.collection.insert_one.assert_not_called()
++    def test_unexpected_sightengine_error_is_not_treated_as_unavailable(self):
++        with self.assertRaises(HTTPException) as raised:
++            self.submit_complaint(
++                FakeUpload(),
++                sightengine_error=RuntimeError("unexpected detector error"),
++            )
++
++        self.assertEqual(raised.exception.status_code, 500)
++        self.assertNotIn("unexpected detector error", raised.exception.detail)
++        self.collection.insert_one.assert_not_called()
+ 
+     def test_complaint_service_persists_sightengine_analysis(self):
+         analysis = {
+@@ -1463,61 +1493,65 @@ class ComplaintImageTests(unittest.TestCase):
+                 detection.assert_not_called()
+                 create.assert_not_called()
+ 
+-    def test_json_submission_blocks_when_sightengine_is_unavailable(self):
+-        failures = (
+-            TimeoutError("private details"),
+-            {
+-                "success": False,
+-                "classification": "unavailable",
+-            },
++    def test_json_submission_succeeds_with_manual_review_when_sightengine_is_unavailable(self):
++        body, image_bytes = self._citizen_complaint_request()
++        unavailable_result = {
++            "success": False,
++            "classification": "unavailable",
++            "failure_category": "quota",
++        }
++        detection = Mock(
++            return_value={
++                "success": True,
++                "category_label": "Pothole",
++            }
+         )
+-        for failure in failures:
+-            with self.subTest(failure=type(failure).__name__):
+-                body, image_bytes = self._citizen_complaint_request()
+-                detection = Mock()
+-                with (
+-                    patch.object(
+-                        citizen_complaint_routes.complaint_service,
+-                        "decode_image_data",
+-                        return_value=("image/png", image_bytes),
+-                    ),
+-                    patch.object(
+-                        citizen_complaint_routes,
+-                        "verify_civic_image",
+-                        return_value="civic",
+-                    ),
+-                    patch.object(
+-                        citizen_complaint_routes,
+-                        "detect_ai_generated_image",
+-                        side_effect=(
+-                            failure
+-                            if isinstance(failure, Exception)
+-                            else None
+-                        ),
+-                        return_value=(
+-                            None
+-                            if isinstance(failure, Exception)
+-                            else failure
+-                        ),
+-                    ),
+-                    patch.object(
+-                        citizen_complaint_routes,
+-                        "detect_issue",
+-                        new=detection,
+-                    ),
+-                ):
+-                    with self.assertRaises(HTTPException) as raised:
+-                        citizen_complaint_routes.submit_complaint(
+-                            body,
+-                            citizen={"id": str(self.citizen_id)},
+-                        )
++        create = Mock(return_value={"complaint_id": "created"})
++        with (
++            patch.object(
++                citizen_complaint_routes.complaint_service,
++                "decode_image_data",
++                return_value=("image/png", image_bytes),
++            ),
++            patch.object(
++                citizen_complaint_routes,
++                "verify_civic_image",
++                return_value="civic",
++            ),
++            patch.object(
++                citizen_complaint_routes,
++                "detect_ai_generated_image",
++                return_value=unavailable_result,
++            ),
++            patch.object(
++                citizen_complaint_routes,
++                "detect_issue",
++                new=detection,
++            ),
++            patch.object(
++                citizen_complaint_routes.complaint_service,
++                "create_complaint",
++                new=create,
++            ),
++        ):
++            result = citizen_complaint_routes.submit_complaint(
++                body,
++                citizen={
++                    "id": str(self.citizen_id),
++                    "name": "Citizen",
++                    "email": "citizen@example.com",
++                },
++            )
+ 
+-                self.assertEqual(raised.exception.status_code, 503)
+-                self.assertEqual(
+-                    raised.exception.detail,
+-                    "Image verification is temporarily unavailable. Please try again.",
+-                )
+-                detection.assert_not_called()
++        self.assertEqual(result, {"complaint_id": "created"})
++        self.assertEqual(
++            create.call_args.kwargs["ai_image_analysis"],
++            build_ai_image_analysis(unavailable_result),
++        )
++        self.assertTrue(
++            create.call_args.kwargs["ai_image_analysis"]["review_required"]
++        )
++        detection.assert_called_once()
+ 
+     def test_json_submission_rejects_uncertain_image_without_yolo(self):
+         body, image_bytes = self._citizen_complaint_request()
+diff --git a/backend/test_sightengine_image_detector.py b/backend/test_sightengine_image_detector.py
+index 66ef99b..cd41687 100644
+--- a/backend/test_sightengine_image_detector.py
++++ b/backend/test_sightengine_image_detector.py
+@@ -8,9 +8,16 @@ from app.ai import sightengine_image_detector
+ 
+ 
+ class SightengineImageDetectorTests(unittest.TestCase):
++    def setUp(self):
++        with sightengine_image_detector._result_cache_lock:
++            sightengine_image_detector._result_cache.clear()
++
+     def _detect_with_score(self, score):
+-        response = Mock()
+-        response.json.return_value = {"type": {"ai_generated": score}}
++        response = Mock(status_code=200)
++        response.json.return_value = {
++            "status": "success",
++            "type": {"ai_generated": score},
++        }
+         with (
+             patch.dict(
+                 os.environ,
+@@ -58,7 +65,68 @@ class SightengineImageDetectorTests(unittest.TestCase):
+             ]
+         )
+ 
+-    def test_timeout_returns_unavailable_review_required_analysis(self):
++    def test_missing_credentials_are_explicit_and_do_not_make_a_request(self):
++        with (
++            patch.dict(
++                os.environ,
++                {
++                    "SIGHTENGINE_API_USER": "",
++                    "SIGHTENGINE_API_SECRET": "",
++                },
++            ),
++            patch.object(sightengine_image_detector.requests, "post") as post,
++        ):
++            result = sightengine_image_detector.detect_ai_generated_image(
++                b"image-bytes",
++                "image/png",
++            )
++
++        self.assertEqual(result["classification"], "unavailable")
++        self.assertEqual(result["failure_category"], "missing_credentials")
++        self.assertIn("SIGHTENGINE_API_USER", result["reason"])
++        self.assertIn("SIGHTENGINE_API_SECRET", result["reason"])
++        post.assert_not_called()
++
++    def test_http_authentication_and_quota_errors_are_distinguished(self):
++        for status_code, expected_category in (
++            (401, "authentication"),
++            (403, "authentication"),
++            (402, "quota"),
++            (429, "quota"),
++            (408, "timeout"),
++            (503, "provider_error"),
++        ):
++            with self.subTest(status_code=status_code):
++                response = Mock(status_code=status_code)
++                with (
++                    patch.dict(
++                        os.environ,
++                        {
++                            "SIGHTENGINE_API_USER": "test-user",
++                            "SIGHTENGINE_API_SECRET": "test-secret",
++                        },
++                    ),
++                    patch.object(
++                        sightengine_image_detector.requests,
++                        "post",
++                        return_value=response,
++                    ),
++                ):
++                    result = sightengine_image_detector.detect_ai_generated_image(
++                        f"image-{status_code}".encode(),
++                        "image/png",
++                    )
++
++                self.assertEqual(result["classification"], "unavailable")
++                self.assertEqual(result["failure_category"], expected_category)
++                self.assertNotIn("test-secret", str(result))
++
++    def test_quota_error_in_successful_http_response_is_classified(self):
++        response = Mock(status_code=200)
++        response.json.return_value = {
++            "status": "failure",
++            "error": {"type": "usage_limit_reached"},
++        }
+         with (
+             patch.dict(
+                 os.environ,
+@@ -70,28 +138,57 @@ class SightengineImageDetectorTests(unittest.TestCase):
+             patch.object(
+                 sightengine_image_detector.requests,
+                 "post",
+-                side_effect=requests.Timeout("secret must not be returned"),
++                return_value=response,
+             ),
+         ):
+             result = sightengine_image_detector.detect_ai_generated_image(
+-                b"image-bytes",
++                b"quota-api-error",
+                 "image/png",
+             )
+ 
+-        self.assertFalse(result["success"])
++        self.assertEqual(result["failure_category"], "quota")
++        self.assertEqual(result["classification"], "unavailable")
+         self.assertNotIn("test-secret", str(result))
+-        self.assertEqual(
+-            sightengine_image_detector.build_ai_image_analysis(result),
+-            {
+-                "provider": "Sightengine",
+-                "ai_generated_score": None,
+-                "classification": "unavailable",
+-                "review_required": True,
+-                "verification_status": "unavailable",
+-            },
+-        )
+ 
+-    def test_api_failure_is_unavailable_without_exposing_credentials(self):
++    def test_timeout_and_network_errors_are_unavailable(self):
++        for exception, expected_category in (
++            (requests.Timeout("private details"), "timeout"),
++            (requests.ConnectionError("private details"), "network"),
++        ):
++            with self.subTest(exception=type(exception).__name__):
++                with (
++                    patch.dict(
++                        os.environ,
++                        {
++                            "SIGHTENGINE_API_USER": "test-user",
++                            "SIGHTENGINE_API_SECRET": "test-secret",
++                        },
++                    ),
++                    patch.object(
++                        sightengine_image_detector.requests,
++                        "post",
++                        side_effect=exception,
++                    ),
++                ):
++                    result = sightengine_image_detector.detect_ai_generated_image(
++                        f"image-{expected_category}".encode(),
++                        "image/png",
++                    )
++
++                self.assertEqual(result["failure_category"], expected_category)
++                self.assertEqual(result["classification"], "unavailable")
++                self.assertNotIn("private details", str(result))
++                self.assertNotIn("test-secret", str(result))
++                self.assertEqual(
++                    sightengine_image_detector.build_ai_image_analysis(result)[
++                        "verification_status"
++                    ],
++                    "unavailable",
++                )
++
++    def test_invalid_api_response_is_unavailable(self):
++        response = Mock(status_code=200)
++        response.json.return_value = {"status": "success", "type": {}}
+         with (
+             patch.dict(
+                 os.environ,
+@@ -103,7 +200,7 @@ class SightengineImageDetectorTests(unittest.TestCase):
+             patch.object(
+                 sightengine_image_detector.requests,
+                 "post",
+-                side_effect=requests.HTTPError("test-secret"),
++                return_value=response,
+             ),
+         ):
+             result = sightengine_image_detector.detect_ai_generated_image(
+@@ -111,9 +208,80 @@ class SightengineImageDetectorTests(unittest.TestCase):
+                 "image/png",
+             )
+ 
+-        self.assertFalse(result["success"])
++        self.assertEqual(result["failure_category"], "invalid_response")
+         self.assertEqual(result["classification"], "unavailable")
+-        self.assertNotIn("test-secret", str(result))
++
++    def test_successful_result_is_reused_for_the_same_image(self):
++        response = Mock(status_code=200)
++        response.json.return_value = {
++            "status": "success",
++            "type": {"ai_generated": 0.24},
++        }
++        with (
++            patch.dict(
++                os.environ,
++                {
++                    "SIGHTENGINE_API_USER": "test-user",
++                    "SIGHTENGINE_API_SECRET": "test-secret",
++                },
++            ),
++            patch.object(
++                sightengine_image_detector.requests,
++                "post",
++                return_value=response,
++            ) as post,
++        ):
++            first = sightengine_image_detector.detect_ai_generated_image(
++                b"same-image",
++                "image/png",
++            )
++            second = sightengine_image_detector.detect_ai_generated_image(
++                b"same-image",
++                "image/png",
++            )
++
++        self.assertEqual(first, second)
++        post.assert_called_once()
++
++    def test_failure_result_is_reused_until_explicit_retry(self):
++        unavailable = Mock(status_code=429)
++        available = Mock(status_code=200)
++        available.json.return_value = {
++            "status": "success",
++            "type": {"ai_generated": 0.24},
++        }
++        with (
++            patch.dict(
++                os.environ,
++                {
++                    "SIGHTENGINE_API_USER": "test-user",
++                    "SIGHTENGINE_API_SECRET": "test-secret",
++                },
++            ),
++            patch.object(
++                sightengine_image_detector.requests,
++                "post",
++                side_effect=(unavailable, available),
++            ) as post,
++        ):
++            first = sightengine_image_detector.detect_ai_generated_image(
++                b"retry-image",
++                "image/png",
++            )
++            second = sightengine_image_detector.detect_ai_generated_image(
++                b"retry-image",
++                "image/png",
++            )
++            retried = sightengine_image_detector.detect_ai_generated_image(
++                b"retry-image",
++                "image/png",
++                force_refresh=True,
++            )
++
++        self.assertEqual(first["failure_category"], "quota")
++        self.assertEqual(second["failure_category"], "quota")
++        self.assertEqual(retried["classification"], "likely_real")
++        self.assertEqual(post.call_count, 2)
+ 
+ 
+ if __name__ == "__main__":
+diff --git a/citizen-app/src/pages/Complaint.css b/citizen-app/src/pages/Complaint.css
+index e7314d8..31b4151 100644
+--- a/citizen-app/src/pages/Complaint.css
++++ b/citizen-app/src/pages/Complaint.css
+@@ -432,6 +432,19 @@
+   margin: 7px 0;
+ }
+ 
++.ai-detection-warning {
++  margin-top: 14px;
++  padding: 12px;
++  background: #fff8e6;
++  color: #856404;
++  border: 1px solid #f0d98c;
++  border-radius: 8px;
++}
++
++.ai-detection-warning p {
++  margin: 0 0 8px;
++}
++
+ .ai-detection-error {
+   background: #fff0ee;
+   color: #a12d25;
+diff --git a/citizen-app/src/pages/Complaint.jsx b/citizen-app/src/pages/Complaint.jsx
+index 7286a3b..02eedce 100644
+--- a/citizen-app/src/pages/Complaint.jsx
++++ b/citizen-app/src/pages/Complaint.jsx
+@@ -61,7 +61,7 @@ function Complaint() {
+     });
+   }
+ 
+-  async function detectIssue(selectedPhoto) {
++  async function detectIssue(selectedPhoto, forceRefresh = false) {
+     // Cancel any previous detection request.
+     analysisControllerRef.current?.abort();
+ 
+@@ -77,11 +77,15 @@ function Complaint() {
+       const formData = new FormData();
+       formData.append("file", selectedPhoto);
+ 
+-      const response = await fetch(`${API_URL}/api/ai/detect`, {
+-        method: "POST",
+-        body: formData,
+-        signal: controller.signal,
+-      });
++      const retryQuery = forceRefresh ? "?retry=true" : "";
++      const response = await fetch(
++        `${API_URL}/api/ai/detect${retryQuery}`,
++        {
++          method: "POST",
++          body: formData,
++          signal: controller.signal,
++        }
++      );
+ 
+       let result;
+ 
+@@ -89,7 +93,9 @@ function Complaint() {
+         result = await response.json();
+       } catch (error) {
+         if (error instanceof SyntaxError) {
+-          throw new Error("The AI service returned an invalid response.");
++          throw new Error("The AI service returned an invalid response.", {
++            cause: error,
++          });
+         }
+ 
+         throw error;
+@@ -378,6 +384,24 @@ function Complaint() {
+                   <p>
+                     {t("complaint.verifyDetection")}
+                   </p>
++
++                  {detection.ai_image_verification_status ===
++                    "unavailable" && (
++                    <div className="ai-detection-warning" role="status">
++                      <p>
++                        The AI-generated image check is unavailable. Your
++                        complaint can still be submitted and will require
++                        manual review.
++                      </p>
++                      <button
++                        type="button"
++                        onClick={() => void detectIssue(photo, true)}
++                        disabled={detecting}
++                      >
++                        Retry verification
++                      </button>
++                    </div>
++                  )}
+                 </div>
+               )}
+ 
+@@ -386,9 +410,16 @@ function Complaint() {
+                 <div className="ai-detection-error" role="alert">
+                   <p>{translateKnownMessage(detectionError, t)}</p>
+ 
+-                  <p>
+-                    {t("complaint.aiDetectionTryAnother")}
+-                  </p>
++                  <p>Retry verification or choose another image.</p>
++                  {photo && (
++                    <button
++                      type="button"
++                      onClick={() => void detectIssue(photo, true)}
++                      disabled={detecting}
++                    >
++                      Retry verification
++                    </button>
++                  )}
+                 </div>
+               )}
+             </div>

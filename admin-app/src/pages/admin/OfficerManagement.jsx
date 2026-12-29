@@ -31,6 +31,7 @@ import {
   useUrgentComplaints,
 } from "../../data/complaintStore";
 import { UNASSIGNED_DEPARTMENT, getComplaintDepartment } from "../../data/departmentsData";
+import { normalizeOfficerRecord } from "../../data/officerData";
 import { getDepartments } from "../../services/adminDepartmentService";
 import {
   createOfficer,
@@ -40,7 +41,6 @@ import {
   updateOfficerAvailability,
 } from "../../services/adminOfficerService";
 import { getRegions } from "../../services/adminRegionService";
-import { useRefreshAdminComplaintData } from "../../components/adminComplaintDataContext";
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -62,37 +62,14 @@ function officerBadgeClass(status) {
   return status === "Active" ? "ad-badge ad-badge-resolved" : "ad-badge om-badge-inactive";
 }
 
-function formatOfficerStatus(status) {
-  if (status === "pending_setup") return "Pending setup";
-  if (status === "active") return "Active";
-  if (status === "inactive") return "Inactive";
-  return typeof status === "string" && status
-    ? status.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase())
-    : "Unknown";
-}
-
 function formatOfficerRecord(record) {
-  const phoneNumber = typeof record.phone_number === "string" ? record.phone_number : "";
+  const officer = normalizeOfficerRecord(record);
+  const phoneNumber = officer.phone_number;
   const phoneDigits = normalizePhoneDigits(phoneNumber);
   const createdAt = record.created_at ? new Date(record.created_at) : null;
-  const isActive =
-    typeof record.is_active === "boolean"
-      ? record.is_active
-      : record.status !== "inactive";
   return {
-    id: record.officer_id,
-    name: record.name,
-    email: record.email,
+    ...officer,
     phone: phoneDigits.length === 10 ? formatPhone(phoneDigits) : phoneNumber || "—",
-    phone_number: phoneNumber,
-    department_id: record.department_id,
-    department: record.department_name || record.department_id || "Department unavailable",
-    region_id: record.region_id,
-    region_name: record.region_name,
-    region: record.region_name || record.region_id || "Region unavailable",
-    status: isActive ? "Active" : "Inactive",
-    isActive,
-    accountStatus: formatOfficerStatus(record.status),
     createdAt:
       createdAt && !Number.isNaN(createdAt.getTime())
         ? createdAt.toLocaleString()
@@ -703,12 +680,12 @@ function OfficerDetailsModal({
   const pending = assigned.filter((c) => c.status === "Pending").length;
   const inProgress = assigned.filter((c) => c.status === "In Progress").length;
   const isActive = officer.isActive;
-  const statusAction =
-    officer.status === "Active"
+  const isPendingSetup = officer.accountStatus === "Pending setup";
+  const statusAction = isPendingSetup
+    ? "Awaiting setup"
+    : isActive
       ? "Deactivate"
-      : officer.status === "Inactive"
-      ? "Activate"
-    : "Awaiting setup";
+      : "Activate";
 
   return (
     <ModalShell labelledBy="om-details-title" onClose={onClose} className="om-modal-wide">
@@ -831,9 +808,9 @@ function OfficerDetailsModal({
           type="button"
           className={`ad-secondary-btn ${isActive ? "om-btn-warn" : ""}`}
           onClick={onToggleStatus}
-          disabled={officer.status === "Pending setup"}
+          disabled={isPendingSetup}
           title={
-            officer.status === "Pending setup"
+            isPendingSetup
               ? "The Officer must complete account setup first."
               : undefined
           }
@@ -943,14 +920,13 @@ function OfficerManagement() {
   const [officerDetailsError, setOfficerDetailsError] = useState("");
   const detailRequestId = useRef(0);
   const [createdOfficer, setCreatedOfficer] = useState(null);
-  const [statusUpdatingId, setStatusUpdatingId] = useState(null);
+  const [statusUpdatingIds, setStatusUpdatingIds] = useState(() => new Set());
 
   // Keep the complaint store synchronized from the database-backed directory.
   const officers = useOfficers();
   const complaints = useComplaints();
   const setOfficers = setSharedOfficers;
   const urgentComplaints = useUrgentComplaints();
-  const refreshAdminData = useRefreshAdminComplaintData();
 
   const [searchText, setSearchText] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("All");
@@ -1314,28 +1290,13 @@ function OfficerManagement() {
     }
   }
 
-  async function saveOfficerStatus(officer, status) {
-    setStatusUpdatingId(officer.id);
-    setOfficerLoadError("");
-    try {
-      await updateOfficerStatus(officer.id, status);
-      await Promise.all([loadOfficers(), refreshAdminData()]);
-      setNotice(
-        `${officer.name} is now ${status === "active" ? "active" : "inactive"}.`
-      );
-      setModal(null);
-    } catch (error) {
-      setOfficerLoadError(
-        error instanceof Error
-          ? error.message
-          : "Unable to update Officer status. Please try again."
-      );
-    } finally {
-      setStatusUpdatingId(null);
-    }
-  }
-
   function handleToggleStatus(officer) {
+    if (
+      statusUpdatingIds.has(officer.id) ||
+      officer.accountStatus === "Pending setup"
+    ) {
+      return;
+    }
     setOfficerStatusError("");
     setModal({
       type: "status",
@@ -1345,25 +1306,38 @@ function OfficerManagement() {
   }
 
   async function handleConfirmStatusChange() {
-    if (!activeOfficer || isSavingOfficer) return;
+    const officer = activeOfficer;
+    const targetIsActive = modal?.targetIsActive;
+    if (
+      !officer ||
+      modal?.type !== "status" ||
+      typeof targetIsActive !== "boolean" ||
+      statusUpdatingIds.has(officer.id)
+    ) {
+      return;
+    }
+
+    const officerId = officer.id;
     setOfficerStatusError("");
-    setIsSavingOfficer(true);
+    setStatusUpdatingIds((current) => new Set(current).add(officerId));
     try {
-      await updateOfficerAvailability(
-        activeOfficer.id,
-        modal.targetIsActive
+      const record = await updateOfficerAvailability(officerId, targetIsActive);
+      const updatedOfficer = formatOfficerRecord(record);
+      setOfficers((current) =>
+        current.map((item) =>
+          item.id === officerId
+            ? { ...updatedOfficer, assignedIds: item.assignedIds }
+            : item
+        )
       );
-      setModal(null);
-      try {
-        await loadOfficers();
-        setNotice(
-          `Officer ${modal.targetIsActive ? "activated" : "deactivated"} and directory refreshed.`
-        );
-      } catch {
-        setNotice(
-          `Officer ${modal.targetIsActive ? "activated" : "deactivated"}, but the directory could not be refreshed. Retry loading the directory.`
-        );
-      }
+      setModal((current) =>
+        current?.type === "status" && current.officerId === officerId
+          ? null
+          : current
+      );
+      setNotice(
+        `${officer.name} is now ${targetIsActive ? "active" : "inactive"}.`
+      );
     } catch (error) {
       setOfficerStatusError(
         error instanceof Error
@@ -1371,8 +1345,19 @@ function OfficerManagement() {
           : "Unable to change officer availability. Please try again."
       );
     } finally {
-      setIsSavingOfficer(false);
+      setStatusUpdatingIds((current) => {
+        const next = new Set(current);
+        next.delete(officerId);
+        return next;
+      });
     }
+  }
+
+  function handleCancelStatusChange() {
+    if (modal?.type === "status" && statusUpdatingIds.has(modal.officerId)) {
+      return;
+    }
+    setModal(null);
   }
 
   const statCards = [
@@ -1597,7 +1582,12 @@ function OfficerManagement() {
               <ul className="om-grid">
                 {filteredOfficers.map((officer) => {
                   const isActive = officer.isActive;
-                  const statusAction = isActive ? "Deactivate" : "Activate";
+                  const statusAction =
+                    officer.accountStatus === "Pending setup"
+                      ? "Awaiting setup"
+                      : isActive
+                        ? "Deactivate"
+                        : "Activate";
                   return (
                     <li key={officer.id}>
                       <article
@@ -1665,13 +1655,13 @@ function OfficerManagement() {
                             className={`ad-view-btn ${isActive ? "om-btn-warn" : ""}`}
                             onClick={() => handleToggleStatus(officer)}
                             disabled={
-                              officer.status === "Pending setup" ||
-                              statusUpdatingId === officer.id
+                              officer.accountStatus === "Pending setup" ||
+                              statusUpdatingIds.has(officer.id)
                             }
                             aria-label={`${statusAction} for ${officer.name}`}
                           >
                             <Power size={13} aria-hidden="true" />{" "}
-                            {statusUpdatingId === officer.id
+                            {statusUpdatingIds.has(officer.id)
                               ? "Updating..."
                               : statusAction}
                           </button>
@@ -1764,8 +1754,8 @@ function OfficerManagement() {
           officer={activeOfficer}
           targetIsActive={modal.targetIsActive}
           errorMessage={officerStatusError}
-          isSaving={isSavingOfficer}
-          onCancel={() => setModal(null)}
+          isSaving={statusUpdatingIds.has(activeOfficer.id)}
+          onCancel={handleCancelStatusChange}
           onConfirm={handleConfirmStatusChange}
         />
       )}

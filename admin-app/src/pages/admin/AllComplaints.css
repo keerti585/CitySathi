@@ -159,7 +159,7 @@
 
 .ac-table {
   width: 100%;
-  min-width: 1620px;
+  min-width: 1380px;
   table-layout: fixed;
   border-collapse: collapse;
   font-size: 13px;
@@ -172,8 +172,6 @@
 .ac-col-submitted { width: 105px; }
 .ac-col-department { width: 160px; }
 .ac-col-officer { width: 140px; }
-.ac-col-assignment { width: 105px; }
-.ac-col-assigned-on { width: 135px; }
 .ac-col-status { width: 105px; }
 .ac-col-priority { width: 90px; }
 .ac-col-action { width: 80px; }
@@ -235,8 +233,7 @@
   word-break: normal;
 }
 
-.ac-table td:nth-child(5),
-.ac-table td:nth-child(9) {
+.ac-table td:nth-child(5) {
   font-size: 12px;
 }
 

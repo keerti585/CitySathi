@@ -10,9 +10,9 @@ import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import ProblemHotspotMap from "../../components/ProblemHotspotMap";
 import {
   getAdministratorCategoryOptions,
+  normalizeComplaintCategory,
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
-  TYPE_META,
 } from "../../data/complaintsData";
 import { getComplaintLocation } from "../../utils/complaintLocation";
 import { getDepartments } from "../../services/adminDepartmentService";
@@ -49,11 +49,8 @@ function ComplaintMap() {
   const [selectedComplaint, setSelectedComplaint] = useState(null);
 
   const mapCategories = useMemo(
-    () => getAdministratorCategoryOptions([
-      ...Object.keys(TYPE_META),
-      ...(summary?.categories || []).map((item) => item.category),
-    ]),
-    [summary]
+    () => getAdministratorCategoryOptions(),
+    []
   );
 
   useEffect(() => {
@@ -283,7 +280,7 @@ function ComplaintMap() {
                       <tr key={spot.hotspot_id}>
                         <td>{spot.location || "Area unavailable"}</td>
                         <td>{spot.count}</td>
-                        <td>{spot.dominant_category}</td>
+                        <td>{normalizeComplaintCategory(spot.dominant_category)}</td>
                         <td>{spot.latitude.toFixed(5)}, {spot.longitude.toFixed(5)}</td>
                         <td>{spot.complaint_ids.slice(0, 5).join(", ")}{spot.complaint_ids.length > 5 ? ` +${spot.complaint_ids.length - 5}` : ""}</td>
                         <td><button type="button" className="ad-view-btn" onClick={() => openHotspot(spot)}>View complaints</button></td>

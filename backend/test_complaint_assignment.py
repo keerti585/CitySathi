@@ -101,10 +101,14 @@ class FakeCollection:
 class ComplaintAssignmentTests(unittest.TestCase):
     def test_supported_ai_categories_normalize_to_routing_categories(self):
         cases = {
-            "pothole": ("pothole", "Pothole"),
-            "garbage": ("garbage", "Garbage"),
-            "water_leakage": ("water_issue", "Water Leakage"),
-            "streetlight_fault": ("streetlight", "Broken/Damaged Streetlight"),
+            "pothole": ("pothole", "PWD (Road Maintenance)"),
+            "road_damage": ("pothole", "PWD (Road Maintenance)"),
+            "damaged roads": ("pothole", "PWD (Road Maintenance)"),
+            "garbage": ("garbage", "Sanitation"),
+            "waste disposal": ("garbage", "Sanitation"),
+            "drainage-related sanitation issue": ("garbage", "Sanitation"),
+            "streetlight_fault": ("streetlight", "Electricity"),
+            "power outage": ("streetlight", "Electricity"),
         }
 
         for prediction, (category, label) in cases.items():
@@ -114,10 +118,12 @@ class ComplaintAssignmentTests(unittest.TestCase):
 
     def test_department_labels_use_the_canonical_category_aliases(self):
         cases = {
-            "Pothole": "Public Works Department (PWD)",
+            "PWD (Road Maintenance)": "Public Works Department (PWD)",
+            "Road Damage": "Public Works Department (PWD)",
             "Garbage": "Sanitation",
-            "Water Leakage": "Water Supply Department",
+            "Drainage-related sanitation issue": "Sanitation",
             "Streetlight Fault": "Electricity",
+            "Power outage": "Electricity",
         }
         for category, expected in cases.items():
             with self.subTest(category=category):
@@ -310,16 +316,16 @@ class ComplaintAssignmentTests(unittest.TestCase):
 
     def test_department_resolution_requires_one_active_match(self):
         department = {
-            "department_id": "DEP1004",
-            "department_name": "Water Supply Department",
+            "department_id": "DEP1003",
+            "department_name": "Public Works Department (PWD)",
             "status": "active",
         }
 
-        matched, reason = resolve_department("water_leakage", [department])
-        self.assertEqual(matched["department_id"], "DEP1004")
+        matched, reason = resolve_department("road damage", [department])
+        self.assertEqual(matched["department_id"], "DEP1003")
         self.assertEqual(reason, "")
 
-        missing, reason = resolve_department("water_leakage", [])
+        missing, reason = resolve_department("road damage", [])
         self.assertIsNone(missing)
         self.assertIn("No active", reason)
 
@@ -348,7 +354,6 @@ class ComplaintAssignmentTests(unittest.TestCase):
         cases = {
             "pothole": ("DEP1003", "Public Works Department (PWD)"),
             "garbage": ("DEP1001", "Sanitation"),
-            "water_leakage": ("DEP1004", "Water Supply Department"),
             "streetlight_fault": ("DEP1002", "Electricity"),
         }
         departments = [
@@ -362,10 +367,12 @@ class ComplaintAssignmentTests(unittest.TestCase):
         ]
 
         aliases = {
-            "Pothole": "pothole",
+            "PWD (Road Maintenance)": "pothole",
+            "damaged roads": "pothole",
             "overflowing bin": "garbage",
-            "Water Leakage": "water_leakage",
+            "drainage-related sanitation issue": "garbage",
             "streetlight fault": "streetlight_fault",
+            "power outage": "streetlight_fault",
         }
         for category, expected in cases.items():
             with self.subTest(category=category):
@@ -387,7 +394,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
     def test_department_resolution_rejects_missing_or_inactive_mapped_record(self):
         missing, reason = resolve_department("pothole", [])
         self.assertIsNone(missing)
-        self.assertIn("Pothole", reason)
+        self.assertIn("PWD (Road Maintenance)", reason)
 
         inactive, reason = resolve_department(
             "pothole",
@@ -561,7 +568,7 @@ class ComplaintAssignmentTests(unittest.TestCase):
         self.assertEqual(stored["region_id"], "REG1003")
         self.assertEqual(stored["assigned_officer_id"], "OFF1005")
 
-    def test_water_complaint_in_vidyagiri_matches_water_officer_in_vidyagiri(self):
+    def test_unrecognized_water_category_remains_unassigned(self):
         vidyagiri = self.active_region(
             "REG-VID",
             "Vidyagiri",
@@ -596,10 +603,10 @@ class ComplaintAssignmentTests(unittest.TestCase):
             "Water Leakage", 16.182, 75.66, [vidyagiri], departments, officers
         )
 
-        self.assertEqual(assignment["assignment_status"], ASSIGNED)
-        self.assertEqual(stored["assigned_officer_id"], "OFF-VID-WATER")
-        self.assertEqual(stored["department_id"], "DEPARTMENT-WATER")
-        self.assertEqual(stored["region_id"], "REG-VID")
+        self.assertEqual(assignment["assignment_status"], "pending_assignment")
+        self.assertIsNone(stored["assigned_officer_id"])
+        self.assertIsNone(stored["department_id"])
+        self.assertIsNone(stored["region_id"])
 
     def test_matching_department_in_another_region_is_never_selected(self):
         navanagar = self.active_region(

@@ -3,14 +3,17 @@ import { Outlet, useLocation } from "react-router-dom";
 import { getAllAdminComplaints } from "../services/adminComplaintService";
 import { getOfficers } from "../services/adminOfficerService";
 import { replaceComplaintData } from "../data/complaintStore";
+import { normalizeComplaintCategory } from "../data/complaintsData";
+import { normalizeOfficerRecord } from "../data/officerData";
 import AdminComplaintDataContext from "./adminComplaintDataContext";
 
 function mapComplaint(record) {
-  const type =
+  const type = normalizeComplaintCategory(
     record.category_label ||
     record.category ||
     record.issue_type ||
-    "Uncategorized";
+    "Uncategorized"
+  );
   const assignmentStatus = record.assignment_status || "pending_assignment";
   const location =
     record.address ||
@@ -25,7 +28,7 @@ function mapComplaint(record) {
     id: record.complaint_code || record.complaint_id,
     mongoId: record.complaint_id,
     type,
-    category: record.category || type,
+    category: type,
     location,
     region:
       record.region_name ||
@@ -45,25 +48,10 @@ function mapComplaint(record) {
 }
 
 function mapOfficer(record) {
-  const status =
-    record.status === "active"
-      ? "Active"
-      : record.status === "inactive"
-        ? "Inactive"
-        : record.status === "pending_setup"
-          ? "Pending setup"
-          : record.status || "Unknown";
+  const officer = normalizeOfficerRecord(record);
   return {
-    id: record.officer_id,
-    name: record.name,
-    email: record.email,
-    phone: record.phone_number || "—",
-    phone_number: record.phone_number || "",
-    department_id: record.department_id,
-    department: record.department_name || record.department_id || "Department unavailable",
-    region_id: record.region_id,
-    region: record.region_name || record.region_id || "Region unavailable",
-    status,
+    ...officer,
+    phone: officer.phone_number || "—",
     joinedOn: record.created_at,
   };
 }

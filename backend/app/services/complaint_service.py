@@ -13,6 +13,11 @@ from pymongo import ASCENDING, DESCENDING, ReturnDocument
 from pymongo.errors import DuplicateKeyError, PyMongoError
 
 from app.db.mongodb import database
+from app.services.complaint_categories import (
+    CANONICAL_CATEGORY_ALIASES,
+    normalize_category_text,
+    normalize_complaint_category,
+)
 from app.services import civic_issue_service
 from app.services.complaint_assignment_service import (
     PENDING_ASSIGNMENT,
@@ -955,6 +960,32 @@ def _parse_date(value, parameter):
     return parsed
 
 
+_CATEGORY_FILTER_ALIASES = {
+    normalize_category_text(label): aliases
+    for label, aliases in CANONICAL_CATEGORY_ALIASES.items()
+}
+_CATEGORY_FILTER_ALIASES.update(
+    {
+        "pwd": CANONICAL_CATEGORY_ALIASES["PWD (Road Maintenance)"],
+        "garbage": CANONICAL_CATEGORY_ALIASES["Sanitation"],
+        "streetlight": CANONICAL_CATEGORY_ALIASES["Electricity"],
+    }
+)
+
+
+def _category_alias_pattern(aliases):
+    patterns = [
+        r"(?:^|[^a-z0-9])"
+        + r"[\s_-]+".join(
+            re.escape(part)
+            for part in normalize_category_text(alias).split()
+        )
+        + r"(?:$|[^a-z0-9])"
+        for alias in aliases
+    ]
+    return "(?:" + "|".join(patterns) + ")"
+
+
 def build_complaint_query(
     *,
     search=None,
@@ -987,16 +1018,49 @@ def build_complaint_query(
             }
         )
     if category:
-        clauses.append(
-            {
-                "$or": [
-                    {"category": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
-                    {"type": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
-                    {"issue_type": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
-                    {"issueType": {"$regex": f"^{re.escape(category.strip())}$", "$options": "i"}},
-                ]
-            }
+        normalized_category = normalize_category_text(category)
+        canonical_category = normalize_complaint_category(category)
+        aliases = (
+            CANONICAL_CATEGORY_ALIASES.get(canonical_category)
+            if canonical_category
+            else _CATEGORY_FILTER_ALIASES.get(normalized_category)
         )
+        category_fields = ("category", "type", "issue_type", "issueType")
+        if aliases:
+            pattern = _category_alias_pattern(aliases)
+            clauses.append(
+                {
+                    "$or": [
+                        {field: {"$regex": pattern, "$options": "i"}}
+                        for field in category_fields
+                    ]
+                }
+            )
+        elif normalized_category == "uncategorized":
+            known_aliases = tuple(
+                alias
+                for category_aliases in _CATEGORY_FILTER_ALIASES.values()
+                for alias in category_aliases
+            )
+            pattern = _category_alias_pattern(known_aliases)
+            clauses.append(
+                {
+                    "$nor": [
+                        {field: {"$regex": pattern, "$options": "i"}}
+                        for field in category_fields
+                    ]
+                }
+            )
+        else:
+            pattern = _category_alias_pattern((category.strip(),))
+            clauses.append(
+                {
+                    "$or": [
+                        {field: {"$regex": pattern, "$options": "i"}}
+                        for field in category_fields
+                    ]
+                }
+            )
     if status_filter:
         clauses.append(
             {"status": {"$regex": f"^{re.escape(status_filter.strip())}$", "$options": "i"}}

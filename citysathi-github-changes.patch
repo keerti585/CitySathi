@@ -1,0 +1,1429 @@
+diff --git a/backend/app/ai/ai_routes.py b/backend/app/ai/ai_routes.py
+index 2d7a523..78237cb 100644
+--- a/backend/app/ai/ai_routes.py
++++ b/backend/app/ai/ai_routes.py
+@@ -11,6 +11,10 @@ from .sightengine_image_detector import (
+     build_ai_image_analysis,
+     detect_ai_generated_image,
+ )
++from app.services.image_processing import (
++    InvalidComplaintImage,
++    prepare_compressed_complaint_image,
++)
+ 
+ import io
+ 
+@@ -27,13 +31,13 @@ async def detect_civic_issue(
+     file: UploadFile = File(...)
+ ):
+ 
+-    if not file.content_type or not file.content_type.startswith("image/"):
+-        raise HTTPException(
+-            status_code=400,
+-            detail="Please upload a valid image"
+-        )
+-
+     image_bytes = await file.read()
++    try:
++        image_bytes, content_type, _ = prepare_compressed_complaint_image(
++            image_bytes
++        )
++    except InvalidComplaintImage as exc:
++        raise HTTPException(status_code=400, detail=str(exc)) from exc
+ 
+     try:
+         image = Image.open(io.BytesIO(image_bytes)).convert("RGB")
+@@ -47,7 +51,7 @@ async def detect_civic_issue(
+     try:
+         classification = verify_civic_image(
+             image_bytes,
+-            file.content_type,
++            content_type,
+         )
+     except CivicImageVerificationUnavailable as exc:
+         raise HTTPException(
+@@ -78,7 +82,7 @@ async def detect_civic_issue(
+     try:
+         sightengine_result = detect_ai_generated_image(
+             image_bytes,
+-            file.content_type,
++            content_type,
+         )
+     except Exception as exc:
+         logger.warning(
+diff --git a/backend/app/routes/citizen_complaint_routes.py b/backend/app/routes/citizen_complaint_routes.py
+index 2b828f7..f7b1c1a 100644
+--- a/backend/app/routes/citizen_complaint_routes.py
++++ b/backend/app/routes/citizen_complaint_routes.py
+@@ -1,4 +1,5 @@
+ import logging
++import base64
+ from typing import Literal
+ 
+ import io
+@@ -25,6 +26,10 @@ from bson.errors import InvalidId
+ from app.routes.admin_auth_routes import JWT_SECRET
+ from app.services.auth_service import users_collection
+ from app.services import complaint_service
++from app.services.image_processing import (
++    InvalidComplaintImage,
++    prepare_compressed_complaint_image,
++)
+ from app.services.complaint_service import (
+     ComplaintNotFoundError,
+     DuplicateComplaintError,
+@@ -56,7 +61,7 @@ class CitizenComplaintCreateRequest(BaseModel):
+     longitude: float | None = Field(default=None, ge=-180, le=180)
+     gps_accuracy: float | None = Field(default=None, ge=0)
+     location_source: str = Field(default="manual", min_length=1, max_length=40)
+-    image_data: str | None = Field(default=None, max_length=7_000_000)
++    image_data: str | None = None
+ 
+ 
+ def get_current_citizen(
+@@ -136,7 +141,21 @@ def submit_complaint(
+             body.image_data
+         )
+ 
+-        content_type, image_binary = decoded_image
++        _, image_binary = decoded_image
++        try:
++            processed_image, content_type, _ = prepare_compressed_complaint_image(
++                bytes(image_binary)
++            )
++        except InvalidComplaintImage as exc:
++            raise HTTPException(
++                status_code=status.HTTP_400_BAD_REQUEST,
++                detail=str(exc),
++            ) from exc
++        image_binary = processed_image
++        processed_image_data = (
++            f"data:{content_type};base64,"
++            f"{base64.b64encode(processed_image).decode('ascii')}"
++        )
+ 
+         try:
+             image = Image.open(
+@@ -252,7 +271,7 @@ def submit_complaint(
+                 longitude=body.longitude,
+                 gps_accuracy=body.gps_accuracy,
+                 location_source=body.location_source.strip(),
+-                image_data=body.image_data,
++                image_data=processed_image_data,
+                 ai_annotated_image_id=annotated_image_id,
+                 ai_image_analysis=ai_image_analysis,
+             )
+diff --git a/backend/app/routes/complaint_routes.py b/backend/app/routes/complaint_routes.py
+index 182a386..197d29f 100644
+--- a/backend/app/routes/complaint_routes.py
++++ b/backend/app/routes/complaint_routes.py
+@@ -51,7 +51,7 @@ from app.services.image_processing import (
+     InvalidComplaintImage,
+     prepare_compressed_complaint_image,
+ )
+-from PIL import Image, ImageOps, UnidentifiedImageError
++from PIL import Image, UnidentifiedImageError
+ from app.ai.issue_detector import (
+     AnnotatedImageGenerationError,
+     CivicImageVerificationUnavailable,
+@@ -571,21 +571,15 @@ async def create_complaint(
+             detail="Only JPEG, PNG and WEBP images are allowed.",
+         )
+ 
+-    # 2. Read and validate image size
+-    image_contents = await image.read(MAX_IMAGE_SIZE + 1)
++    # 2. Read and validate image content
++    uploaded_contents = await image.read()
+ 
+-    if not image_contents:
++    if not uploaded_contents:
+         raise HTTPException(
+             status_code=400,
+             detail="Please upload an image.",
+         )
+ 
+-    if len(image_contents) > MAX_IMAGE_SIZE:
+-        raise HTTPException(
+-            status_code=400,
+-            detail="Image size must not exceed 5 MB.",
+-        )
+-
+     if (latitude is None) != (longitude is None):
+         raise HTTPException(
+             status_code=400,
+@@ -604,17 +598,15 @@ async def create_complaint(
+     ai_image_analysis = build_ai_image_analysis(None)
+ 
+     try:
++        image_contents, processed_content_type, stored_filename = (
++            prepare_compressed_complaint_image(uploaded_contents)
++        )
+         uploaded_image = Image.open(io.BytesIO(image_contents))
+-        if uploaded_image.format not in {"JPEG", "PNG", "WEBP"}:
+-            raise HTTPException(
+-                status_code=400,
+-                detail="Only JPEG, PNG and WEBP images are supported.",
+-            )
+-        uploaded_image = ImageOps.exif_transpose(uploaded_image).convert("RGB")
++        uploaded_image = uploaded_image.convert("RGB")
+         try:
+             classification = verify_civic_image(
+                 image_contents,
+-                image.content_type,
++                processed_content_type,
+             )
+         except CivicImageVerificationUnavailable as exc:
+             logger.warning("Gemini image verification is unavailable.")
+@@ -636,7 +628,7 @@ async def create_complaint(
+         try:
+             sightengine_result = detect_ai_generated_image(
+                 image_contents,
+-                image.content_type,
++                processed_content_type,
+             )
+         except Exception as exc:
+             logger.warning(
+@@ -675,6 +667,8 @@ async def create_complaint(
+         )
+     except HTTPException:
+         raise
++    except InvalidComplaintImage as exc:
++        raise HTTPException(status_code=400, detail=str(exc)) from exc
+     except (UnidentifiedImageError, OSError):
+         ai_prediction = {
+             "success": False,
+@@ -724,19 +718,12 @@ async def create_complaint(
+         longitude=longitude,
+     )
+ 
+-    # 3. Create and upload a separate compressed storage copy.
+-    try:
+-        stored_image_contents, stored_content_type, stored_filename = (
+-            prepare_compressed_complaint_image(image_contents)
+-        )
+-    except InvalidComplaintImage as exc:
+-        raise HTTPException(status_code=400, detail=str(exc)) from exc
+-
++    # 3. Store the processed image used by all verification and detection steps.
+     try:
+         image_id = upload_complaint_image(
+-            stored_image_contents,
++            image_contents,
+             filename=stored_filename,
+-            content_type=stored_content_type,
++            content_type=processed_content_type,
+         )
+     except PyMongoError as exc:
+         logger.exception("GridFS image upload failed.")
+@@ -745,14 +732,9 @@ async def create_complaint(
+             detail="Image upload failed. Please try again.",
+         ) from exc
+ 
+-    original_image_id = None
++    original_image_id = image_id
+     annotated_image_id = None
+     try:
+-        original_image_id = upload_complaint_image(
+-            image_contents,
+-            filename=image.filename or "complaint-original",
+-            content_type=image.content_type,
+-        )
+         if annotated_image_contents:
+             annotated_image_id = upload_complaint_image(
+                 annotated_image_contents,
+@@ -760,7 +742,7 @@ async def create_complaint(
+                 content_type="image/png",
+             )
+     except PyMongoError as exc:
+-        for stored_id in (image_id, original_image_id, annotated_image_id):
++        for stored_id in {image_id, original_image_id, annotated_image_id}:
+             if stored_id is not None:
+                 try:
+                     delete_complaint_image(stored_id)
+@@ -827,7 +809,7 @@ async def create_complaint(
+         result = complaints_collection.insert_one(complaint)
+     except Exception as exc:
+         logger.exception("Failed to allocate a complaint code or save complaint.")
+-        for stored_id in (image_id, original_image_id, annotated_image_id):
++        for stored_id in {image_id, original_image_id, annotated_image_id}:
+             if stored_id is not None:
+                 try:
+                     delete_complaint_image(stored_id)
+diff --git a/backend/app/services/complaint_service.py b/backend/app/services/complaint_service.py
+index 454ad87..13b56f2 100644
+--- a/backend/app/services/complaint_service.py
++++ b/backend/app/services/complaint_service.py
+@@ -37,8 +37,7 @@ regions_collection = database["regions"]
+ counters_collection = database["counters"]
+ 
+ HOTSPOT_CELL_SIZE = 0.01
+-MAX_IMAGE_BYTES = 5 * 1024 * 1024
+-ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif"}
++ALLOWED_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp"}
+ _indexes_ready = False
+ _indexes_lock = threading.Lock()
+ 
+@@ -431,8 +430,8 @@ def decode_image_data(image_data):
+         image = base64.b64decode(match.group(2), validate=True)
+     except (binascii.Error, ValueError) as exc:
+         raise ValueError("Complaint image data is invalid.") from exc
+-    if not image or len(image) > MAX_IMAGE_BYTES:
+-        raise ValueError("Complaint images must be smaller than 5 MB.")
++    if not image:
++        raise ValueError("Complaint image data is empty.")
+     return content_type, Binary(image)
+ 
+ 
+diff --git a/backend/app/services/image_processing.py b/backend/app/services/image_processing.py
+index c130639..a0163c8 100644
+--- a/backend/app/services/image_processing.py
++++ b/backend/app/services/image_processing.py
+@@ -1,54 +1,137 @@
+ import io
++import warnings
+ 
+ from PIL import Image, ImageOps, UnidentifiedImageError
+ 
+ 
+ SUPPORTED_IMAGE_FORMATS = {"JPEG", "PNG", "WEBP"}
+-MAX_STORED_IMAGE_DIMENSION = 1600
++MAX_STORED_IMAGE_DIMENSION = 1920
++MAX_INPUT_IMAGE_PIXELS = 40_000_000
++MAX_STORED_IMAGE_BYTES = 2 * 1024 * 1024
+ 
+ 
+ class InvalidComplaintImage(ValueError):
+     pass
+ 
+ 
++def _output_details(image_format: str) -> tuple[str, str]:
++    if image_format == "WEBP":
++        return "image/webp", "complaint-image.webp"
++    return "image/jpeg", "complaint-image.jpg"
++
++
++def _encode_compressed_image(
++    image: Image.Image,
++    *,
++    preserve_alpha: bool,
++    source_format: str,
++) -> tuple[bytes, str, str]:
++    output_format = "WEBP" if preserve_alpha or source_format == "WEBP" else "JPEG"
++    content_type, filename = _output_details(output_format)
++    converted = image.convert("RGBA" if preserve_alpha else "RGB")
++
++    for quality in (85, 78, 70, 62, 55):
++        output = io.BytesIO()
++        options = {"quality": quality, "optimize": True}
++        if output_format == "WEBP":
++            options["method"] = 4
++        else:
++            options["progressive"] = True
++        converted.save(output, format=output_format, **options)
++        compressed = output.getvalue()
++        if len(compressed) <= MAX_STORED_IMAGE_BYTES or quality == 55:
++            return compressed, content_type, filename
++
++    raise InvalidComplaintImage("The uploaded image could not be processed.")
++
++
+ def prepare_compressed_complaint_image(image_bytes: bytes) -> tuple[bytes, str, str]:
+     if not isinstance(image_bytes, (bytes, bytearray)) or not image_bytes:
+         raise InvalidComplaintImage("Please upload an image.")
+ 
+     try:
+-        with Image.open(io.BytesIO(image_bytes)) as probe:
+-            image_format = probe.format
+-            probe.verify()
+-    except (UnidentifiedImageError, OSError, ValueError) as exc:
+-        raise InvalidComplaintImage("The uploaded image is invalid or corrupted.") from exc
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", Image.DecompressionBombWarning)
++            with Image.open(io.BytesIO(image_bytes)) as probe:
++                image_format = probe.format
++                width, height = probe.size
++                if width <= 0 or height <= 0 or width * height > MAX_INPUT_IMAGE_PIXELS:
++                    raise InvalidComplaintImage(
++                        "The uploaded image dimensions are too large to process safely."
++                    )
++                probe.verify()
++    except InvalidComplaintImage:
++        raise
++    except (
++        Image.DecompressionBombError,
++        Image.DecompressionBombWarning,
++        UnidentifiedImageError,
++        OSError,
++        ValueError,
++    ) as exc:
++        raise InvalidComplaintImage(
++            "The uploaded image is invalid, corrupted, or too large to process safely."
++        ) from exc
+ 
+     if image_format not in SUPPORTED_IMAGE_FORMATS:
+         raise InvalidComplaintImage("Only JPEG, PNG and WEBP images are supported.")
+ 
+     try:
+-        with Image.open(io.BytesIO(image_bytes)) as opened:
+-            image = ImageOps.exif_transpose(opened).convert("RGB")
+-
+-            width, height = image.size
+-            longest_side = max(width, height)
+-            if longest_side > MAX_STORED_IMAGE_DIMENSION:
+-                scale = MAX_STORED_IMAGE_DIMENSION / longest_side
+-                image = image.resize(
+-                    (
+-                        max(1, round(width * scale)),
+-                        max(1, round(height * scale)),
+-                    ),
+-                    Image.Resampling.LANCZOS,
++        with warnings.catch_warnings():
++            warnings.simplefilter("error", Image.DecompressionBombWarning)
++            with Image.open(io.BytesIO(image_bytes)) as opened:
++                orientation = opened.getexif().get(274, 1)
++                opened.load()
++                has_alpha = (
++                    "A" in opened.getbands()
++                    or "transparency" in opened.info
++                )
++                image = ImageOps.exif_transpose(opened)
++
++                width, height = image.size
++                longest_side = max(width, height)
++                needs_resize = longest_side > MAX_STORED_IMAGE_DIMENSION
++                needs_reencode = (
++                    needs_resize
++                    or len(image_bytes) > MAX_STORED_IMAGE_BYTES
++                    or orientation not in (None, 1)
+                 )
++                if not needs_reencode:
++                    content_type = {
++                        "JPEG": "image/jpeg",
++                        "PNG": "image/png",
++                        "WEBP": "image/webp",
++                    }[image_format]
++                    filename = {
++                        "JPEG": "complaint-image.jpg",
++                        "PNG": "complaint-image.png",
++                        "WEBP": "complaint-image.webp",
++                    }[image_format]
++                    return bytes(image_bytes), content_type, filename
+ 
+-            output = io.BytesIO()
+-            image.save(
+-                output,
+-                format="JPEG",
+-                quality=85,
+-                optimize=True,
+-                progressive=True,
+-            )
+-            return output.getvalue(), "image/jpeg", "complaint-image.jpg"
+-    except (OSError, ValueError) as exc:
+-        raise InvalidComplaintImage("The uploaded image could not be processed.") from exc
++                if needs_resize:
++                    scale = MAX_STORED_IMAGE_DIMENSION / longest_side
++                    image = image.resize(
++                        (
++                            max(1, round(width * scale)),
++                            max(1, round(height * scale)),
++                        ),
++                        Image.Resampling.LANCZOS,
++                    )
++
++                return _encode_compressed_image(
++                    image,
++                    preserve_alpha=has_alpha,
++                    source_format=image_format,
++                )
++    except InvalidComplaintImage:
++        raise
++    except (
++        Image.DecompressionBombError,
++        Image.DecompressionBombWarning,
++        OSError,
++        ValueError,
++    ) as exc:
++        raise InvalidComplaintImage(
++            "The uploaded image could not be processed safely."
++        ) from exc
+diff --git a/backend/test_ai_routes.py b/backend/test_ai_routes.py
+index 9585ad7..0ebd335 100644
+--- a/backend/test_ai_routes.py
++++ b/backend/test_ai_routes.py
+@@ -1,9 +1,11 @@
+ import asyncio
+ import unittest
++from io import BytesIO
+ from pathlib import Path
+ from unittest.mock import Mock, patch
+ 
+ from fastapi import HTTPException
++from PIL import Image
+ 
+ from app.ai import ai_routes, issue_detector
+ from app.ai.issue_detector import CivicImageVerificationUnavailable
+@@ -70,6 +72,40 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
+         sightengine.assert_called_once_with(self.civic_image, "image/jpeg")
+         detect.assert_called_once()
+ 
++    async def test_all_preview_verification_uses_the_processed_image(self):
++        source = BytesIO()
++        Image.new("RGB", (2400, 1200), "blue").save(
++            source,
++            format="JPEG",
++            quality=95,
++        )
++        original = source.getvalue()
++        expected_bytes, expected_type, _ = (
++            ai_routes.prepare_compressed_complaint_image(original)
++        )
++        verification = Mock(return_value="civic")
++        sightengine = Mock(
++            return_value={
++                "success": True,
++                "ai_generated_score": 0.15,
++                "classification": "likely_real",
++            }
++        )
++        detection = Mock(return_value={"success": True})
++
++        with (
++            patch.object(ai_routes, "verify_civic_image", new=verification),
++            patch.object(ai_routes, "detect_ai_generated_image", new=sightengine),
++            patch.object(ai_routes, "detect_issue", new=detection),
++        ):
++            await ai_routes.detect_civic_issue(FakeImageUpload(original))
++
++        verification.assert_called_once_with(expected_bytes, expected_type)
++        sightengine.assert_called_once_with(expected_bytes, expected_type)
++        detection.assert_called_once()
++        self.assertEqual(detection.call_args.args[0].size, (1920, 960))
++        self.assertNotEqual(expected_bytes, original)
++
+     async def test_sightengine_blocks_at_threshold_and_allows_below(self):
+         for score in (0.96, 0.80, 0.79):
+             with self.subTest(score=score):
+diff --git a/backend/test_complaint_images.py b/backend/test_complaint_images.py
+index 4cb9cfc..3801ae1 100644
+--- a/backend/test_complaint_images.py
++++ b/backend/test_complaint_images.py
+@@ -1,5 +1,6 @@
+ import asyncio
+ import json
++import os
+ import unittest
+ from io import BytesIO
+ from datetime import datetime, timezone
+@@ -77,8 +78,8 @@ class FakeUpload:
+         self.filename = "complaint.png"
+         self.contents = contents
+ 
+-    async def read(self, size):
+-        return self.contents[:size]
++    async def read(self, size=-1):
++        return self.contents if size < 0 else self.contents[:size]
+ 
+ 
+ class ComplaintImageTests(unittest.TestCase):
+@@ -107,7 +108,7 @@ class ComplaintImageTests(unittest.TestCase):
+         )
+ 
+         with Image.open(BytesIO(content)) as stored:
+-            self.assertEqual(stored.size, (1600, 800))
++            self.assertEqual(stored.size, (1920, 960))
+             self.assertEqual(stored.format, "JPEG")
+             self.assertFalse(stored.info.get("exif"))
+         self.assertEqual(content_type, "image/jpeg")
+@@ -117,6 +118,110 @@ class ComplaintImageTests(unittest.TestCase):
+         with self.assertRaises(InvalidComplaintImage):
+             prepare_compressed_complaint_image(b"not-an-image")
+ 
++    def test_small_jpeg_is_not_recompressed(self):
++        source = BytesIO()
++        Image.new("RGB", (100, 80), "blue").save(source, format="JPEG")
++
++        image_bytes = source.getvalue()
++        content, content_type, filename = prepare_compressed_complaint_image(
++            image_bytes
++        )
++
++        self.assertEqual(content, image_bytes)
++        self.assertEqual(content_type, "image/jpeg")
++        self.assertEqual(filename, "complaint-image.jpg")
++
++    def test_large_png_is_resized_and_compressed(self):
++        image = Image.frombytes(
++            "RGB",
++            (2200, 1800),
++            os.urandom(2200 * 1800 * 3),
++        )
++        source = BytesIO()
++        image.save(
++            source,
++            format="PNG",
++        )
++        self.assertGreater(len(source.getvalue()), 5 * 1024 * 1024)
++
++        content, content_type, _ = prepare_compressed_complaint_image(
++            source.getvalue()
++        )
++
++        with Image.open(BytesIO(content)) as stored:
++            self.assertLessEqual(max(stored.size), 1920)
++            self.assertEqual(stored.format, "JPEG")
++        self.assertEqual(content_type, "image/jpeg")
++
++    def test_large_jpeg_is_resized_without_an_original_size_limit(self):
++        image = Image.frombytes(
++            "RGB",
++            (2700, 2100),
++            os.urandom(2700 * 2100 * 3),
++        )
++        source = BytesIO()
++        image.save(source, format="JPEG", quality=100)
++        image_bytes = source.getvalue()
++        self.assertGreaterEqual(len(image_bytes), 10 * 1024 * 1024)
++        self.assertLessEqual(len(image_bytes), 20 * 1024 * 1024)
++
++        compressed, content_type, _ = prepare_compressed_complaint_image(
++            image_bytes
++        )
++
++        with Image.open(BytesIO(compressed)) as stored:
++            self.assertLessEqual(max(stored.size), 1920)
++        self.assertLessEqual(len(compressed), 2 * 1024 * 1024)
++        self.assertEqual(content_type, "image/jpeg")
++
++    def test_transparent_png_preserves_alpha_when_compressed(self):
++        source = BytesIO()
++        Image.new("RGBA", (2100, 1200), (20, 40, 60, 100)).save(
++            source,
++            format="PNG",
++        )
++
++        content, content_type, _ = prepare_compressed_complaint_image(
++            source.getvalue()
++        )
++
++        with Image.open(BytesIO(content)) as stored:
++            self.assertEqual(stored.format, "WEBP")
++            self.assertIn("A", stored.getbands())
++        self.assertEqual(content_type, "image/webp")
++
++    def test_webp_is_accepted_without_recompression_when_small(self):
++        source = BytesIO()
++        Image.new("RGB", (80, 60), "green").save(source, format="WEBP")
++
++        image_bytes = source.getvalue()
++        content, content_type, _ = prepare_compressed_complaint_image(
++            image_bytes
++        )
++
++        self.assertEqual(content, image_bytes)
++        self.assertEqual(content_type, "image/webp")
++
++    def test_exif_orientation_is_applied(self):
++        source = BytesIO()
++        image = Image.new("RGB", (120, 80), "red")
++        exif = Image.Exif()
++        exif[274] = 6
++        image.save(source, format="JPEG", exif=exif)
++
++        content, _, _ = prepare_compressed_complaint_image(source.getvalue())
++
++        with Image.open(BytesIO(content)) as normalized:
++            self.assertEqual(normalized.size, (80, 120))
++            self.assertNotEqual(normalized.getexif().get(274), 6)
++
++    def test_unsupported_image_format_is_rejected(self):
++        source = BytesIO()
++        Image.new("RGB", (10, 10), "black").save(source, format="GIF")
++
++        with self.assertRaises(InvalidComplaintImage):
++            prepare_compressed_complaint_image(source.getvalue())
++
+     def test_officer_auth_resolves_the_active_profile_from_officer_claims(self):
+         payload = {
+             "role": "officer",
+@@ -507,10 +612,8 @@ class ComplaintImageTests(unittest.TestCase):
+         self.assertEqual(stored["image_id"], self.image_id)
+         self.assertEqual(stored["original_image_id"], self.image_id)
+         self.assertNotIn("ai_annotated_image_id", stored)
+-        self.assertEqual(
+-            upload.call_args_list[1].args[0],
+-            self.last_uploaded_contents,
+-        )
++        self.assertEqual(upload.call_count, 1)
++        self.assertEqual(upload.call_args.args[0], self.last_uploaded_contents)
+         self.assertEqual(stored["complaint_code"], "CI000001")
+         self.assertEqual(stored["priority"], "Medium")
+         self.assertEqual(stored["severity"], "Medium")
+@@ -532,12 +635,7 @@ class ComplaintImageTests(unittest.TestCase):
+             [
+                 call(
+                     ANY,
+-                    filename="complaint-image.jpg",
+-                    content_type="image/jpeg",
+-                ),
+-                call(
+-                    ANY,
+-                    filename="complaint.png",
++                    filename="complaint-image.png",
+                     content_type="image/png",
+                 ),
+             ]
+@@ -571,11 +669,7 @@ class ComplaintImageTests(unittest.TestCase):
+             patch.object(
+                 complaint_routes,
+                 "upload_complaint_image",
+-                side_effect=[
+-                    self.image_id,
+-                    self.original_image_id,
+-                    self.annotated_image_id,
+-                ],
++                side_effect=[self.image_id, self.annotated_image_id],
+             ) as upload,
+             patch.object(
+                 complaint_routes,
+@@ -586,13 +680,13 @@ class ComplaintImageTests(unittest.TestCase):
+ 
+         stored = self.collection.insert_one.call_args.args[0]
+         self.assertEqual(stored["image_id"], self.image_id)
+-        self.assertEqual(stored["original_image_id"], self.original_image_id)
++        self.assertEqual(stored["original_image_id"], self.image_id)
+         self.assertEqual(
+             stored["ai_annotated_image_id"],
+             self.annotated_image_id,
+         )
+         self.assertNotIn("annotated_image", stored["ai_analysis"])
+-        self.assertEqual(upload.call_args_list[2], call(
++        self.assertEqual(upload.call_args_list[1], call(
+             b"annotated-png",
+             filename="ai-detected.png",
+             content_type="image/png",
+@@ -825,7 +919,7 @@ class ComplaintImageTests(unittest.TestCase):
+             patch.object(
+                 complaint_routes,
+                 "upload_complaint_image",
+-                side_effect=[self.image_id, self.original_image_id],
++                side_effect=[self.image_id],
+             ),
+             patch.object(complaint_routes, "delete_complaint_image") as delete,
+         ):
+@@ -833,12 +927,7 @@ class ComplaintImageTests(unittest.TestCase):
+                 self.submit_complaint(FakeUpload())
+ 
+         self.assertEqual(raised.exception.status_code, 503)
+-        delete.assert_has_calls(
+-            [
+-                call(self.image_id),
+-                call(self.original_image_id),
+-            ]
+-        )
++        delete.assert_called_once_with(self.image_id)
+ 
+     def test_complaint_code_uses_atomic_counter_increment(self):
+         counters = Mock()
+@@ -888,20 +977,24 @@ class ComplaintImageTests(unittest.TestCase):
+ 
+         self.assertEqual(raised.exception.status_code, 404)
+ 
+-    def test_upload_size_limit_is_checked_before_gridfs(self):
++    def test_large_valid_upload_is_compressed_instead_of_rejected(self):
++        source = BytesIO()
++        Image.new("RGB", (1, 1), "white").save(source, format="PNG")
++        contents = source.getvalue()
++        large_contents = contents + b"\0" * (
++            complaint_routes.MAX_IMAGE_SIZE + 1 - len(contents)
++        )
+         with patch.object(
+             complaint_routes,
+             "upload_complaint_image",
++            return_value=self.image_id,
+         ) as upload:
+-            with self.assertRaises(HTTPException) as raised:
+-                self.submit_complaint(
+-                    FakeUpload(
+-                        contents=b"x" * (complaint_routes.MAX_IMAGE_SIZE + 1),
+-                    )
+-                )
++            self.submit_complaint(
++                FakeUpload(contents=large_contents),
++            )
+ 
+-        self.assertEqual(raised.exception.status_code, 400)
+-        upload.assert_not_called()
++        upload.assert_called_once()
++        self.assertLess(len(upload.call_args.args[0]), len(large_contents))
+ 
+     def test_invalid_upload_type_is_rejected_before_gridfs(self):
+         with patch.object(
+@@ -1404,6 +1497,11 @@ class ComplaintImageTests(unittest.TestCase):
+             create.call_args.kwargs["ai_image_analysis"],
+             build_ai_image_analysis(DEFAULT_SIGHTENGINE_RESULT),
+         )
++        saved_content_type, saved_image = complaint_service.decode_image_data(
++            create.call_args.kwargs["image_data"]
++        )
++        self.assertEqual(saved_content_type, "image/png")
++        self.assertEqual(bytes(saved_image), image_bytes)
+ 
+     def test_json_submission_blocks_ai_generated_scores_before_yolo(self):
+         for score in (0.96, 0.80):
+diff --git a/backend/test_gemini_all_images.py b/backend/test_gemini_all_images.py
+new file mode 100644
+index 0000000..f6948f0
+--- /dev/null
++++ b/backend/test_gemini_all_images.py
+@@ -0,0 +1,104 @@
++import time
++import mimetypes
++from pathlib import Path
++
++from app.ai.gemini_image_classifier import classify_civic_image
++
++
++# Folder containing test images
++IMAGE_FOLDER = Path("test_images")
++
++# Supported image formats
++SUPPORTED_FORMATS = {
++    ".jpg", ".jpeg", ".png", ".webp", ".bmp"
++}
++
++results = []
++
++# Find all images
++image_files = [
++    file for file in IMAGE_FOLDER.iterdir()
++    if file.is_file() and file.suffix.lower() in SUPPORTED_FORMATS
++]
++
++if not image_files:
++    print("No images found in test_images folder.")
++    exit()
++
++print(f"\nFound {len(image_files)} images.")
++print("\nStarting Gemini classification tests...\n")
++
++for index, image_path in enumerate(image_files, start=1):
++
++    print("=" * 60)
++    print(f"Testing {index}/{len(image_files)}: {image_path.name}")
++
++    try:
++        mime_type, _ = mimetypes.guess_type(str(image_path))
++
++        if not mime_type:
++            print("Could not identify image format.")
++            continue
++
++        with open(image_path, "rb") as image_file:
++            image_bytes = image_file.read()
++
++        result = classify_civic_image(image_bytes, mime_type)
++
++        if result.get("success"):
++            classification = result["classification"]
++            reason = result.get("reason", "")
++            confidence = result.get("confidence", 0)
++
++            print(f"Classification : {classification}")
++            print(f"Confidence     : {confidence}")
++            print(f"Reason         : {reason}")
++
++            results.append({
++                "image": image_path.name,
++                "classification": classification,
++                "confidence": confidence,
++                "reason": reason
++            })
++
++        else:
++            print(f"ERROR: {result.get('message')}")
++
++            results.append({
++                "image": image_path.name,
++                "classification": "ERROR",
++                "confidence": 0,
++                "reason": result.get("message", "")
++            })
++
++    except Exception as error:
++        print(f"Unexpected error: {error}")
++
++        results.append({
++            "image": image_path.name,
++            "classification": "ERROR",
++            "confidence": 0,
++            "reason": str(error)
++        })
++
++    # Avoid sending requests too quickly
++    if index < len(image_files):
++        time.sleep(3)
++
++
++# Final summary
++print("\n\n")
++print("=" * 60)
++print("GEMINI CLASSIFICATION SUMMARY")
++print("=" * 60)
++
++for result in results:
++    print(
++        f"{result['image']:25} "
++        f"{result['classification']:15} "
++        f"{result['confidence']}"
++    )
++
++print("\nTotal images:", len(image_files))
++print("Successful:", sum(r["classification"] != "ERROR" for r in results))
++print("Failed:", sum(r["classification"] == "ERROR" for r in results))
+\ No newline at end of file
+diff --git a/backend/test_gemini_classifier.py b/backend/test_gemini_classifier.py
+new file mode 100644
+index 0000000..996ec52
+--- /dev/null
++++ b/backend/test_gemini_classifier.py
+@@ -0,0 +1,32 @@
++import sys
++import mimetypes
++from pathlib import Path
++
++from app.ai.gemini_image_classifier import classify_civic_image
++
++
++if len(sys.argv) < 2:
++    print("Usage: python test_gemini_classifier.py <image_path>")
++    sys.exit(1)
++
++image_path = Path(sys.argv[1])
++
++if not image_path.exists():
++    print(f"Image not found: {image_path}")
++    sys.exit(1)
++
++mime_type, _ = mimetypes.guess_type(str(image_path))
++
++if not mime_type or not mime_type.startswith("image/"):
++    print("Unsupported image format.")
++    sys.exit(1)
++
++with open(image_path, "rb") as image_file:
++    image_bytes = image_file.read()
++
++print("\nTesting Gemini image classification...\n")
++
++result = classify_civic_image(image_bytes, mime_type)
++
++print("Result:")
++print(result)
+\ No newline at end of file
+diff --git a/backend/test_images/Garbage.webp b/backend/test_images/Garbage.webp
+new file mode 100644
+index 0000000..0e90101
+Binary files /dev/null and b/backend/test_images/Garbage.webp differ
+diff --git a/backend/test_images/Image3.jpeg b/backend/test_images/Image3.jpeg
+new file mode 100644
+index 0000000..f37aa4d
+Binary files /dev/null and b/backend/test_images/Image3.jpeg differ
+diff --git a/backend/test_images/Image4.jpeg b/backend/test_images/Image4.jpeg
+new file mode 100644
+index 0000000..6ea21d9
+Binary files /dev/null and b/backend/test_images/Image4.jpeg differ
+diff --git a/backend/test_images/Image5.jpeg b/backend/test_images/Image5.jpeg
+new file mode 100644
+index 0000000..99d10f5
+Binary files /dev/null and b/backend/test_images/Image5.jpeg differ
+diff --git a/backend/test_images/Image6.jpeg b/backend/test_images/Image6.jpeg
+new file mode 100644
+index 0000000..de6e95d
+Binary files /dev/null and b/backend/test_images/Image6.jpeg differ
+diff --git a/backend/test_images/Image7.jpeg b/backend/test_images/Image7.jpeg
+new file mode 100644
+index 0000000..d18b1cc
+Binary files /dev/null and b/backend/test_images/Image7.jpeg differ
+diff --git a/backend/test_images/Image8.jpeg b/backend/test_images/Image8.jpeg
+new file mode 100644
+index 0000000..85608e5
+Binary files /dev/null and b/backend/test_images/Image8.jpeg differ
+diff --git a/backend/test_images/images.jpg b/backend/test_images/images.jpg
+new file mode 100644
+index 0000000..d4fca1b
+Binary files /dev/null and b/backend/test_images/images.jpg differ
+diff --git a/backend/test_images/images1.jpg b/backend/test_images/images1.jpg
+new file mode 100644
+index 0000000..e0ae34f
+Binary files /dev/null and b/backend/test_images/images1.jpg differ
+diff --git a/backend/test_images/images2.jpg b/backend/test_images/images2.jpg
+new file mode 100644
+index 0000000..772a509
+Binary files /dev/null and b/backend/test_images/images2.jpg differ
+diff --git a/backend/test_images/nature.jpeg b/backend/test_images/nature.jpeg
+new file mode 100644
+index 0000000..b0d0b02
+Binary files /dev/null and b/backend/test_images/nature.jpeg differ
+diff --git a/backend/test_images/streetlight.jpg b/backend/test_images/streetlight.jpg
+new file mode 100644
+index 0000000..ab399bc
+Binary files /dev/null and b/backend/test_images/streetlight.jpg differ
+diff --git a/backend/test_sightengine_classifier.py b/backend/test_sightengine_classifier.py
+new file mode 100644
+index 0000000..29d0581
+--- /dev/null
++++ b/backend/test_sightengine_classifier.py
+@@ -0,0 +1,49 @@
++import mimetypes
++import sys
++from pathlib import Path
++
++from app.ai.sightengine_image_detector import detect_ai_generated_image
++
++
++def main() -> int:
++    if len(sys.argv) < 2:
++        print("Usage: python test_sightengine_classifier.py <image_path> [image_path ...]")
++        return 1
++
++    failures = 0
++    for argument in sys.argv[1:]:
++        image_path = Path(argument)
++        mime_type, _ = mimetypes.guess_type(str(image_path))
++
++        if not image_path.is_file():
++            print(f"{image_path.name}: failed - image file not found")
++            failures += 1
++            continue
++        if not mime_type or not mime_type.startswith("image/"):
++            print(f"{image_path.name}: failed - unsupported image MIME type")
++            failures += 1
++            continue
++
++        try:
++            image_bytes = image_path.read_bytes()
++        except OSError:
++            print(f"{image_path.name}: failed - could not read image")
++            failures += 1
++            continue
++
++        result = detect_ai_generated_image(image_bytes, mime_type)
++        score = result["ai_generated_score"]
++        score_text = f"{score:.4f}" if score is not None else "unavailable"
++        print(
++            f"{image_path.name}: AI-generated score={score_text}, "
++            f"classification={result['classification']}"
++        )
++        if not result["success"]:
++            print(f"  Reason: {result['reason']}")
++            failures += 1
++
++    return 1 if failures else 0
++
++
++if __name__ == "__main__":
++    sys.exit(main())
+diff --git a/citizen-app/package-lock.json b/citizen-app/package-lock.json
+index 93e5f2e..64c3f18 100644
+--- a/citizen-app/package-lock.json
++++ b/citizen-app/package-lock.json
+@@ -9,6 +9,7 @@
+       "version": "0.0.0",
+       "dependencies": {
+         "@react-oauth/google": "^0.13.5",
++        "browser-image-compression": "^2.0.2",
+         "i18next": "^27.2.11",
+         "leaflet": "^1.9.4",
+         "lucide-react": "^1.54.0",
+@@ -1002,6 +1003,15 @@
+         "node": "20 || >=22"
+       }
+     },
++    "node_modules/browser-image-compression": {
++      "version": "2.0.2",
++      "resolved": "https://registry.npmjs.org/browser-image-compression/-/browser-image-compression-2.0.2.tgz",
++      "integrity": "sha512-pBLlQyUf6yB8SmmngrcOw3EoS4RpQ1BcylI3T9Yqn7+4nrQTXJD4sJDe5ODnJdrvNMaio5OicFo75rDyJD2Ucw==",
++      "license": "MIT",
++      "dependencies": {
++        "uzip": "0.20201231.0"
++      }
++    },
+     "node_modules/browserslist": {
+       "version": "4.29.3",
+       "resolved": "https://registry.npmjs.org/browserslist/-/browserslist-4.29.3.tgz",
+@@ -2482,6 +2492,12 @@
+         "punycode": "^2.1.0"
+       }
+     },
++    "node_modules/uzip": {
++      "version": "0.20201231.0",
++      "resolved": "https://registry.npmjs.org/uzip/-/uzip-0.20201231.0.tgz",
++      "integrity": "sha512-OZeJfZP+R0z9D6TmBgLq2LHzSSptGMGDGigGiEe0pr8UBe/7fdflgHlHBNDASTXB5jnFuxHpNaJywSg8YFeGng==",
++      "license": "MIT"
++    },
+     "node_modules/vite": {
+       "version": "8.3.3",
+       "resolved": "https://registry.npmjs.org/vite/-/vite-8.3.3.tgz",
+diff --git a/citizen-app/package.json b/citizen-app/package.json
+index 8e73676..eaa945e 100644
+--- a/citizen-app/package.json
++++ b/citizen-app/package.json
+@@ -11,6 +11,7 @@
+   },
+   "dependencies": {
+     "@react-oauth/google": "^0.13.5",
++    "browser-image-compression": "^2.0.2",
+     "i18next": "^27.2.11",
+     "leaflet": "^1.9.4",
+     "lucide-react": "^1.54.0",
+diff --git a/citizen-app/src/locales/en.json b/citizen-app/src/locales/en.json
+index bea3ec9..72d2d27 100644
+--- a/citizen-app/src/locales/en.json
++++ b/citizen-app/src/locales/en.json
+@@ -264,7 +264,10 @@
+     "selectedComplaintPhoto": "Selected complaint",
+     "selectedPhoto": "Selected: {{name}}",
+     "removePhoto": "Remove Photo",
+-    "imageTypes": "JPG, PNG or WEBP (maximum 5 MB)",
++    "imageTypes": "JPG, PNG or WEBP. Images are automatically compressed before upload.",
++    "compressedPhotoSize": "Compressed image size: {{size}} MB",
++    "imageCompressing": "Compressing image safely...",
++    "imageProcessingFailed": "This image could not be processed. Please try a valid JPG, PNG or WEBP image.",
+     "aiAnalyzing": "AI is analysing your image. Please wait...",
+     "aiDetectionSuccess": "AI Detection Successful",
+     "detectedIssue": "Detected Issue:",
+@@ -278,7 +281,6 @@
+     "analyzingImage": "Analysing Image...",
+     "continueReview": "Continue to Review",
+     "selectImage": "Please select a JPG, PNG or WEBP image.",
+-    "imageUnder5Mb": "Please select an image smaller than 5 MB.",
+     "invalidAiResponse": "The AI service returned an invalid response.",
+     "aiDetectionFailed": "AI detection failed.",
+     "noCivicIssue": "No civic issue detected.",
+@@ -353,7 +355,7 @@
+     "submitted": "Complaint submitted successfully!",
+     "uploadedIssueAlt": "Uploaded civic issue",
+     "photoRequired": "Please upload a complaint photo.",
+-    "invalidImage": "The selected image is invalid. Please return to the form and choose a JPG, PNG or WEBP image under 5 MB.",
++    "invalidImage": "The selected image is invalid. Please return to the form and choose a JPG, PNG or WEBP image.",
+     "detectionInvalid": "AI detection is missing or invalid. Please upload the photo again.",
+     "locationRequired": "Please select or enter the complaint location.",
+     "sessionExpired": "Your session has expired. Please log in again.",
+diff --git a/citizen-app/src/locales/kn.json b/citizen-app/src/locales/kn.json
+index 95d2d8c..3195b55 100644
+--- a/citizen-app/src/locales/kn.json
++++ b/citizen-app/src/locales/kn.json
+@@ -264,7 +264,10 @@
+     "selectedComplaintPhoto": "ಆಯ್ಕೆಮಾಡಿದ ದೂರು ಚಿತ್ರ",
+     "selectedPhoto": "ಆಯ್ಕೆಮಾಡಿದ್ದು: {{name}}",
+     "removePhoto": "ಫೋಟೋ ತೆಗೆದುಹಾಕಿ",
+-    "imageTypes": "JPG, PNG ಅಥವಾ WEBP (ಗರಿಷ್ಠ 5 MB)",
++    "imageTypes": "JPG, PNG ಅಥವಾ WEBP. ಅಪ್‌ಲೋಡ್ ಮಾಡುವ ಮೊದಲು ಚಿತ್ರಗಳನ್ನು ಸ್ವಯಂಚಾಲಿತವಾಗಿ ಸಂಕುಚಿತಗೊಳಿಸಲಾಗುತ್ತದೆ.",
++    "compressedPhotoSize": "ಸಂಕುಚಿತ ಚಿತ್ರದ ಗಾತ್ರ: {{size}} MB",
++    "imageCompressing": "ಚಿತ್ರವನ್ನು ಸುರಕ್ಷಿತವಾಗಿ ಸಂಕುಚಿತಗೊಳಿಸಲಾಗುತ್ತಿದೆ...",
++    "imageProcessingFailed": "ಈ ಚಿತ್ರವನ್ನು ಪ್ರಕ್ರಿಯೆಗೊಳಿಸಲು ಸಾಧ್ಯವಾಗಲಿಲ್ಲ. ಮಾನ್ಯವಾದ JPG, PNG ಅಥವಾ WEBP ಚಿತ್ರವನ್ನು ಪ್ರಯತ್ನಿಸಿ.",
+     "aiAnalyzing": "AI ನಿಮ್ಮ ಚಿತ್ರವನ್ನು ವಿಶ್ಲೇಷಿಸುತ್ತಿದೆ. ದಯವಿಟ್ಟು ಕಾಯಿರಿ...",
+     "aiDetectionSuccess": "AI ಪತ್ತೆ ಯಶಸ್ವಿಯಾಗಿದೆ",
+     "detectedIssue": "ಪತ್ತೆಯಾದ ಸಮಸ್ಯೆ:",
+@@ -278,7 +281,6 @@
+     "analyzingImage": "ಚಿತ್ರ ವಿಶ್ಲೇಷಿಸಲಾಗುತ್ತಿದೆ...",
+     "continueReview": "ಪರಿಶೀಲನೆಗೆ ಮುಂದುವರಿಯಿರಿ",
+     "selectImage": "ದಯವಿಟ್ಟು JPG, PNG ಅಥವಾ WEBP ಚಿತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+-    "imageUnder5Mb": "ದಯವಿಟ್ಟು 5 MB ಗಿಂತ ಚಿಕ್ಕ ಚಿತ್ರವನ್ನು ಆಯ್ಕೆಮಾಡಿ.",
+     "invalidAiResponse": "AI ಸೇವೆಯಿಂದ ಅಮಾನ್ಯ ಪ್ರತಿಕ್ರಿಯೆ ಬಂದಿದೆ.",
+     "aiDetectionFailed": "AI ಪತ್ತೆ ವಿಫಲವಾಗಿದೆ.",
+     "noCivicIssue": "ಯಾವುದೇ ನಾಗರಿಕ ಸಮಸ್ಯೆ ಪತ್ತೆಯಾಗಿಲ್ಲ.",
+@@ -353,7 +355,7 @@
+     "submitted": "ದೂರು ಯಶಸ್ವಿಯಾಗಿ ಸಲ್ಲಿಸಲಾಗಿದೆ!",
+     "uploadedIssueAlt": "ಅಪ್‌ಲೋಡ್ ಮಾಡಿದ ನಾಗರಿಕ ಸಮಸ್ಯೆಯ ಚಿತ್ರ",
+     "photoRequired": "ದಯವಿಟ್ಟು ದೂರಿನ ಫೋಟೋ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
+-    "invalidImage": "ಆಯ್ಕೆಮಾಡಿದ ಚಿತ್ರ ಅಮಾನ್ಯವಾಗಿದೆ. ಫಾರ್ಮ್‌ಗೆ ಹಿಂತಿರುಗಿ, 5 MB ಗಿಂತ ಚಿಕ್ಕ JPG, PNG ಅಥವಾ WEBP ಚಿತ್ರ ಆಯ್ಕೆಮಾಡಿ.",
++    "invalidImage": "ಆಯ್ಕೆಮಾಡಿದ ಚಿತ್ರ ಅಮಾನ್ಯವಾಗಿದೆ. ಫಾರ್ಮ್‌ಗೆ ಹಿಂತಿರುಗಿ, JPG, PNG ಅಥವಾ WEBP ಚಿತ್ರ ಆಯ್ಕೆಮಾಡಿ.",
+     "detectionInvalid": "AI ಪತ್ತೆ ಲಭ್ಯವಿಲ್ಲ ಅಥವಾ ಅಮಾನ್ಯವಾಗಿದೆ. ಫೋಟೋವನ್ನು ಮತ್ತೆ ಅಪ್‌ಲೋಡ್ ಮಾಡಿ.",
+     "locationRequired": "ದೂರಿನ ಸ್ಥಳವನ್ನು ಆಯ್ಕೆಮಾಡಿ ಅಥವಾ ನಮೂದಿಸಿ.",
+     "sessionExpired": "ನಿಮ್ಮ ಸೆಷನ್ ಅವಧಿ ಮುಗಿದಿದೆ. ಮತ್ತೆ ಲಾಗಿನ್ ಮಾಡಿ.",
+diff --git a/citizen-app/src/pages/Complaint.jsx b/citizen-app/src/pages/Complaint.jsx
+index 7286a3b..32e4fc3 100644
+--- a/citizen-app/src/pages/Complaint.jsx
++++ b/citizen-app/src/pages/Complaint.jsx
+@@ -1,6 +1,7 @@
+ ﻿import { useEffect, useRef, useState } from "react";
+ import { useNavigate } from "react-router-dom";
+ import { useTranslation } from "react-i18next";
++import imageCompression from "browser-image-compression";
+ import { useComplaintDraft } from "../components/complaintDraftContext";
+ import LocationPicker from "../components/LocationPicker";
+ import { translateKnownMessage } from "../i18n";
+@@ -8,7 +9,13 @@ import { API_BASE_URL as API_URL } from "../config/api";
+ import "./Complaint.css";
+ 
+ const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+-const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
++const MAX_COMPRESSED_IMAGE_SIZE = 1.8 * 1024 * 1024;
++const IMAGE_TYPE_BY_EXTENSION = {
++  jpg: "image/jpeg",
++  jpeg: "image/jpeg",
++  png: "image/png",
++  webp: "image/webp",
++};
+ 
+ function isValidAIDetection(result) {
+   return (
+@@ -35,15 +42,20 @@ function Complaint() {
+   } = draft;
+ 
+   const [detecting, setDetecting] = useState(false);
++  const [compressing, setCompressing] = useState(false);
+   const [detectionError, setDetectionError] = useState("");
+   const [error, setError] = useState("");
+ 
+   const analysisControllerRef = useRef(null);
++  const compressionControllerRef = useRef(null);
++  const photoSelectionRef = useRef(0);
+ 
+   useEffect(() => {
+     return () => {
+       analysisControllerRef.current?.abort();
++      compressionControllerRef.current?.abort();
+       analysisControllerRef.current = null;
++      compressionControllerRef.current = null;
+     };
+   }, []);
+ 
+@@ -89,7 +101,10 @@ function Complaint() {
+         result = await response.json();
+       } catch (error) {
+         if (error instanceof SyntaxError) {
+-          throw new Error("The AI service returned an invalid response.");
++          throw new Error(
++            "The AI service returned an invalid response.",
++            { cause: error }
++          );
+         }
+ 
+         throw error;
+@@ -132,39 +147,112 @@ function Complaint() {
+     }
+   }
+ 
+-  function handlePhotoChange(event) {
++  async function handlePhotoChange(event) {
+     const selectedPhoto = event.target.files?.[0];
+ 
+     if (!selectedPhoto) return;
+ 
+-    if (!ALLOWED_IMAGE_TYPES.includes(selectedPhoto.type)) {
+-      alert(t("complaint.selectImage"));
+-      event.target.value = "";
+-      return;
+-    }
++    const extension = selectedPhoto.name.split(".").pop()?.toLowerCase();
++    const reportedType = selectedPhoto.type.toLowerCase();
++    const mimeType = ALLOWED_IMAGE_TYPES.includes(reportedType)
++      ? reportedType
++      : IMAGE_TYPE_BY_EXTENSION[extension] || "";
+ 
+-    if (selectedPhoto.size > MAX_IMAGE_SIZE) {
+-      alert(t("complaint.imageUnder5Mb"));
++    if (!ALLOWED_IMAGE_TYPES.includes(mimeType)) {
++      setError(t("complaint.selectImage"));
+       event.target.value = "";
+       return;
+     }
++    const outputMimeType =
++      mimeType === "image/png" &&
++      selectedPhoto.size > MAX_COMPRESSED_IMAGE_SIZE
++        ? "image/webp"
++        : mimeType;
++
++    const selectionId = ++photoSelectionRef.current;
++    compressionControllerRef.current?.abort();
++    analysisControllerRef.current?.abort();
++    const controller = new AbortController();
++    compressionControllerRef.current = controller;
+ 
+-    setDraftPhoto(selectedPhoto);
+-
++    setDraftPhoto(null);
+     updateDraft({ aiDetection: null });
+-
+     setDetectionError("");
+     setError("");
++    setCompressing(true);
++    setDetecting(false);
++    event.target.value = "";
+ 
+-    void detectIssue(selectedPhoto);
++    try {
++      const sourcePhoto =
++        selectedPhoto.type === mimeType
++          ? selectedPhoto
++          : new File([selectedPhoto], selectedPhoto.name, {
++              type: mimeType,
++              lastModified: selectedPhoto.lastModified,
++            });
++      const compressedPhoto = await imageCompression(sourcePhoto, {
++        maxSizeMB: 1.8,
++        maxWidthOrHeight: 1920,
++        useWebWorker: true,
++        preserveExif: false,
++        initialQuality: 0.85,
++        maxIteration: 6,
++        fileType: outputMimeType,
++        signal: controller.signal,
++      });
+ 
+-    event.target.value = "";
++      if (
++        controller.signal.aborted ||
++        selectionId !== photoSelectionRef.current
++      ) {
++        return;
++      }
++
++      const outputExtension = {
++        "image/jpeg": "jpg",
++        "image/png": "png",
++        "image/webp": "webp",
++      }[compressedPhoto.type];
++      if (!outputExtension) {
++        throw new Error(t("complaint.imageProcessingFailed"));
++      }
++      const outputName = `${selectedPhoto.name.replace(/\.[^.]+$/, "")}.${outputExtension}`;
++      const uploadPhoto =
++        compressedPhoto.name === outputName
++          ? compressedPhoto
++          : new File([compressedPhoto], outputName, {
++              type: compressedPhoto.type,
++              lastModified: compressedPhoto.lastModified,
++            });
++
++      setDraftPhoto(uploadPhoto);
++      void detectIssue(uploadPhoto);
++    } catch (compressionError) {
++      if (
++        controller.signal.aborted ||
++        selectionId !== photoSelectionRef.current
++      ) {
++        return;
++      }
++      console.error("Image compression error:", compressionError);
++      setError(t("complaint.imageProcessingFailed"));
++    } finally {
++      if (selectionId === photoSelectionRef.current) {
++        compressionControllerRef.current = null;
++        setCompressing(false);
++      }
++    }
+   }
+ 
+   function handleRemovePhoto() {
++    photoSelectionRef.current += 1;
++    compressionControllerRef.current?.abort();
++    compressionControllerRef.current = null;
+     analysisControllerRef.current?.abort();
+     analysisControllerRef.current = null;
+ 
++    setCompressing(false);
+     setDetecting(false);
+     setDetectionError("");
+     setError("");
+@@ -182,6 +270,11 @@ function Complaint() {
+       return;
+     }
+ 
++    if (compressing) {
++      setError(t("complaint.imageCompressing"));
++      return;
++    }
++
+     if (detecting) {
+       setError("Please wait until AI detection is complete.");
+       return;
+@@ -294,7 +387,7 @@ function Complaint() {
+                 <input
+                   id="uploadPhoto"
+                   type="file"
+-                  accept="image/*"
++                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                   hidden
+                   onChange={handlePhotoChange}
+                 />
+@@ -313,7 +406,7 @@ function Complaint() {
+                 <input
+                   id="capturePhoto"
+                   type="file"
+-                  accept="image/*"
++                  accept="image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
+                   capture="environment"
+                   hidden
+                   onChange={handlePhotoChange}
+@@ -331,6 +424,11 @@ function Complaint() {
+                   )}
+ 
+                   <p>{t("complaint.selectedPhoto", { name: photo.name })}</p>
++                  <p>
++                    {t("complaint.compressedPhotoSize", {
++                      size: (photo.size / (1024 * 1024)).toFixed(2),
++                    })}
++                  </p>
+ 
+                   <button
+                     type="button"
+@@ -347,6 +445,12 @@ function Complaint() {
+               )}
+ 
+               {/* AI detection status */}
++              {compressing && (
++                <div className="ai-detection-status" role="status">
++                  <p>{t("complaint.imageCompressing")}</p>
++                </div>
++              )}
++
+               {detecting && (
+                 <div className="ai-detection-status" role="status">
+                   <p>
+@@ -419,10 +523,14 @@ function Complaint() {
+           <button
+             type="button"
+             className="submit-btn"
+-            disabled={detecting}
++            disabled={compressing || detecting}
+             onClick={handleContinue}
+           >
+-            {detecting ? t("complaint.analyzingImage") : t("complaint.continueReview")}
++            {compressing
++              ? t("complaint.imageCompressing")
++              : detecting
++                ? t("complaint.analyzingImage")
++                : t("complaint.continueReview")}
+           </button>
+ 
+           {error && (
+diff --git a/citizen-app/src/pages/ReviewComplaint.jsx b/citizen-app/src/pages/ReviewComplaint.jsx
+index 810c4d4..8c45916 100644
+--- a/citizen-app/src/pages/ReviewComplaint.jsx
++++ b/citizen-app/src/pages/ReviewComplaint.jsx
+@@ -15,7 +15,6 @@ const CATEGORY_TRANSLATION_KEYS = {
+   streetlight_fault: "review.categories.streetlight",
+ };
+ const SUPPORTED_CATEGORIES = new Set(Object.keys(CATEGORY_TRANSLATION_KEYS));
+-const MAX_IMAGE_SIZE = 5 * 1024 * 1024;
+ const ALLOWED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
+ 
+ function ReviewComplaint() {
+@@ -97,12 +96,9 @@ function ReviewComplaint() {
+       return;
+     }
+ 
+-    if (
+-      !ALLOWED_IMAGE_TYPES.includes(photo.type) ||
+-      photo.size > MAX_IMAGE_SIZE
+-    ) {
++    if (!ALLOWED_IMAGE_TYPES.includes(photo.type)) {
+       setErrorMessage(
+-        "The selected image is invalid. Please return to the form and choose a JPG, PNG or WEBP image under 5 MB."
++        "The selected image is invalid. Please return to the form and choose a JPG, PNG or WEBP image."
+       );
+       return;
+     }

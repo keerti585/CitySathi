@@ -1,7 +1,7 @@
 import "../pages/admin/AdministratorDashboard.css";
 import "./ComplaintDetailsModal.css";
 import { useEffect, useRef, useState } from "react";
-import { Building2, MapPin, ShieldCheck, UserRound, X } from "lucide-react";
+import { Building2, MapPin, UserRound, X } from "lucide-react";
 import {
   getComplaintType,
   statusClass,
@@ -175,10 +175,6 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             <span className="ad-detail-icon"><MapPin size={15} /></span>
             <span><small>Region</small><strong>{region}</strong></span>
           </div>
-          <div>
-            <span className="ad-detail-icon"><ShieldCheck size={15} /></span>
-            <span><small>Reported</small><strong>{live.reportedOn || "Date unavailable"}</strong></span>
-          </div>
         </div>
 
         <dl className="ad-details">
@@ -203,30 +199,12 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
             </dd>
           </div>
           <div>
-            <dt>Severity</dt>
-            <dd>{live.severity || "Not classified"}</dd>
-          </div>
-          <div>
-            <dt>OSM road type</dt>
-            <dd>
-              {live.road_type
-                ? `${live.road_type} (${live.road_importance})`
-                : live.road_classification_status === "missing_coordinates"
-                  ? "Unavailable — no GPS coordinates"
-                  : "Unavailable — OSM road not classified"}
-            </dd>
-          </div>
-          <div>
             <dt>Reported on</dt>
             <dd>{live.reportedOn}</dd>
           </div>
           <div>
             <dt>Assigned region</dt>
             <dd>{region}</dd>
-          </div>
-          <div>
-            <dt>Community support</dt>
-            <dd>{live.support_count ?? live.community_support_count ?? 0} citizens</dd>
           </div>
           <div>
             <dt>Related reports</dt>
@@ -299,37 +277,6 @@ function ComplaintDetailsModal({ complaint, onClose, onOpenFullPage }) {
                     {resolutionImageError || "Loading resolution photograph..."}
                   </p>
                 )}
-              </dd>
-            </div>
-          )}
-          {Array.isArray(live.assignment_history) && live.assignment_history.length > 0 && (
-            <div className="ad-details-wide">
-              <dt>Assignment history</dt>
-              <dd>
-                <ol className="ad-history-list">
-                  {live.assignment_history.map((event, index) => (
-                    <li key={`${event.assigned_at || event.assigned_by_admin_id}-${index}`}>
-                      {event.previous_assignment?.officer_name
-                        ? `Reassigned from ${event.previous_assignment.officer_name} to `
-                        : "Assigned to "}
-                      {event.officer_name || event.officer_id} · {event.department_name || event.department_id} · {event.assigned_at ? new Date(event.assigned_at).toLocaleString() : "Date unavailable"}
-                    </li>
-                  ))}
-                </ol>
-              </dd>
-            </div>
-          )}
-          {Array.isArray(live.status_history) && live.status_history.length > 0 && (
-            <div className="ad-details-wide">
-              <dt>Status history</dt>
-              <dd>
-                <ol className="ad-history-list">
-                  {live.status_history.map((event, index) => (
-                    <li key={`${event.changed_at || event.changed_by_id}-${index}`}>
-                      {event.status || "Status updated"} · {event.changed_at ? new Date(event.changed_at).toLocaleString() : "Date unavailable"} · {event.changed_by_role || "system"}
-                    </li>
-                  ))}
-                </ol>
               </dd>
             </div>
           )}

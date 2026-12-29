@@ -16,7 +16,6 @@ import { getAdminComplaint, getUrgentComplaints } from "../../services/adminComp
 import {
   getAdminNotifications,
   markAdminNotificationRead,
-  markAllAdminNotificationsRead,
   markAdminNotificationUnread,
 } from "../../services/adminNotificationService";
 
@@ -42,6 +41,11 @@ function parseLegacyDetail(message, label) {
   if (!message) return "";
   const match = String(message).match(new RegExp(`^${label}:\\s*(.+)$`, "mi"));
   return match ? match[1].trim() : "";
+}
+
+function sanitizeNotificationMessage(message) {
+  if (!message) return "";
+  return String(message).replace(/\s+Submitted by\b[\s\S]*$/i, "").trim();
 }
 
 function priorityClass(priority) {
@@ -105,7 +109,11 @@ function AdminNotifications() {
 
   async function markAllRead() {
     try {
-      await markAllAdminNotificationsRead();
+      await Promise.all(
+        items
+          .filter((item) => !item.read_at)
+          .map((item) => markAdminNotificationRead(item.id))
+      );
       await refresh();
     } catch (requestError) {
       setError(requestError.message || "Unable to mark notifications as read.");
@@ -184,7 +192,7 @@ function AdminNotifications() {
               <div className="an-empty">
                 <Bell size={30} aria-hidden="true" />
                 <h3>No notifications yet</h3>
-                <p>Administrator complaint updates will appear here.</p>
+                <p>High-priority and overdue complaint alerts will appear here.</p>
               </div>
             ) : (
               <ul className="an-list">
@@ -282,7 +290,9 @@ function AdminNotifications() {
                           </div>
                         </dl>
                       ) : (
-                        <p className="an-message">{item.message}</p>
+                        <p className="an-message">
+                          {sanitizeNotificationMessage(item.message)}
+                        </p>
                       )}
 
                       <div className="an-card-actions">

@@ -10,7 +10,7 @@ import ComplaintDetailsModal from "../../components/ComplaintDetailsModal";
 import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
-  TYPE_META,
+  getComplaintCategoryColor,
   getAdministratorCategoryOptions,
   priorityClass,
   statusClass,
@@ -413,20 +413,18 @@ function AllComplaints() {
                       <col className="ac-col-submitted" />
                       <col className="ac-col-department" />
                       <col className="ac-col-officer" />
-                      <col className="ac-col-assignment" />
-                      <col className="ac-col-assigned-on" />
                       <col className="ac-col-status" />
                       <col className="ac-col-priority" />
                       <col className="ac-col-action" />
                     </colgroup>
                     <thead>
-                      <tr><th>Complaint ID</th><th>Type</th><th>Location</th><th>Region</th><th>Submitted</th><th>Department</th><th>Officer</th><th>Assignment</th><th>Assigned on</th><th>Status</th><th>Priority</th><th>Action</th></tr>
+                      <tr><th>Complaint ID</th><th>Type</th><th>Location</th><th>Region</th><th>Submitted</th><th>Department</th><th>Officer</th><th>Status</th><th>Priority</th><th>Action</th></tr>
                     </thead>
                     <tbody>
                       {items.map((item) => (
                         <tr key={item.id}>
                           <td className="ad-id">{item.id}</td>
-                          <td><span className="ac-type"><span className="ad-dot" style={{ background: TYPE_META[item.type]?.color || "#8a9a90" }} />{item.type}</span></td>
+                          <td><span className="ac-type"><span className="ad-dot" style={{ background: getComplaintCategoryColor(item.type) }} />{item.type}</span></td>
                           <td className="ac-location-cell" title={item.location}>{item.location}</td>
                           <td>{item.regionLabel}</td>
                           <td>{item.reportedOn}</td>
@@ -437,19 +435,6 @@ function AllComplaints() {
                             )}
                           </td>
                           <td>{item.assigned_officer_name || "Unassigned"}</td>
-                          <td>{item.assigned_officer_id ? "Assigned" : "Unassigned"}</td>
-                          <td>
-                            {item.assignment_history?.length
-                              ? (() => {
-                                  const date = new Date(
-                                    item.assignment_history[item.assignment_history.length - 1].assigned_at
-                                  );
-                                  return Number.isNaN(date.getTime())
-                                    ? "—"
-                                    : date.toLocaleString("en-IN");
-                                })()
-                              : "—"}
-                          </td>
                           <td><span className={statusClass(item.status)}>{item.status}</span></td>
                           <td><span className={priorityClass(item.priority)}>{item.priority}</span></td>
                           <td><button type="button" className="ad-view-btn" onClick={() => showComplaint(item.id)} aria-label={`View details for ${item.id}`}><Eye size={13} /> View</button></td>

@@ -9,7 +9,7 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from bson import ObjectId
 from PIL import Image
@@ -38,6 +38,10 @@ def _matches(document, query):
             continue
         if key == "$or":
             if not any(_matches(document, clause) for clause in expected):
+                return False
+            continue
+        if key == "$nor":
+            if any(_matches(document, clause) for clause in expected):
                 return False
             continue
         actual = document.get(key)
@@ -499,6 +503,102 @@ class AdminComplaintAPITests(unittest.TestCase):
         self.assertEqual(result["page"], 1)
         self.assertEqual(len(result["items"]), 1)
         self.assertEqual(result["items"][0]["complaint_id"], self.complaint_id)
+
+    def test_complaint_category_filters_include_canonical_legacy_categories(self):
+        now = datetime.now(timezone.utc)
+        self.complaints.documents.extend(
+            [
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1004",
+                    "category": "pothole",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1005",
+                    "category": "Road Damage",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1006",
+                    "category": "Garbage Collection",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1007",
+                    "category": "Sanitation",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1008",
+                    "category": "Other Issues",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1009",
+                    "category": "Unrecognized legacy category",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1010",
+                    "category": "Street Light",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1011",
+                    "category": "Power outage",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1012",
+                    "category": "Drainage-related sanitation issue",
+                    "created_at": now,
+                },
+                {
+                    "_id": ObjectId(),
+                    "complaint_id": "CMP-TEST-1013",
+                    "category": "Damaged roads",
+                    "created_at": now,
+                },
+            ]
+        )
+
+        expected_ids = {
+            "PWD (Road Maintenance)": {
+                self.complaint_id,
+                "CMP-TEST-1003",
+                "CMP-TEST-1004",
+                "CMP-TEST-1005",
+                "CMP-TEST-1013",
+            },
+            "Sanitation": {
+                "CMP-TEST-1002",
+                "CMP-TEST-1006",
+                "CMP-TEST-1007",
+                "CMP-TEST-1012",
+            },
+            "Electricity": {"CMP-TEST-1010", "CMP-TEST-1011"},
+            "Uncategorized": {"CMP-TEST-1008", "CMP-TEST-1009"},
+        }
+        for category, expected in expected_ids.items():
+            with self.subTest(category=category):
+                status_code, result = request(
+                    "GET",
+                    f"/admin/complaints?category={quote(category)}&page_size=100",
+                )
+                self.assertEqual(status_code, 200)
+                self.assertEqual(
+                    {item["complaint_id"] for item in result["items"]},
+                    expected,
+                )
 
     def test_complaint_listing_can_filter_by_region_id(self):
         self.complaints.documents.append(

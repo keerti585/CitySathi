@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "./apiConfig";
+import { normalizeComplaintCategory } from "../data/complaintsData";
 const REQUEST_TIMEOUT_MS = 15000;
 const COMPLAINTS_PATH = "/admin/complaints";
 
@@ -96,7 +97,13 @@ function normalizeComplaint(complaint) {
   return {
     ...complaint,
     id: complaint.complaint_code || complaint.complaint_id || complaint.id || "",
-    type: complaint.category || complaint.type || "Uncategorized",
+    type: normalizeComplaintCategory(
+      complaint.category_label ||
+        complaint.category ||
+        complaint.type ||
+        complaint.issue_type ||
+        complaint.complaint_type
+    ),
     location:
       typeof complaint.location === "string"
         ? complaint.location

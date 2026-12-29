@@ -23,7 +23,11 @@ export function getEligibleOfficers(officers, complaint) {
   const department = getComplaintDepartment(complaint);
   if (department === UNASSIGNED_DEPARTMENT) return [];
   return officers.filter(
-    (officer) => officer.status === "Active" && normalize(officer.department) === normalize(department) && normalize(officer.region) === normalize(complaint.region || complaint.location)
+    (officer) =>
+      officer.status === "Active" &&
+      normalize(officer.accountStatus) !== "pending setup" &&
+      normalize(officer.department) === normalize(department) &&
+      normalize(officer.region) === normalize(complaint.region || complaint.location)
   );
 }
 

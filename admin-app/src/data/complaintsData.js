@@ -2,52 +2,100 @@ import {
   Construction,
   Trash2,
   Lightbulb,
-  Waves,
-  Droplets,
   MoreHorizontal,
 } from "lucide-react";
 
 export const STATUS_OPTIONS = ["Pending", "Assigned", "In Progress", "Resolved"];
 export const PRIORITY_OPTIONS = ["High", "Medium", "Low"];
+export const ADMIN_CATEGORY_OPTIONS = [
+  "Pothole",
+  "Garbage",
+  "Streetlight",
+  "Uncategorized",
+];
+
+export const COMPLAINT_CATEGORY_COLORS = {
+  Pothole: "#a8752b",
+  Garbage: "#397553",
+  Streetlight: "#31819a",
+  Uncategorized: "#76558a",
+};
+
+export function normalizeComplaintCategory(category) {
+  const normalized = String(category || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+  if (!normalized) return "Uncategorized";
+
+  const words = new Set(normalized.split(" "));
+  if (
+    ["streetlight", "streetlights", "electricity", "electrical", "electric", "power"].some(
+      (word) => words.has(word)
+    ) ||
+    (words.has("street") && words.has("light"))
+  ) {
+    return "Streetlight";
+  }
+  if (
+    ["pothole", "potholes", "pwd", "road", "roads"].some(
+      (word) => words.has(word)
+    ) ||
+    (words.has("public") && words.has("works"))
+  ) {
+    return "Pothole";
+  }
+  if (
+    [
+      "garbage",
+      "waste",
+      "trash",
+      "litter",
+      "rubbish",
+      "sanitation",
+      "sewage",
+      "sewer",
+      "cleanliness",
+      "drain",
+      "drainage",
+      "bin",
+      "bins",
+      "dumping",
+    ].some((word) => words.has(word))
+  ) {
+    return "Garbage";
+  }
+  return "Uncategorized";
+}
+
+export function getComplaintCategoryColor(category) {
+  return COMPLAINT_CATEGORY_COLORS[normalizeComplaintCategory(category)];
+}
 
 export const TYPE_META = {
-  Pothole: { color: "#c9962b", icon: Construction },
-  Garbage: { color: "#2f8f5b", icon: Trash2 },
-  "Street Light": { color: "#e0b83c", icon: Lightbulb },
-  Drainage: { color: "#3f8f8a", icon: Waves },
-  "Water Leakage": { color: "#4a90a4", icon: Droplets },
-  "Garbage Collection": { color: "#2f8f5b", icon: Trash2 },
-  "Road Maintenance": { color: "#c93735", icon: Construction },
-  "Road Damage": { color: "#c93735", icon: Construction },
-  "Other Issues": { color: "#7851a9", icon: MoreHorizontal },
+  Pothole: { color: getComplaintCategoryColor("Pothole"), icon: Construction },
+  Garbage: { color: getComplaintCategoryColor("Garbage"), icon: Trash2 },
+  Streetlight: { color: getComplaintCategoryColor("Streetlight"), icon: Lightbulb },
+  Uncategorized: {
+    color: getComplaintCategoryColor("Uncategorized"),
+    icon: MoreHorizontal,
+  },
 };
 
 export function getComplaintType(complaint) {
   if (!complaint) return "";
 
-  return (
+  const category =
     complaint.type ||
     complaint.category ||
     complaint.issue_type ||
-    complaint.complaint_type ||
-    ""
-  );
+    complaint.complaint_type;
+  return normalizeComplaintCategory(category);
 }
 
-export function getAdministratorCategoryOptions(categories = []) {
-  const values = [
-    ...Object.keys(TYPE_META),
-    "Uncategorized",
-    ...categories.map((category) =>
-      typeof category === "string" ? category : category?.category
-    ),
-  ];
-  return [...new Set(values.filter(
-    (category) =>
-      typeof category === "string" &&
-      category.trim() &&
-      category.trim().toLowerCase() !== "pollution"
-  ))];
+export function getAdministratorCategoryOptions() {
+  return [...ADMIN_CATEGORY_OPTIONS];
 }
 
 export function statusClass(status) {

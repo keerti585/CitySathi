@@ -1,4 +1,9 @@
 import L from "leaflet";
+import {
+  ADMIN_CATEGORY_OPTIONS,
+  getComplaintCategoryColor,
+  normalizeComplaintCategory as normalizeAdminCategory,
+} from "../data/complaintsData";
 
 /* ------------------------------------------------------------------ */
 /* Reads GENUINE coordinates from a complaint record and validates     */
@@ -63,46 +68,40 @@ function candidatePairs(complaint) {
   return pairs;
 }
 
-const MARKER_CATEGORIES = {
-  water: { label: "Water Leakage", color: "#2878c7" },
-  garbage: { label: "Garbage Collection", color: "#2f8f5b" },
-  streetlight: { label: "Street Light", color: "#ef862e" },
-  road: { label: "Road Maintenance / Road Damage", color: "#c93735" },
-  other: { label: "Other Issues / Uncategorized", color: "#7851a9" },
-};
+const MARKER_CATEGORIES = Object.fromEntries(
+  ADMIN_CATEGORY_OPTIONS.map((label) => [
+    normalizeComplaintCategory(label),
+    { label, color: getComplaintCategoryColor(label) },
+  ])
+);
 
 const MARKER_SYMBOLS = {
-  water: '<path d="M8 1.5C6.5 4.1 3.2 7.3 3.2 10.1a4.8 4.8 0 0 0 9.6 0C12.8 7.3 9.5 4.1 8 1.5Z"/><path d="M5.5 10.6a2.5 2.5 0 0 0 2.5 2.1"/>',
-  garbage: '<path d="M3 5h10M5 5l.7 9h4.6L11 5M6 3.5h4M7 7.2v4.7M9 7.2v4.7"/>',
-  streetlight: '<path d="M4 14V2M4 3h7l2 2H5M8 5v3M6.5 8h3L11 10H5l1.5-2ZM2 14h4"/>',
-  road: '<path d="M8 1.5 15 14H1L8 1.5Z"/><path d="M8 6v3.2M8 11.6v.2"/>',
-  other: '<circle cx="3" cy="8" r="1" fill="#fff" stroke="none"/><circle cx="8" cy="8" r="1" fill="#fff" stroke="none"/><circle cx="13" cy="8" r="1" fill="#fff" stroke="none"/>',
+  [normalizeComplaintCategory(ADMIN_CATEGORY_OPTIONS[0])]:
+    '<path d="M8 1.5 15 14H1L8 1.5Z"/><path d="M8 6v3.2M8 11.6v.2"/>',
+  [normalizeComplaintCategory(ADMIN_CATEGORY_OPTIONS[1])]:
+    '<path d="M3 8h10M5 8l1 5h4l1-5M6 5h4M8 2v3"/>',
+  [normalizeComplaintCategory(ADMIN_CATEGORY_OPTIONS[2])]:
+    '<path d="m9 1-6 8h4l-1 6 6-8H8l1-6Z"/>',
+  [normalizeComplaintCategory(ADMIN_CATEGORY_OPTIONS[3])]:
+    '<circle cx="3" cy="8" r="1" fill="#fff" stroke="none"/><circle cx="8" cy="8" r="1" fill="#fff" stroke="none"/><circle cx="13" cy="8" r="1" fill="#fff" stroke="none"/>',
 };
 
 const markerIcons = new Map();
 
 export function normalizeComplaintCategory(category) {
-  const normalized = String(category || "")
-    .trim()
+  return normalizeAdminCategory(category)
     .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ");
-  if (/water|leak|tap|plumb|supply/.test(normalized)) return "water";
-  if (/garbage|waste|trash|litter|refuse|collection|bin/.test(normalized)) {
-    return "garbage";
-  }
-  if (/street|light|lighting|lamp/.test(normalized)) return "streetlight";
-  if (/road|pothole|pavement|footpath|maintenance|damage|repair/.test(normalized)) {
-    return "road";
-  }
-  return "other";
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
 }
 
 export function getMapCategoryStyle(category) {
-  return MARKER_CATEGORIES[normalizeComplaintCategory(category)];
+  return MARKER_CATEGORIES[normalizeComplaintCategory(category)] ||
+    MARKER_CATEGORIES.uncategorized;
 }
 
-export const MAP_CATEGORY_LEGEND = Object.entries(MARKER_CATEGORIES).map(
-  ([key, value]) => ({ key, ...value })
+export const MAP_CATEGORY_LEGEND = ADMIN_CATEGORY_OPTIONS.map(
+  (label) => ({ key: normalizeComplaintCategory(label), label, color: getComplaintCategoryColor(label) })
 );
 
 function markerSvg(categoryKey) {
@@ -128,7 +127,9 @@ export function getComplaintMarkerIcon(category) {
 }
 
 export function getComplaintMarkerLegendIcon(categoryKey) {
-  return markerSvg(MARKER_CATEGORIES[categoryKey] ? categoryKey : "other");
+  return markerSvg(
+    MARKER_CATEGORIES[categoryKey] ? categoryKey : "uncategorized"
+  );
 }
 
 /* problem: "" when plotted, "missing" when no coordinate fields have a value,

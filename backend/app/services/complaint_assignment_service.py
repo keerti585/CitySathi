@@ -6,6 +6,11 @@ from datetime import datetime, timezone
 from bson import ObjectId
 
 from app.db.mongodb import database
+from app.services.complaint_categories import (
+    CATEGORY_ROUTING_KEYS,
+    ROUTING_CATEGORY_LABELS,
+    normalize_complaint_category,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -14,42 +19,6 @@ departments_collection = database["departments"]
 regions_collection = database["regions"]
 officers_collection = database["officers"]
 complaint_votes_collection = database["complaint_votes"]
-
-CATEGORY_LABELS = {
-    "pothole": "Pothole",
-    "streetlight": "Broken/Damaged Streetlight",
-    "garbage": "Garbage",
-}
-
-CATEGORY_ALIASES = {
-    "pothole": {"pothole", "potholes"},
-    "streetlight": {
-        "streetlight",
-        "streetlights",
-        "street light",
-        "street lights",
-        "streetlight fault",
-        "street light fault",
-        "broken streetlight",
-        "broken streetlights",
-        "broken street light",
-        "broken street lights",
-        "broken damaged streetlight",
-        "broken damaged street light",
-        "damaged streetlight",
-        "damaged streetlights",
-        "damaged street light",
-        "damaged street lights",
-    },
-    "garbage": {
-        "garbage",
-        "overflowing bin",
-        "overflowing bins",
-        "illegal dumping",
-        "trash",
-        "rubbish",
-    },
-}
 
 DEPARTMENT_NAME_ALIASES = {
     "pothole": {"public works department pwd", "public works department", "pwd"},
@@ -85,19 +54,16 @@ def _normalize_text(value: str) -> str:
 
 
 def normalize_category(value: str | None) -> str | None:
-    if not isinstance(value, str):
-        return None
-
-    normalized = _normalize_text(value)
-    for category, aliases in CATEGORY_ALIASES.items():
-        if normalized in aliases:
-            return category
-    return None
+    label = normalize_complaint_category(value)
+    return CATEGORY_ROUTING_KEYS.get(label)
 
 
 def category_label(category: str | None) -> str | None:
-    normalized = normalize_category(category)
-    return CATEGORY_LABELS.get(normalized) if normalized else None
+    if isinstance(category, str):
+        routing_label = ROUTING_CATEGORY_LABELS.get(category.strip().casefold())
+        if routing_label:
+            return routing_label
+    return normalize_complaint_category(category)
 
 
 def department_label(category: str | None) -> str | None:

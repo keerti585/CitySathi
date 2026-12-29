@@ -21,8 +21,9 @@ import ProblemHotspotMap from "../../components/ProblemHotspotMap";
 import {
   PRIORITY_OPTIONS,
   STATUS_OPTIONS,
-  TYPE_META,
+  getComplaintCategoryColor,
   getAdministratorCategoryOptions,
+  normalizeComplaintCategory,
   priorityClass,
   statusClass,
 } from "../../data/complaintsData";
@@ -300,14 +301,18 @@ function AdministratorDashboard() {
 
   const total = summary?.total || 0;
 
-  const categoryData = useMemo(
-    () => summary?.categories || [],
-    [summary]
-  );
+  const categoryData = useMemo(() => {
+    const counts = new Map();
+    (summary?.categories || []).forEach((item) => {
+      const category = normalizeComplaintCategory(item.category);
+      counts.set(category, (counts.get(category) || 0) + (Number(item.count) || 0));
+    });
+    return [...counts].map(([category, count]) => ({ category, count }));
+  }, [summary]);
 
   const categoryOptions = useMemo(
-    () => getAdministratorCategoryOptions(categoryData),
-    [categoryData]
+    () => getAdministratorCategoryOptions(),
+    []
   );
 
   const departments = summary?.departments || [];
@@ -399,8 +404,7 @@ function AdministratorDashboard() {
 
       return {
         ...item,
-        color:
-          TYPE_META[item.category]?.color || "#8a9a90",
+        color: getComplaintCategoryColor(item.category),
         offset,
         length,
       };
@@ -443,15 +447,6 @@ function AdministratorDashboard() {
       icon: CheckCircle2,
       tone: "leaf",
       note: `${percent(stats.resolved)}% of total`,
-    },
-    {
-      key: "Overdue",
-      label: "Overdue",
-      value: summary?.overdue_count || 0,
-      icon: Clock,
-      tone: "gold",
-      note: "Resolution deadline exceeded",
-      action: "notifications",
     },
   ];
 
@@ -565,11 +560,11 @@ function AdministratorDashboard() {
           onSelectComplaint={showComplaint}
         />
 
-        <main className="ad-content">
+        <main className="ad-content ad-dashboard-content">
           {/* REFRESH BUTTON */}
 
           <div
-            className="ad-card-head"
+            className="ad-card-head ad-dashboard-refresh"
             style={{ justifyContent: "flex-end" }}
           >
             <button
@@ -720,68 +715,33 @@ function AdministratorDashboard() {
                     ) : (
                       categoryData.map((item) => (
                         <li key={item.category}>
-                          {item.category.trim().toLowerCase() ===
-                          "pollution" ? (
-                            <div className="ad-legend-btn ad-legend-static">
-                              <span
-                                className="ad-dot"
-                                style={{
-                                  background:
-                                    TYPE_META[item.category]?.color ||
-                                    "#8a9a90",
-                                }}
-                              />
-
-                              <span className="ad-legend-name">
-                                {item.category}
-                              </span>
-
-                              <span className="ad-legend-count">
-                                {item.count}
-                              </span>
-
-                              <span className="ad-legend-pct">
-                                ({percent(item.count)}%)
-                              </span>
-                            </div>
-                          ) : (
-                            <button
-                              type="button"
-                              className={`ad-legend-btn ${
-                                typeFilter === item.category
-                                  ? "ad-legend-active"
-                                  : ""
-                              }`}
-                              onClick={() =>
-                                setTypeFilter((current) =>
-                                  current === item.category
-                                    ? "All"
-                                    : item.category
-                                )
-                              }
-                            >
-                              <span
-                                className="ad-dot"
-                                style={{
-                                  background:
-                                    TYPE_META[item.category]?.color ||
-                                    "#8a9a90",
-                                }}
-                              />
-
-                              <span className="ad-legend-name">
-                                {item.category}
-                              </span>
-
-                              <span className="ad-legend-count">
-                                {item.count}
-                              </span>
-
-                              <span className="ad-legend-pct">
-                                ({percent(item.count)}%)
-                              </span>
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            className={`ad-legend-btn ${
+                              typeFilter === item.category
+                                ? "ad-legend-active"
+                                : ""
+                            }`}
+                            onClick={() =>
+                              setTypeFilter((current) =>
+                                current === item.category
+                                  ? "All"
+                                  : item.category
+                              )
+                            }
+                          >
+                            <span
+                              className="ad-dot"
+                              style={{
+                                background: getComplaintCategoryColor(item.category),
+                              }}
+                            />
+                            <span className="ad-legend-name">{item.category}</span>
+                            <span className="ad-legend-count">{item.count}</span>
+                            <span className="ad-legend-pct">
+                              ({percent(item.count)}%)
+                            </span>
+                          </button>
                         </li>
                       ))
                     )}
@@ -1134,8 +1094,7 @@ function AdministratorDashboard() {
                         className="ad-dot"
                         style={{
                           background:
-                            TYPE_META[spot.dominant_category]?.color ||
-                            "#8a9a90",
+                            getComplaintCategoryColor(spot.dominant_category),
                         }}
                       />
 
@@ -1143,7 +1102,7 @@ function AdministratorDashboard() {
                         {spot.location || "Area unavailable"}
 
                         <small>
-                          Mostly {spot.dominant_category}
+                          Mostly {normalizeComplaintCategory(spot.dominant_category)}
                         </small>
                       </span>
 

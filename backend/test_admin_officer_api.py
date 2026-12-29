@@ -502,6 +502,59 @@ class AdminOfficerAPITests(unittest.TestCase):
         self.assertTrue(active["is_active"])
         self.assertEqual(active["status"], "pending_setup")
 
+    def test_availability_updates_only_selected_officer_and_persists_in_list(self):
+        _, officer_a = self.create_officer(email="officer.a@example.com")
+        _, officer_b = self.create_officer(email="officer.b@example.com")
+        _, officer_c = self.create_officer(email="officer.c@example.com")
+
+        for officer in (officer_a, officer_b):
+            status_code, _ = request(
+                "PATCH",
+                f"/admin/officers/{officer['officer_id']}/status",
+                {"is_active": False},
+            )
+            self.assertEqual(status_code, 200)
+
+        status_code, activated = request(
+            "PATCH",
+            f"/admin/officers/{officer_b['officer_id']}/status",
+            {"is_active": True},
+        )
+        self.assertEqual(status_code, 200)
+        self.assertTrue(activated["is_active"])
+
+        status_code, records = request("GET", "/admin/officers")
+        self.assertEqual(status_code, 200)
+        statuses = {record["officer_id"]: record["is_active"] for record in records}
+        self.assertEqual(
+            statuses,
+            {
+                officer_a["officer_id"]: False,
+                officer_b["officer_id"]: True,
+                officer_c["officer_id"]: True,
+            },
+        )
+
+        status_code, deactivated = request(
+            "PATCH",
+            f"/admin/officers/{officer_c['officer_id']}/status",
+            {"is_active": False},
+        )
+        self.assertEqual(status_code, 200)
+        self.assertFalse(deactivated["is_active"])
+
+        status_code, records = request("GET", "/admin/officers")
+        self.assertEqual(status_code, 200)
+        statuses = {record["officer_id"]: record["is_active"] for record in records}
+        self.assertEqual(
+            statuses,
+            {
+                officer_a["officer_id"]: False,
+                officer_b["officer_id"]: True,
+                officer_c["officer_id"]: False,
+            },
+        )
+
     def test_detail_update_and_status_endpoints_return_expected_not_found_errors(self):
         cases = [
             ("GET", "/admin/officers/invalid", None),
