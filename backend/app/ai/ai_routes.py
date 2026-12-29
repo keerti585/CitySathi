@@ -67,15 +67,39 @@ async def detect_civic_issue(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     try:
+        verification_kwargs = {"force_refresh": True} if retry else {}
         classification = await run_in_threadpool(
             verify_civic_image,
             image_bytes,
             content_type,
+            **verification_kwargs,
         )
     except CivicImageVerificationUnavailable as exc:
+        category = getattr(exc, "category", "provider_error")
+        status_code = getattr(exc, "status_code", None)
+        logger.error(
+            "Gemini civic-image verification unavailable "
+            "(category=%s, status=%s): %s",
+            category,
+            status_code,
+            str(exc),
+            exc_info=True,
+        )
+        if category == "missing_credentials":
+            detail = "Gemini API key is not configured."
+        elif category == "authentication":
+            detail = "Gemini authentication failed. Check the configured API key."
+        elif category == "quota":
+            detail = "Gemini quota or rate limit reached. Please try again later."
+        elif category == "timeout":
+            detail = "Gemini verification timed out. Please try again."
+        elif category == "model_unavailable":
+            detail = "The configured Gemini AI model is unavailable."
+        else:
+            detail = "Image verification is temporarily unavailable. Please try again."
         raise HTTPException(
-            status_code=503,
-            detail="Image verification is temporarily unavailable. Please try again.",
+            status_code=429 if category == "quota" else (504 if category == "timeout" else 503),
+            detail=detail,
         ) from exc
 
     if classification == "non_civic":

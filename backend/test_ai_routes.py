@@ -443,6 +443,89 @@ class AIDetectionRouteTests(unittest.IsolatedAsyncioTestCase):
         self.assertIn("Please try again", raised.exception.detail)
         detect.assert_not_called()
 
+    async def test_retry_forces_fresh_gemini_and_sightengine_requests(self):
+        verification = Mock(return_value="civic")
+        sightengine = Mock(
+            return_value={
+                "success": True,
+                "ai_generated_score": 0.15,
+                "classification": "likely_real",
+            }
+        )
+        detection = Mock(
+            return_value={
+                "success": True,
+                "is_civic": True,
+                "detected_issue": "pothole",
+                "category": "pothole",
+                "confidence": 0.91,
+            }
+        )
+        with (
+            patch.object(ai_routes, "verify_civic_image", new=verification),
+            patch.object(
+                ai_routes,
+                "detect_ai_generated_image",
+                new=sightengine,
+            ),
+            patch.object(ai_routes, "detect_issue", new=detection),
+        ):
+            await ai_routes.detect_civic_issue(
+                FakeImageUpload(self.civic_image),
+                retry=True,
+            )
+
+        verification.assert_called_once_with(
+            ai_routes.prepare_compressed_complaint_image(self.civic_image)[0],
+            "image/jpeg",
+            force_refresh=True,
+        )
+        sightengine.assert_called_once_with(
+            ai_routes.prepare_compressed_complaint_image(self.civic_image)[0],
+            "image/jpeg",
+            force_refresh=True,
+        )
+
+    async def test_gemini_quota_failure_returns_specific_retryable_response(self):
+        detect = Mock()
+        with patch.object(
+            ai_routes,
+            "verify_civic_image",
+            side_effect=CivicImageVerificationUnavailable(
+                "Gemini quota or rate limit was reached.",
+                category="quota",
+                status_code=429,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                await ai_routes.detect_civic_issue(
+                    FakeImageUpload(self.civic_image)
+                )
+
+        self.assertEqual(raised.exception.status_code, 429)
+        self.assertIn("quota", raised.exception.detail.lower())
+        detect.assert_not_called()
+
+    async def test_gemini_timeout_failure_returns_gateway_timeout(self):
+        detect = Mock()
+        with patch.object(
+            ai_routes,
+            "verify_civic_image",
+            side_effect=CivicImageVerificationUnavailable(
+                "Gemini verification timed out.",
+                category="timeout",
+                status_code=408,
+            ),
+        ):
+            with self.assertRaises(HTTPException) as raised:
+                await ai_routes.detect_civic_issue(
+                    FakeImageUpload(self.civic_image)
+                )
+
+        self.assertEqual(raised.exception.status_code, 504)
+        self.assertIn("timed out", raised.exception.detail.lower())
+        detect.assert_not_called()
+
     async def test_verification_exception_is_retryable_and_does_not_call_yolo(self):
         detect = Mock()
         with (

@@ -775,7 +775,13 @@ def assign_complaint(complaint_id) -> dict:
                         "assigned_officer_mongo_id": {
                             "$in": list(workloads)
                         }
-                    }
+                    },
+                    {
+                        "_id": 0,
+                        "status": 1,
+                        "assigned_officer_mongo_id": 1,
+                        "priority": 1,
+                    },
                 ):
                     if (
                         str(assigned_complaint.get("status", ""))

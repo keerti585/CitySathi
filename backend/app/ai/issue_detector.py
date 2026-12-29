@@ -1,12 +1,15 @@
 from io import BytesIO
+import logging
 from pathlib import Path
 import threading
+from typing import Any
 
 from PIL import Image
-import torch
-from ultralytics import YOLO
 
-from app.ai.gemini_image_classifier import classify_civic_image
+from app.ai.gemini_image_classifier import (
+    GeminiVerificationError,
+    classify_civic_image,
+)
 from app.services.complaint_assignment_service import (
     category_label,
     normalize_category,
@@ -17,14 +20,38 @@ MODEL_DIR = Path(__file__).resolve().parents[1] / "models"
 
 DETECTION_MODEL_PATH = MODEL_DIR / "citysathi_yolo11n_v2.pt"
 
-model = YOLO(str(DETECTION_MODEL_PATH))
-torch.set_num_threads(max(1, min(2, torch.get_num_threads())))
+_yolo_model: Any | None = None
+_yolo_model_lock = threading.Lock()
 _yolo_inference_slots = threading.BoundedSemaphore(1)
 YOLO_INFERENCE_TIMEOUT_SECONDS = 15
 
 
+def _get_yolo_model() -> Any:
+    global _yolo_model
+    with _yolo_model_lock:
+        if _yolo_model is None:
+            import torch
+            from ultralytics import YOLO
+
+            torch.set_num_threads(max(1, min(2, torch.get_num_threads())))
+            _yolo_model = YOLO(str(DETECTION_MODEL_PATH))
+        return _yolo_model
+
+
 class CivicImageVerificationUnavailable(RuntimeError):
-    pass
+    def __init__(
+        self,
+        message: str = "Gemini image verification is unavailable.",
+        *,
+        category: str = "provider_error",
+        status_code: int | None = None,
+    ):
+        super().__init__(message)
+        self.category = category
+        self.status_code = status_code
+
+
+logger = logging.getLogger(__name__)
 
 
 class AnnotatedImageGenerationError(RuntimeError):
@@ -35,11 +62,36 @@ class YoloInferenceOverloaded(RuntimeError):
     pass
 
 
-def verify_civic_image(image_bytes: bytes, mime_type: str) -> str:
+def verify_civic_image(
+    image_bytes: bytes,
+    mime_type: str,
+    *,
+    force_refresh: bool = False,
+) -> str:
     try:
-        result = classify_civic_image(image_bytes, mime_type)
+        if force_refresh:
+            result = classify_civic_image(
+                image_bytes,
+                mime_type,
+                force_refresh=True,
+            )
+        else:
+            result = classify_civic_image(image_bytes, mime_type)
+    except GeminiVerificationError as exc:
+        raise CivicImageVerificationUnavailable(
+            str(exc),
+            category=exc.category,
+            status_code=exc.status_code,
+        ) from exc
     except Exception as exc:
-        raise CivicImageVerificationUnavailable from exc
+        logger.error(
+            "Unexpected Gemini civic-image verification exception: %s",
+            type(exc).__name__,
+            exc_info=True,
+        )
+        raise CivicImageVerificationUnavailable(
+            "Gemini image verification is unavailable.",
+        ) from exc
 
     if not isinstance(result, dict) or result.get("success") is not True:
         raise CivicImageVerificationUnavailable
@@ -63,6 +115,9 @@ def detect_issue(
             "AI detection is temporarily overloaded. Please try again."
         )
     try:
+        model = _get_yolo_model()
+        import torch
+
         with torch.inference_mode():
             results = model.predict(
                 source=image,
