@@ -279,7 +279,6 @@ function Emergency() {
                   number: contact.number,
                 })}
                 onClick={
-                  contact.type === "Fire Emergency" ||
                   contact.type === "Accident Emergency"
                     ? () => startLocationRequest(contact)
                     : undefined
@@ -289,7 +288,8 @@ function Emergency() {
                 {t("emergency.callNow")}
               </a>
 
-              {locationStates[contact.type] && (
+              {locationStates[contact.type] &&
+                contact.type !== "Fire Emergency" && (
                 <div
                   className={`emergency-location-status ${locationStates[contact.type].status}`}
                   role="status"
