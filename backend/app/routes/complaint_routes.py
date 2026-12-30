@@ -741,7 +741,8 @@ async def create_complaint(
         and ai_prediction.get("success") is True
         else None
     )
-    priority_data = evaluate_complaint_priority(
+    priority_data = await run_in_threadpool(
+        evaluate_complaint_priority,
         category=detected_category or category or detected_issue_name,
         description=description,
         detected_issue=detected_issue_name,
@@ -751,7 +752,8 @@ async def create_complaint(
 
     # 3. Store the processed image used by all verification and detection steps.
     try:
-        image_id = upload_complaint_image(
+        image_id = await run_in_threadpool(
+            upload_complaint_image,
             image_contents,
             filename=stored_filename,
             content_type=processed_content_type,
@@ -767,7 +769,8 @@ async def create_complaint(
     annotated_image_id = None
     try:
         if annotated_image_contents:
-            annotated_image_id = upload_complaint_image(
+            annotated_image_id = await run_in_threadpool(
+                upload_complaint_image,
                 annotated_image_contents,
                 filename="ai-detected.png",
                 content_type="image/png",
@@ -776,7 +779,7 @@ async def create_complaint(
         for stored_id in {image_id, original_image_id, annotated_image_id}:
             if stored_id is not None:
                 try:
-                    delete_complaint_image(stored_id)
+                    await run_in_threadpool(delete_complaint_image, stored_id)
                 except PyMongoError:
                     logger.exception("Failed to clean up an unused complaint image.")
         logger.exception("Original or AI-annotated complaint image upload failed.")
@@ -789,9 +792,10 @@ async def create_complaint(
 
     # 4. Allocate a public code and save the complaint in MongoDB
     try:
-        complaint_code = generate_complaint_code()
+        complaint_code = await run_in_threadpool(generate_complaint_code)
         created_at = datetime.now(timezone.utc)
-        resolution_deadline = calculate_resolution_deadline(
+        resolution_deadline = await run_in_threadpool(
+            calculate_resolution_deadline,
             created_at,
             priority_data.get("priority"),
         )
@@ -851,13 +855,16 @@ async def create_complaint(
         if isinstance(ai_prediction, dict) and ai_prediction.get("success") is True:
             complaint["ai_analysis"] = ai_prediction
             complaint.update(ai_prediction)
-        result = complaints_collection.insert_one(complaint)
+        result = await run_in_threadpool(
+            complaints_collection.insert_one,
+            complaint,
+        )
     except Exception as exc:
         logger.exception("Failed to allocate a complaint code or save complaint.")
         for stored_id in {image_id, original_image_id, annotated_image_id}:
             if stored_id is not None:
                 try:
-                    delete_complaint_image(stored_id)
+                    await run_in_threadpool(delete_complaint_image, stored_id)
                 except Exception:
                     logger.exception(
                         "Failed to clean up GridFS image after complaint insertion failed."
@@ -872,7 +879,10 @@ async def create_complaint(
         "assignment_reason": "Automatic assignment has not yet been evaluated.",
     }
     try:
-        assignment = assign_complaint(result.inserted_id)
+        assignment = await run_in_threadpool(
+            assign_complaint,
+            result.inserted_id,
+        )
     except PyMongoError:
         logger.exception(
             "Complaint was saved, but automatic assignment could not be evaluated."
@@ -882,7 +892,8 @@ async def create_complaint(
             "operation failed; retry is required."
         )
         try:
-            complaints_collection.update_one(
+            await run_in_threadpool(
+                complaints_collection.update_one,
                 {
                     "_id": result.inserted_id,
                     "assignment_status": {
@@ -912,7 +923,10 @@ async def create_complaint(
     civic_issue_grouping_pending = False
     if assignment.get("assignment_status") == ASSIGNED:
         try:
-            civic_issue = civic_issue_service.ensure_civic_issue(result.inserted_id)
+            civic_issue = await run_in_threadpool(
+                civic_issue_service.ensure_civic_issue,
+                result.inserted_id,
+            )
         except (PyMongoError, TimeoutError, ValueError):
             logger.exception(
                 "Complaint was saved and assigned, but civic issue grouping "
@@ -924,7 +938,8 @@ async def create_complaint(
     preferences = current_user.get("preferences") or {}
     if preferences.get("in_app_notifications", True):
         try:
-            create_complaint_submitted_notification(
+            await run_in_threadpool(
+                create_complaint_submitted_notification,
                 citizen_id=current_user["_id"],
                 complaint_id=result.inserted_id,
                 complaint_code=complaint_code,
@@ -938,7 +953,8 @@ async def create_complaint(
             notification_saved = False
 
     try:
-        notify_administrators_of_submission(
+        await run_in_threadpool(
+            notify_administrators_of_submission,
             complaint_object_id=result.inserted_id,
             complaint_code=complaint_code,
             issue_type=detected_category,
@@ -1314,7 +1330,8 @@ async def update_assigned_complaint_status(
     }
 
     try:
-        complaint_before_update = complaints_collection.find_one(
+        complaint_before_update = await run_in_threadpool(
+            complaints_collection.find_one,
             status_filter,
             {
                 "_id": 1,
@@ -1332,7 +1349,7 @@ async def update_assigned_complaint_status(
         )
     except PyMongoError as exc:
         if resolution_image_id is not None:
-            delete_complaint_image(resolution_image_id)
+            await run_in_threadpool(delete_complaint_image, resolution_image_id)
         raise HTTPException(
             status_code=503,
             detail="Unable to validate complaint status. Please try again.",
@@ -1340,7 +1357,7 @@ async def update_assigned_complaint_status(
 
     if complaint_before_update is None:
         if resolution_image_id is not None:
-            delete_complaint_image(resolution_image_id)
+            await run_in_threadpool(delete_complaint_image, resolution_image_id)
         raise HTTPException(
             status_code=409,
             detail="The complaint status changed or is not assigned to this officer.",
@@ -1357,12 +1374,14 @@ async def update_assigned_complaint_status(
     civic_issue = None
     if complaint_before_update.get("civic_issue_id") is not None:
         try:
-            civic_issue = civic_issue_service.get_civic_issue_for_complaint(
-                complaint_before_update["_id"]
+            civic_issue = await run_in_threadpool(
+                civic_issue_service.get_civic_issue_for_complaint,
+                complaint_before_update["_id"],
             )
             if civic_issue is not None:
                 _previous_issue, grouped_reports = (
-                    civic_issue_service.update_civic_issue_status(
+                    await run_in_threadpool(
+                        civic_issue_service.update_civic_issue_status,
                         civic_issue,
                         ownership_filter=_assigned_to_officer_filter(officer),
                         assigned_status=ASSIGNED,
@@ -1374,7 +1393,10 @@ async def update_assigned_complaint_status(
         except (PyMongoError, TimeoutError) as exc:
             if resolution_image_id is not None:
                 try:
-                    delete_complaint_image(resolution_image_id)
+                    await run_in_threadpool(
+                        delete_complaint_image,
+                        resolution_image_id,
+                    )
                 except PyMongoError:
                     logger.exception("Failed to clean up an unused resolution photo.")
             logger.exception("Officer civic issue status update failed.")
@@ -1389,7 +1411,10 @@ async def update_assigned_complaint_status(
         ):
             if resolution_image_id is not None:
                 try:
-                    delete_complaint_image(resolution_image_id)
+                    await run_in_threadpool(
+                        delete_complaint_image,
+                        resolution_image_id,
+                    )
                 except PyMongoError:
                     logger.exception("Failed to clean up an unused resolution photo.")
             raise HTTPException(
@@ -1401,7 +1426,8 @@ async def update_assigned_complaint_status(
             )
     else:
         try:
-            result = complaints_collection.update_one(
+            result = await run_in_threadpool(
+                complaints_collection.update_one,
                 status_filter,
                 {
                     "$set": update_fields,
@@ -1411,7 +1437,10 @@ async def update_assigned_complaint_status(
         except PyMongoError as exc:
             if resolution_image_id is not None:
                 try:
-                    delete_complaint_image(resolution_image_id)
+                    await run_in_threadpool(
+                        delete_complaint_image,
+                        resolution_image_id,
+                    )
                 except PyMongoError:
                     logger.exception("Failed to clean up an unused resolution photo.")
             logger.exception("Officer complaint status update failed.")
@@ -1423,7 +1452,10 @@ async def update_assigned_complaint_status(
         if result.matched_count != 1:
             if resolution_image_id is not None:
                 try:
-                    delete_complaint_image(resolution_image_id)
+                    await run_in_threadpool(
+                        delete_complaint_image,
+                        resolution_image_id,
+                    )
                 except PyMongoError:
                     logger.exception("Failed to clean up an unused resolution photo.")
             raise HTTPException(
@@ -1445,7 +1477,8 @@ async def update_assigned_complaint_status(
             )
         )
         try:
-            notify_administrators_of_status_update(
+            await run_in_threadpool(
+                notify_administrators_of_status_update,
                 complaint_code=master_code,
                 issue_type=(
                     civic_issue.get("category")
@@ -1493,7 +1526,8 @@ async def update_assigned_complaint_status(
                     if citizen_object_id not in notified_citizens:
                         notified_citizens.add(citizen_object_id)
                         try:
-                            create_civic_issue_resolved_notification(
+                            await run_in_threadpool(
+                                create_civic_issue_resolved_notification,
                                 citizen_id=citizen_object_id,
                                 civic_issue_id=civic_issue["_id"],
                                 civic_issue_code=civic_issue["issue_code"],
@@ -1517,7 +1551,8 @@ async def update_assigned_complaint_status(
                             )
                 else:
                     try:
-                        create_complaint_resolved_notification(
+                        await run_in_threadpool(
+                            create_complaint_resolved_notification,
                             citizen_id=citizen_object_id,
                             complaint_id=resolved_complaint["_id"],
                             complaint_code=complaint_code,
@@ -1532,7 +1567,8 @@ async def update_assigned_complaint_status(
                             "Complaint resolved, but its citizen notification could not be saved."
                         )
 
-            notify_citizen_complaint_resolved(
+            await run_in_threadpool(
+                notify_citizen_complaint_resolved,
                 citizen_id=citizen_id,
                 complaint_id=complaint_code,
                 resolved_at=now,
@@ -1543,7 +1579,8 @@ async def update_assigned_complaint_status(
             or str(complaint_before_update["_id"])
         )
         try:
-            notify_administrators_of_resolution(
+            await run_in_threadpool(
+                notify_administrators_of_resolution,
                 civic_issue_id=(
                     civic_issue.get("_id")
                     if civic_issue is not None
@@ -1581,7 +1618,10 @@ async def update_assigned_complaint_status(
             )
 
     try:
-        complaint = complaints_collection.find_one(complaint_filter)
+        complaint = await run_in_threadpool(
+            complaints_collection.find_one,
+            complaint_filter,
+        )
     except PyMongoError as exc:
         logger.exception("Updated complaint could not be reloaded.")
         raise HTTPException(

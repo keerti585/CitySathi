@@ -494,6 +494,125 @@ class ComplaintImageTests(unittest.TestCase):
         )
         detection.assert_called_once()
 
+    def test_multipart_submission_offloads_blocking_operations(self):
+        prediction = {
+            "success": True,
+            "category": "pothole",
+            "category_label": "Pothole",
+            "detected_issue": "Pothole",
+            "confidence": 0.91,
+        }
+        priority_data = {
+            "priority": "Medium",
+            "severity": "Medium",
+        }
+        assignment = {
+            "assignment_status": "pending_assignment",
+            "assignment_reason": "No test assignment was performed.",
+        }
+        operations = []
+        event_loop_thread = threading.get_ident()
+
+        def record_operation(name, result=None):
+            def operation(*_args, **_kwargs):
+                operations.append((name, threading.get_ident()))
+                return result
+
+            return operation
+
+        source = BytesIO()
+        Image.new("RGB", (2, 2), "white").save(source, format="PNG")
+        self.collection.insert_one.side_effect = record_operation(
+            "insert",
+            SimpleNamespace(inserted_id=self.complaint_id),
+        )
+
+        with (
+            patch.object(complaint_routes, "complaints_collection", self.collection),
+            patch.object(
+                complaint_routes,
+                "evaluate_complaint_priority",
+                side_effect=record_operation("priority", priority_data),
+            ),
+            patch.object(
+                complaint_routes,
+                "generate_complaint_code",
+                side_effect=record_operation("code", "CI000001"),
+            ),
+            patch.object(
+                complaint_routes,
+                "calculate_resolution_deadline",
+                side_effect=record_operation(
+                    "deadline",
+                    datetime.now(timezone.utc),
+                ),
+            ),
+            patch.object(
+                complaint_routes,
+                "upload_complaint_image",
+                side_effect=record_operation("upload", self.image_id),
+            ),
+            patch.object(
+                complaint_routes,
+                "verify_civic_image",
+                return_value="civic",
+            ),
+            patch.object(
+                complaint_routes,
+                "detect_ai_generated_image",
+                return_value=DEFAULT_SIGHTENGINE_RESULT,
+            ),
+            patch.object(
+                complaint_routes,
+                "detect_issue",
+                return_value=prediction,
+            ),
+            patch.object(
+                complaint_routes,
+                "assign_complaint",
+                side_effect=record_operation("assignment", assignment),
+            ),
+            patch.object(
+                complaint_routes,
+                "create_complaint_submitted_notification",
+                side_effect=record_operation("citizen_notification"),
+            ),
+            patch.object(
+                complaint_routes,
+                "notify_administrators_of_submission",
+                side_effect=record_operation("administrator_notification"),
+            ),
+        ):
+            result = asyncio.run(
+                complaint_routes.create_complaint(
+                    description="Broken streetlight",
+                    address="Main Street",
+                    latitude=None,
+                    longitude=None,
+                    image=FakeUpload(contents=source.getvalue()),
+                    current_user={"_id": self.citizen_id},
+                )
+            )
+
+        self.assertEqual(
+            [name for name, _ in operations],
+            [
+                "priority",
+                "upload",
+                "code",
+                "deadline",
+                "insert",
+                "assignment",
+                "citizen_notification",
+                "administrator_notification",
+            ],
+        )
+        self.assertTrue(
+            all(thread_id != event_loop_thread for _, thread_id in operations)
+        )
+        self.assertEqual(result["complaint_code"], "CI000001")
+        self.assertEqual(result["status"], "Pending")
+
     def test_non_civic_and_uncertain_images_stop_before_submission(self):
         for classification in ("non_civic", "uncertain"):
             with self.subTest(classification=classification):
@@ -1473,8 +1592,11 @@ class ComplaintImageTests(unittest.TestCase):
         )
         validation_threads = []
         upload_threads = []
+        database_threads = []
+        notification_threads = []
         event_loop_thread = threading.get_ident()
         validate_resolution_image = complaint_routes.validate_resolution_image
+        find_results = iter(self.collection.find_one.side_effect)
 
         def validate_off_event_loop(*args):
             validation_threads.append(threading.get_ident())
@@ -1483,6 +1605,20 @@ class ComplaintImageTests(unittest.TestCase):
         def upload_off_event_loop(*args, **kwargs):
             upload_threads.append(threading.get_ident())
             return self.resolution_image_id
+
+        def find_off_event_loop(*args, **kwargs):
+            database_threads.append(threading.get_ident())
+            return next(find_results)
+
+        def update_off_event_loop(*args, **kwargs):
+            database_threads.append(threading.get_ident())
+            return SimpleNamespace(matched_count=1)
+
+        def notification_off_event_loop(*args, **kwargs):
+            notification_threads.append(threading.get_ident())
+
+        self.collection.find_one.side_effect = find_off_event_loop
+        self.collection.update_one.side_effect = update_off_event_loop
 
         with (
             patch.object(complaint_routes, "complaints_collection", self.collection),
@@ -1499,6 +1635,17 @@ class ComplaintImageTests(unittest.TestCase):
             patch.object(
                 complaint_routes,
                 "create_complaint_resolved_notification",
+                side_effect=notification_off_event_loop,
+            ),
+            patch.object(
+                complaint_routes,
+                "notify_citizen_complaint_resolved",
+                side_effect=notification_off_event_loop,
+            ),
+            patch.object(
+                complaint_routes,
+                "notify_administrators_of_resolution",
+                side_effect=notification_off_event_loop,
             ),
             patch.object(
                 complaint_routes,
@@ -1537,6 +1684,17 @@ class ComplaintImageTests(unittest.TestCase):
         self.assertNotEqual(validation_threads[0], threading.get_ident())
         self.assertEqual(len(upload_threads), 1)
         self.assertNotEqual(upload_threads[0], event_loop_thread)
+        self.assertEqual(len(database_threads), 3)
+        self.assertTrue(
+            all(thread_id != event_loop_thread for thread_id in database_threads)
+        )
+        self.assertEqual(len(notification_threads), 3)
+        self.assertTrue(
+            all(
+                thread_id != event_loop_thread
+                for thread_id in notification_threads
+            )
+        )
 
     def test_resolution_upload_times_out_before_image_validation(self):
         image_buffer = BytesIO()

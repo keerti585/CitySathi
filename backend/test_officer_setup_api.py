@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from bson import ObjectId
 
@@ -17,6 +18,7 @@ import jwt
 
 from app.main import app
 from app.routes.admin_auth_routes import JWT_ALGORITHM, JWT_SECRET
+from app.routes import officer_setup_routes
 from app.routes.officer_setup_routes import OFFICER_SETUP_AUTH_PURPOSE
 from app.services import admin_officer_service, officer_service
 from app.services.otp_service import hash_otp
@@ -230,6 +232,28 @@ class OfficerSetupAPITests(unittest.TestCase):
         self.assertEqual(stored["status"], "pending_setup")
         self.assertIsNone(stored["password_hash"])
         self.assertIsNone(stored["password_set_at"])
+
+    def test_setup_code_database_service_runs_off_event_loop(self):
+        self.add_officer()
+        service_threads = []
+        event_loop_thread = threading.get_ident()
+        verify_setup_code = officer_setup_routes.verify_officer_setup_code
+
+        def verify_off_event_loop(*args):
+            service_threads.append(threading.get_ident())
+            return verify_setup_code(*args)
+
+        with patch.object(
+            officer_setup_routes,
+            "verify_officer_setup_code",
+            side_effect=verify_off_event_loop,
+        ):
+            status_code, response = self.verify()
+
+        self.assertEqual(status_code, 200)
+        self.assertEqual(response["token_type"], "bearer")
+        self.assertEqual(len(service_threads), 1)
+        self.assertNotEqual(service_threads[0], event_loop_thread)
 
     def test_setup_token_has_officer_identity_and_purpose(self):
         self.add_officer()

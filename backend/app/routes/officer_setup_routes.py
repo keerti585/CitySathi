@@ -7,6 +7,7 @@ import jwt
 from fastapi import APIRouter, HTTPException, Request, status
 from pydantic import BaseModel, ConfigDict, Field, StrictStr, ValidationError
 from pymongo.errors import PyMongoError
+from starlette.concurrency import run_in_threadpool
 
 from app.routes.admin_auth_routes import JWT_ALGORITHM, JWT_SECRET
 from app.services.complaint_assignment_service import reconcile_pending_complaints
@@ -88,7 +89,8 @@ async def verify_setup_code(request: Request):
         ) from exc
 
     try:
-        officer_id = verify_officer_setup_code(
+        officer_id = await run_in_threadpool(
+            verify_officer_setup_code,
             body.officer_id,
             body.setup_code,
         )
