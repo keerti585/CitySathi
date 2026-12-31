@@ -52,10 +52,8 @@ function TrackComplaint() {
   const locale = i18n.language === "kn" ? "kn-IN" : "en-IN";
   const { complaintId: routeComplaintId } = useParams();
 
-  const [complaintId, setComplaintId] = useState(routeComplaintId || "");
   const [complaint, setComplaint] = useState(null);
   const [complaintImage, setComplaintImage] = useState(null);
-  const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   const loadComplaint = useCallback(async (id, signal) => {
@@ -95,42 +93,12 @@ function TrackComplaint() {
     return data.complaint ?? data;
   }, []);
 
-  async function handleTrack(event) {
-    event.preventDefault();
-
-    const id = complaintId.trim();
-
-    if (!id) {
-      setError("Please enter a complaint ID.");
-      return;
-    }
-
-    setLoading(true);
-    setError("");
-    setComplaint(null);
-
-    try {
-      const record = await loadComplaint(id);
-      setComplaint(record);
-    } catch (err) {
-      if (err.name !== "AbortError") {
-        setError(
-          err.message || "Unable to retrieve complaint details."
-        );
-      }
-    } finally {
-      setLoading(false);
-    }
-  }
-
   // Automatically load a complaint when opened through a notification link.
   useEffect(() => {
     if (!routeComplaintId) return;
 
     const controller = new AbortController();
 
-    setComplaintId(routeComplaintId);
-    setLoading(true);
     setError("");
     setComplaint(null);
 
@@ -146,22 +114,10 @@ function TrackComplaint() {
             err.message || "Unable to retrieve complaint details."
           );
         }
-      })
-      .finally(() => {
-        if (!controller.signal.aborted) {
-          setLoading(false);
-        }
       });
 
     return () => controller.abort();
   }, [routeComplaintId, loadComplaint]);
-
-  function getStatus() {
-    return String(complaint?.status || "Pending")
-      .trim()
-      .toLowerCase()
-      .replace(/[_-]+/g, " ");
-  }
 
   function getComplaintId() {
     return getPublicComplaintId(complaint) || t("common.notProvided");
@@ -204,14 +160,20 @@ function TrackComplaint() {
     return complaint?.address ?? t("common.notProvided");
   }
 
-  function getDepartment() {
-    return (
+  function getAssignedDepartment() {
+    const department =
       complaint?.assigned_department ??
       complaint?.department_name ??
-      complaint?.department ??
-      complaint?.assignedDepartment ??
-      t("tracking.notAssigned")
-    );
+      complaint?.assigned_department_name ??
+      complaint?.department;
+
+    return typeof department === "string" ? department.trim() : "";
+  }
+
+  function getAssignedOfficerName() {
+    const officerName = complaint?.assigned_officer_name;
+
+    return typeof officerName === "string" ? officerName.trim() : "";
   }
 
   // Retrieve the complaint image from the backend or use a legacy image URL.
@@ -234,7 +196,7 @@ function TrackComplaint() {
         complaint.complaint_id ??
         complaint.id ??
         complaint._id ??
-        complaintId;
+        routeComplaintId;
 
       const token =
         localStorage.getItem("access_token") ||
@@ -287,7 +249,7 @@ function TrackComplaint() {
         URL.revokeObjectURL(objectUrl);
       }
     };
-  }, [complaint, complaintId]);
+  }, [complaint, routeComplaintId]);
 
   function formatDate(value) {
     if (!value) return "—";
@@ -305,135 +267,43 @@ function TrackComplaint() {
         });
   }
 
-  const currentStatus = getStatus();
-  const isRejected = currentStatus === "rejected";
+  function getAssignmentDate() {
+    if (!complaint?.assigned_at) {
+      return t("tracking.assignmentDateUnavailable");
+    }
 
-  const steps = [
-    {
-      title: t("tracking.complaintSubmitted"),
-      description: t("tracking.submittedDescription"),
-      statuses: [
-        "submitted",
-      ],
-    },
-    {
-      title: t("tracking.underReview"),
-      description: t("tracking.reviewDescription"),
-      statuses: [
-        "pending",
-        "under review",
-      ],
-    },
-    {
-      title: t("tracking.assigned"),
-      description: t("tracking.assignedDescription"),
-      statuses: [
-        "assigned",
-      ],
-    },
-    {
-      title: t("tracking.inProgress"),
-      description: t("tracking.inProgressDescription"),
-      statuses: [
-        "in progress",
-      ],
-    },
-    {
-      title: t("tracking.resolved"),
-      description: t("tracking.resolvedDescription"),
-      statuses: ["resolved"],
-    },
-  ];
+    const formattedDate = formatDate(complaint.assigned_at);
+    return formattedDate === "—"
+      ? t("tracking.assignmentDateUnavailable")
+      : formattedDate;
+  }
 
-  const currentStepIndex = steps.findIndex((step) =>
-    step.statuses.includes(currentStatus)
+  const assignedDepartment = getAssignedDepartment();
+  const assignedOfficerName = getAssignedOfficerName();
+  const hasAssignmentDetails = Boolean(
+    assignedDepartment || assignedOfficerName
   );
-  const visibleStepIndex =
-    currentStatus === "pending" &&
-    complaint?.assignment_status === "assigned"
-      ? 2
-      : currentStepIndex;
+  const assignmentDate = getAssignmentDate();
+  const complaintStatus =
+    typeof complaint?.status === "string" ? complaint.status.trim() : "";
+  const statusClass = complaintStatus
+    .toLowerCase()
+    .replace(/[_\s]+/g, "-");
 
   return (
     <div className="dashboard-layout">
       <Sidebar />
 
       <main className="citizen-reports-main track-main">
-        <header className="track-topbar">
-          <div>
-            <h1>{t("tracking.title")}</h1>
-            <p>{t("tracking.subtitle")}</p>
-          </div>
-
-          <div className="track-profile">
-            <div className="track-avatar">C</div>
-            <div>
-              <strong>{t("common.citizenPortal")}</strong>
-              <span>{t("common.myAccount")}</span>
-            </div>
-          </div>
-        </header>
-
         <div className="track-content">
-          <section className="track-search-card">
-            <div className="track-search-heading">
-              <div>
-                <span className="track-eyebrow">
-                  {t("tracking.eyebrow")}
-                </span>
-
-                <h2>{t("tracking.findComplaint")}</h2>
-
-                <p>
-                  {t("tracking.enterIdDescription")}
-                </p>
-              </div>
+          {error && (
+            <div className="track-error" role="alert">
+              {translateKnownMessage(error, t)}
             </div>
-
-            <form onSubmit={handleTrack}>
-              <label htmlFor="complaintId">
-                {t("tracking.complaintId")}
-              </label>
-
-              <div className="track-search-row">
-                <input
-                  id="complaintId"
-                  type="text"
-                  placeholder={t("tracking.enterId")}
-                  value={complaintId}
-                  onChange={(event) =>
-                    setComplaintId(event.target.value)
-                  }
-                  required
-                />
-
-                <button
-                  className="track-search-btn"
-                  type="submit"
-                  disabled={loading}
-                >
-                  {loading ? t("tracking.searching") : `⌕  ${t("tracking.trackButton")}`}
-                </button>
-              </div>
-            </form>
-
-            {error && (
-              <div className="track-error" role="alert">
-                {translateKnownMessage(error, t)}
-              </div>
-            )}
-          </section>
+          )}
 
           {complaint && (
             <>
-              <div className="track-success">
-                <span className="track-success-icon">✓</span>
-                <strong>{t("tracking.found")}</strong>
-                <span>
-                  {t("tracking.detailsDisplayed")}
-                </span>
-              </div>
-
               <section className="track-overview-card">
                 <div className="track-overview-heading">
                   <div>
@@ -448,15 +318,6 @@ function TrackComplaint() {
                       <strong>{String(getComplaintId())}</strong>
                     </p>
                   </div>
-
-                  <span
-                    className={`track-status-badge status-${currentStatus.replace(
-                      /\s+/g,
-                      "-"
-                    )}`}
-                  >
-                    {complaint.status || t("tracking.pending")}
-                  </span>
                 </div>
 
                 <div className="track-details-content">
@@ -486,15 +347,11 @@ function TrackComplaint() {
                       </div>
 
                       <div>
-                        <span>{t("tracking.severity")}</span>
-                        <strong>{complaint.severity || t("tracking.notSpecified")}</strong>
-                      </div>
-
-                      <div>
-                        <span>{t("tracking.roadType")}</span>
-                        <strong>
-                          {complaint.road_type ||
-                            t("tracking.roadUnavailable")}
+                        <span>{t("reports.status")}</span>
+                        <strong
+                          className={`track-status-badge status-${statusClass}`}
+                        >
+                          {complaintStatus || t("tracking.notSpecified")}
                         </strong>
                       </div>
 
@@ -536,130 +393,38 @@ function TrackComplaint() {
                 </div>
               </section>
 
-              <section className="track-timeline-card">
-                <div className="track-timeline-heading">
-                  <div>
-                    <span className="track-eyebrow">
-                      {t("tracking.statusUpdates")}
-                    </span>
-
-                    <h2>{t("tracking.progress")}</h2>
-
-                    <p>
-                      {t("tracking.progressDescription")}
-                    </p>
-                  </div>
+              <section className="track-assignment-details-section">
+                <div className="track-assignment-details-heading">
+                  <h2>{t("tracking.assignmentDetails")}</h2>
                 </div>
 
-                {isRejected ? (
-                  <div className="track-rejected">
-                    <span className="track-timeline-icon">!</span>
+                {hasAssignmentDetails ? (
+                  <div className="track-assignment-card">
+                    <div>
+                      <span>{t("tracking.assignedDepartment")}</span>
+                      <strong>
+                        {assignedDepartment || t("tracking.notSpecified")}
+                      </strong>
+                    </div>
 
                     <div>
-                      <h3>{t("tracking.rejected")}</h3>
-                      <p>
-                        {t("tracking.rejectedDescription")}
-                      </p>
+                      <span>{t("tracking.assignedOfficerName")}</span>
+                      <strong>
+                        {assignedOfficerName ||
+                          t("tracking.officerNotAssigned")}
+                      </strong>
+                    </div>
+
+                    <div>
+                      <span>{t("tracking.assignmentDateTime")}</span>
+                      <strong>{assignmentDate}</strong>
                     </div>
                   </div>
                 ) : (
-                  <div className="track-progress-layout">
-                    <div className="track-timeline">
-                      {steps.map((step, index) => {
-                        const completed =
-                          visibleStepIndex >= index &&
-                          visibleStepIndex !== -1;
-
-                        const active = visibleStepIndex === index;
-
-                        return (
-                          <div
-                            className={`track-timeline-step ${
-                              completed ? "step-complete" : ""
-                            } ${active ? "step-active" : ""}`}
-                            key={step.title}
-                          >
-                            <div className="track-timeline-marker">
-                              {completed ? "✓" : index + 1}
-                            </div>
-
-                            <div className="track-timeline-copy">
-                              <h3>{step.title}</h3>
-                              <p>{step.description}</p>
-
-                              {index === 0 && getDate() && (
-                                <span>
-                                  {formatDate(getDate())}
-                                </span>
-                              )}
-
-                              {active && (
-                                <span className="track-current-label">
-                                  {t("tracking.currentStage")}
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-
-                    <aside className="track-assignment-card">
-                      <div className="track-assignment-icon">▦</div>
-
-                      <div>
-                        <span>{t("tracking.assignedDepartment")}</span>
-                        <strong>{getDepartment()}</strong>
-                      </div>
-
-                      <div>
-                        <span>{t("tracking.assignmentStatus")}</span>
-                        <strong>{getAssignmentStatus()}</strong>
-                        {complaint.assignment_reason && (
-                          <p>{complaint.assignment_reason}</p>
-                        )}
-                      </div>
-
-                      {complaint.assigned_officer_name && (
-                        <div>
-                          <span>{t("tracking.assignedOfficer")}</span>
-                          <strong>{complaint.assigned_officer_name}</strong>
-                        </div>
-                      )}
-
-                      <div className="track-current-status">
-                        <span>{t("tracking.currentStatus")}</span>
-
-                        <strong
-                          className={`track-status-badge status-${currentStatus.replace(
-                            /\s+/g,
-                            "-"
-                          )}`}
-                        >
-                          {complaint.status || t("tracking.pending")}
-                        </strong>
-                      </div>
-                    </aside>
-                  </div>
+                  <p className="track-assignment-unavailable">
+                    {t("tracking.assignmentDetailsUnavailable")}
+                  </p>
                 )}
-
-                {Array.isArray(complaint.status_history) &&
-                  complaint.status_history.length > 0 && (
-                    <div className="track-description">
-                      <h3>{t("tracking.statusUpdatesTitle")}</h3>
-                      <ul>
-                        {complaint.status_history.map((update, index) => (
-                          <li key={`${update.created_at || update.status}-${index}`}>
-                            <strong>{update.status || t("tracking.statusUpdated")}</strong>
-                            {update.created_at && (
-                              <span> · {formatDate(update.created_at)}</span>
-                            )}
-                            {update.remarks && <p>{update.remarks}</p>}
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  )}
               </section>
 
               <div className="track-actions">
