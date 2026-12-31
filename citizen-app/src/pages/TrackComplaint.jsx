@@ -46,6 +46,40 @@ function getLegacyComplaintImage(complaint) {
   return null;
 }
 
+function getResolutionImageUrl(complaint, routeComplaintId) {
+  const responseUrl = complaint?.resolution_image_url;
+
+  if (typeof responseUrl === "string" && responseUrl.trim()) {
+    const imageUrl = responseUrl.trim();
+
+    if (imageUrl.startsWith(`${API_URL}/`)) {
+      return imageUrl;
+    }
+
+    if (imageUrl.startsWith("/")) {
+      return `${API_URL}${imageUrl}`;
+    }
+
+    if (imageUrl.startsWith("api/")) {
+      return `${API_URL}/${imageUrl}`;
+    }
+  }
+
+  if (!complaint?.resolution_image_id) return null;
+
+  const id =
+    complaint.complaint_id ??
+    complaint.id ??
+    complaint._id ??
+    routeComplaintId;
+
+  return id
+    ? `${API_URL}/api/complaints/${encodeURIComponent(
+        String(id)
+      )}/resolution-image`
+    : null;
+}
+
 function TrackComplaint() {
   const navigate = useNavigate();
   const { t, i18n } = useTranslation();
@@ -54,6 +88,9 @@ function TrackComplaint() {
 
   const [complaint, setComplaint] = useState(null);
   const [complaintImage, setComplaintImage] = useState(null);
+  const [resolutionImage, setResolutionImage] = useState(null);
+  const [resolutionImageLoading, setResolutionImageLoading] = useState(false);
+  const [resolutionImageError, setResolutionImageError] = useState("");
   const [error, setError] = useState("");
 
   const loadComplaint = useCallback(async (id, signal) => {
@@ -176,6 +213,15 @@ function TrackComplaint() {
     return typeof officerName === "string" ? officerName.trim() : "";
   }
 
+  const isResolved =
+    String(complaint?.status ?? "").trim().toLowerCase() === "resolved";
+  const resolutionImageUrl = getResolutionImageUrl(
+    complaint,
+    routeComplaintId
+  );
+  const resolutionImageReference =
+    complaint?.resolution_image_id ?? complaint?.resolution_image_url;
+
   // Retrieve the complaint image from the backend or use a legacy image URL.
   useEffect(() => {
     let objectUrl;
@@ -250,6 +296,83 @@ function TrackComplaint() {
       }
     };
   }, [complaint, routeComplaintId]);
+
+  useEffect(() => {
+    let objectUrl;
+    const controller = new AbortController();
+
+    async function loadResolutionImage() {
+      if (!isResolved || !resolutionImageUrl) {
+        setResolutionImage(null);
+        setResolutionImageLoading(false);
+        setResolutionImageError("");
+        return;
+      }
+
+      setResolutionImage(null);
+      setResolutionImageLoading(true);
+      setResolutionImageError("");
+
+      const token =
+        localStorage.getItem("access_token") ||
+        localStorage.getItem("token");
+
+      try {
+        const response = await fetch(resolutionImageUrl, {
+          headers: token
+            ? { Authorization: `Bearer ${token}` }
+            : {},
+          signal: controller.signal,
+        });
+
+        if (response.status === 404) {
+          throw new Error("No resolution image uploaded by the officer.");
+        }
+
+        if (!response.ok) {
+          throw new Error(
+            `Unable to retrieve resolution image (${response.status}).`
+          );
+        }
+
+        const contentType = response.headers.get("content-type") || "";
+        if (!contentType.toLowerCase().startsWith("image/")) {
+          throw new Error("The resolution image endpoint returned invalid data.");
+        }
+
+        const imageBlob = await response.blob();
+        if (!imageBlob.size) {
+          throw new Error("The resolution image is empty.");
+        }
+
+        if (!controller.signal.aborted) {
+          objectUrl = URL.createObjectURL(imageBlob);
+          setResolutionImage(objectUrl);
+        }
+      } catch (err) {
+        if (err.name !== "AbortError" && !controller.signal.aborted) {
+          console.error("Resolution image retrieval error:", err);
+          setResolutionImageError(
+            err.message || "Unable to retrieve resolution image."
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setResolutionImageLoading(false);
+        }
+      }
+    }
+
+    loadResolutionImage();
+
+    return () => {
+      controller.abort();
+
+      if (objectUrl) {
+        URL.revokeObjectURL(objectUrl);
+      }
+    };
+  }, [isResolved, resolutionImageReference, resolutionImageUrl]);
 
   function formatDate(value) {
     if (!value) return "—";
@@ -426,6 +549,45 @@ function TrackComplaint() {
                   </p>
                 )}
               </section>
+
+              {isResolved && (
+                <section className="track-resolution-evidence-section">
+                  <div className="track-resolution-evidence-heading">
+                    <h2>Resolution Evidence</h2>
+                  </div>
+
+                  {resolutionImage ? (
+                    <>
+                      <span className="track-status-badge status-resolved">
+                        Complaint Resolved
+                      </span>
+                      <p className="track-resolution-evidence-label">
+                        Resolution image uploaded by the officer
+                      </p>
+                      <img
+                        src={resolutionImage}
+                        alt="Resolution image uploaded by the officer"
+                        className="track-resolution-evidence-image"
+                      />
+                    </>
+                  ) : resolutionImageLoading ? (
+                    <p className="track-resolution-evidence-message">
+                      Loading resolution image...
+                    </p>
+                  ) : resolutionImageError ? (
+                    <p
+                      className="track-resolution-evidence-message"
+                      role="alert"
+                    >
+                      {resolutionImageError}
+                    </p>
+                  ) : (
+                    <p className="track-resolution-evidence-message">
+                      No resolution image uploaded by the officer.
+                    </p>
+                  )}
+                </section>
+              )}
 
               <div className="track-actions">
                 <button

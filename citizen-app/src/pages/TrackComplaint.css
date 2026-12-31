@@ -76,7 +76,8 @@
 ===================================== */
 
 .track-overview-card,
-.track-assignment-details-section {
+.track-assignment-details-section,
+.track-resolution-evidence-section {
   margin-bottom: 20px;
   padding: 23px;
   border: 1px solid var(--track-border);
@@ -289,11 +290,13 @@
    ASSIGNMENT DETAILS
 ===================================== */
 
-.track-assignment-details-heading {
+.track-assignment-details-heading,
+.track-resolution-evidence-heading {
   padding-bottom: 20px;
 }
 
-.track-assignment-details-heading h2 {
+.track-assignment-details-heading h2,
+.track-resolution-evidence-heading h2 {
   margin: 8px 0;
   font-size: 19px;
 }
@@ -327,6 +330,34 @@
   margin: 0;
   color: var(--track-muted);
   font-size: 14px;
+}
+
+.track-resolution-evidence-section .track-status-badge {
+  margin-bottom: 10px;
+}
+
+.track-resolution-evidence-label {
+  margin: 0 0 14px;
+  color: var(--track-muted);
+  font-size: 13px;
+}
+
+.track-resolution-evidence-image {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: 560px;
+  border: 1px solid var(--track-border);
+  border-radius: 9px;
+  object-fit: contain;
+}
+
+.track-resolution-evidence-message {
+  margin: 0;
+  color: var(--track-muted);
+  font-size: 14px;
+  overflow-wrap: anywhere;
 }
 
 /* =====================================
@@ -389,7 +420,8 @@
   }
 
   .track-overview-card,
-  .track-assignment-details-section {
+  .track-assignment-details-section,
+  .track-resolution-evidence-section {
     padding: 17px;
   }
 
